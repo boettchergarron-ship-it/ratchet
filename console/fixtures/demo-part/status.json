@@ -1,0 +1,9 @@
+{
+ "gate": "cad_review",
+ "state": "waiting",
+ "waiting_on": [
+  "q-002"
+ ],
+ "msg": "CAD built, waiting for your review",
+ "updated": "2026-11-25T19:42:10"
+}

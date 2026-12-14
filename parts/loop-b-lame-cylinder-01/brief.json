@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-lame-cylinder-01",
+  "title": "Lame thick cylinder under internal pressure (benchmark)",
+  "description": "Steel thick ring a = 20 mm, b = 40 mm, quarter model (symmetry ux=0 on x=0, uy=0 on y=0), length 10 mm with uz=0 on both ends (plane strain), internal pressure p = 100 MPa. Closed-form hoop stress at the bore sigma_theta(a) = p (b^2 + a^2)/(b^2 - a^2) = 100 x 2000/1200 = 166.67 MPa (Lame; independent of the axial end condition), Roark 8th ed. Table 13.5 case 1. Probed as syy on the bore line at y=0.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

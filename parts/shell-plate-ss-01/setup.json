@@ -1,0 +1,24 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350, "density_t_mm3": 7.85e-9},
+  "shell": {"faces": [6], "thickness_mm": 2},
+  "mesh": {"size_mm": 5, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "TOP": {"plane": {"axis": "z", "at": 2}},
+    "X0": {"plane": {"axis": "x", "at": 0}}, "X1": {"plane": {"axis": "x", "at": 100}},
+    "Y0": {"plane": {"axis": "y", "at": 0}}, "Y1": {"plane": {"axis": "y", "at": 100}},
+    "C00": {"point": [0, 0, 2]}, "C10": {"point": [100, 0, 2]}
+  },
+  "bcs": [
+    {"region": "X0", "dofs": [3]}, {"region": "X1", "dofs": [3]}, {"region": "Y0", "dofs": [3]}, {"region": "Y1", "dofs": [3]},
+    {"region": "C00", "dofs": [1, 2]}, {"region": "C10", "dofs": [2]}
+  ],
+  "loads": [{"type": "pressure", "region": "TOP", "p_MPa": 0.01}],
+  "probes": {
+    "w_max": {"region": "ALL", "field": "U", "comp": "uz", "reduce": "min"},
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max"}
+  },
+  "convergence": {"probes": ["w_max"], "tol_pct": 2},
+  "checks": [{"probe": "w_max", "target": -0.027708, "tol_pct": 3, "source": "0.00406 q a^4/D"}],
+  "criteria": {"stress_probe": "vm_max", "sf_required": 1.0, "exclude": []}
+}

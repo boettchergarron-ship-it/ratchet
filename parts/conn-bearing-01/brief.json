@@ -1,0 +1,10 @@
+{
+  "part": "conn-bearing-01",
+  "title": "Ring with an outside-diameter bearing load (benchmark)",
+  "description": "Steel ring OD 88.9, ID 70, length 12, held on its bore by a distributing coupling, with a 10 kN bearing load on the OD: surface radial stress at the loaded centreline = -F/(D L) (directional pressure on the projected area), support reaction = 10 kN.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T21:00:00",
+  "by": "benchmark"
+}

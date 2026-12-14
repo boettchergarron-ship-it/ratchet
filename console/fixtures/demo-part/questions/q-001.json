@@ -1,0 +1,14 @@
+{
+ "id": "q-001",
+ "step": "concepts",
+ "text": "Which Concept should I build?",
+ "recommended": "B",
+ "options": [
+  "A",
+  "B",
+  "change"
+ ],
+ "why": "B is the lightest that passes the hand-calc SF of 1.5.",
+ "blocking": true,
+ "created": "2026-11-25T19:14:00"
+}

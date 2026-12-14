@@ -1,0 +1,17 @@
+{"version": 1, "units": "mm", "source": "loop round 17, matches cad/part.py", "engine_step": "cad/part.step",
+ "nodes": [
+  {"id": "sk0", "type": "sketch", "plane": {"origin": [-50, 0, 0], "normal": [1, 0, 0], "x_dir": [0, 1, 0]},
+   "loops": [[{"kind": "circle", "center": [0, 0], "r": 25}]]},
+  {"id": "tube", "type": "extrude", "sketch": "sk0", "op": "new", "end": "blind", "depth": 100},
+  {"id": "sk1", "type": "sketch", "plane": {"origin": [0, 0, 0], "normal": [1, 0, 0], "x_dir": [0, 1, 0]},
+   "loops": [[{"kind": "line", "p0": [-20, 10], "p1": [20, 10]}, {"kind": "line", "p0": [20, 10], "p1": [20, 95]},
+              {"kind": "line", "p0": [20, 95], "p1": [-20, 95]}, {"kind": "line", "p0": [-20, 95], "p1": [-20, 10]}]]},
+  {"id": "tab", "type": "extrude", "sketch": "sk1", "op": "add", "end": "blind", "depth": 10},
+  {"id": "sk2", "type": "sketch", "plane": {"origin": [-50, 0, 0], "normal": [1, 0, 0], "x_dir": [0, 1, 0]},
+   "loops": [[{"kind": "circle", "center": [0, 0], "r": 20}]]},
+  {"id": "bore", "type": "extrude", "sketch": "sk2", "op": "cut", "end": "blind", "depth": 100},
+  {"id": "sk3", "type": "sketch", "plane": {"origin": [0, 0, 0], "normal": [1, 0, 0], "x_dir": [0, 1, 0]},
+   "loops": [[{"kind": "circle", "center": [0, 75], "r": 7}]]},
+  {"id": "pin", "type": "extrude", "sketch": "sk3", "op": "cut", "end": "through_all", "both": true},
+  {"id": "weld", "type": "fillet", "r": 10, "edges": [[5, 20, 15], [5, -20, 15], [0, 0, 25], [10, 0, 25]]}
+ ]}

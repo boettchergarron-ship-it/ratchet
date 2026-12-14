@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-fixed-fixed-modal-01",
+  "title": "Fixed-fixed bar, first two bending modes (benchmark)",
+  "description": "Fixed-fixed bar L=400 mm (L/b=20 so Euler-Bernoulli holds; L=150 gave f2 -9.5% from Timoshenko shear), cross section b=20 mm (y) x h=10 mm (z), clamped at both ends x=0 and x=400 (u,v,w fixed), steel E=200 GPa, nu=0.3, rho=7.85e-9 t/mm3. Modal analysis, modes 1-2. Closed form (Euler-Bernoulli, fixed-fixed, first in-plane bending modes; characteristic equation cos(2 beta L) cosh(2 beta L) = 1 gives beta L = 4.73004): f1 = (4.73004^2/2pi)*sqrt(E I_y/(rho A L^4)) = 324.28 Hz (weak-axis bending, I_y = b h^3/12 = 1666.67 mm^4), f2 = (4.73004^2/2pi)*sqrt(E I_z/(rho A L^4)) = 648.56 Hz (strong-axis bending, I_z = b^3 h/12 = 6666.67 mm^4), A = 200 mm^2 (Roark 8th ed. Table 8.2).",
+  "material": "steel, E 200 GPa, nu 0.3, density 7.85e-9 t/mm3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

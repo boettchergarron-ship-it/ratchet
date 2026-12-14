@@ -1,0 +1,15 @@
+{
+ "part": "demo-part",
+ "title": "Demo motor mount bracket",
+ "description": "Demo fixture: small bracket holding a motor.",
+ "material": "6061-T6",
+ "process": "CNC milled",
+ "objective": "min mass",
+ "load_cases": "500 N down at the tip",
+ "sf_required": 1.5,
+ "mounting_interface": "inputs/mount.step",
+ "mating_parts": [],
+ "created": "2026-11-25T19:10:00",
+ "by": "user",
+ "sample": true
+}

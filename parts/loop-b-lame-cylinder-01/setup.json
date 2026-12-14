@@ -1,0 +1,22 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350, "density_t_mm3": 7.85e-9},
+  "mesh": {"size_mm": 3, "refine": 1.5, "curvature_pts": 24},
+  "regions": {
+    "XSYM": {"plane": {"axis": "x", "at": 0}},
+    "YSYM": {"plane": {"axis": "y", "at": 0}},
+    "Z0": {"plane": {"axis": "z", "at": 0}},
+    "Z1": {"plane": {"axis": "z", "at": 10}},
+    "BORE": {"cylinder": {"center": [0, 0, 5], "axis": "z", "radius": 20}},
+    "BOREY0": {"and": ["BORE", "YSYM"]}
+  },
+  "bcs": [{"region": "XSYM", "dofs": [1]}, {"region": "YSYM", "dofs": [2]},
+          {"region": "Z0", "dofs": [3]}, {"region": "Z1", "dofs": [3]}],
+  "loads": [{"type": "pressure", "region": "BORE", "p_MPa": 100.0}],
+  "probes": {
+    "hoop_bore": {"region": "BOREY0", "field": "S", "comp": "syy", "reduce": "mean"},
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max"}
+  },
+  "convergence": {"probes": ["hoop_bore"], "tol_pct": 2},
+  "checks": [{"probe": "hoop_bore", "target": 166.67, "tol_pct": 5, "source": "Lame thick cylinder: sigma_theta(a) = p (b^2 + a^2)/(b^2 - a^2), Roark 8th ed. Table 13.5 case 1"}]
+}

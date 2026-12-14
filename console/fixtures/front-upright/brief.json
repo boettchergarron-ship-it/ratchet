@@ -1,0 +1,11 @@
+{
+ "part": "front-upright",
+ "title": "Front upright",
+ "material": "7075-T6",
+ "process": "CNC milled",
+ "objective": "min mass",
+ "sf_required": 1.5,
+ "created": "2026-11-28T15:12:00",
+ "by": "user",
+ "sample": true
+}

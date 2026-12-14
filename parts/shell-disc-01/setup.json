@@ -1,0 +1,19 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350, "density_t_mm3": 7.85e-9},
+  "shell": {"faces": [2], "thickness_mm": 1},
+  "mesh": {"size_mm": 4, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "TOP": {"plane": {"axis": "z", "at": 1}},
+    "RIM": {"cylinder": {"center": [0, 0, 0], "axis": "z", "radius": 50}}
+  },
+  "bcs": [{"region": "RIM", "dofs": [1, 2, 3, 4, 5, 6]}],
+  "loads": [{"type": "pressure", "region": "TOP", "p_MPa": 0.001}],
+  "probes": {
+    "w_max": {"region": "ALL", "field": "U", "comp": "uz", "reduce": "min"},
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max"}
+  },
+  "convergence": {"probes": ["w_max"], "tol_pct": 2},
+  "checks": [{"probe": "w_max", "target": -0.005332, "tol_pct": 3, "source": "q a^4/(64 D)"}],
+  "criteria": {"stress_probe": "vm_max", "sf_required": 1.0, "exclude": ["RIM"]}
+}

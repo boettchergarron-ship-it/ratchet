@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-cantilever-modal-01",
+  "title": "Cantilever bar, first two bending modes (benchmark)",
+  "description": "Cantilever bar L=150 mm, cross section b=20 mm (y) x h=10 mm (z), clamped at x=0 (u,v,w fixed), steel E=200 GPa, nu=0.3, rho=7.85e-9 t/mm3. Modal analysis, modes 1-2. Closed form (Euler-Bernoulli, first two in-plane bending modes): f1 = (1.8751^2/2pi)*sqrt(EI/(rho A L^4)) = 362.39 Hz, f2 = (1.8751^2/2pi)*sqrt(E I_z/(rho A L^4)) = 724.78 Hz (strong-axis bending), I = b h^3/12 = 1666.67 mm^4, A = 200 mm^2 (Roark 8th ed. Table 8.2).",
+  "material": "steel, E 200 GPa, nu 0.3, density 7.85e-9 t/mm3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

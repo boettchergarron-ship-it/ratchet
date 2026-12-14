@@ -1,0 +1,34 @@
+name: tests
+
+# The full suite, run the same way as on a PC: pixi installs the environment, then `pixi run test`
+# (run_tests.py runs every test file: Python, console node tests and both CAD bridge tests).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: prefix-dev/setup-pixi@ba3bb36eb2066252b2363392b7739741bb777659  # v0.8.1
+        with:
+          cache: true
+      - name: Linux system libraries for Gmsh and build123d (see README, Install)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgl1 libglu1-mesa libxcursor1 libxfixes3 libxft2 libxinerama1
+      - name: Run tests
+        run: pixi run test

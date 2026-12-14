@@ -1,0 +1,54 @@
+{
+  "analysis": "buckle",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 22297,
+      "elements": 12986,
+      "probes": {
+        "bf1": 20.50398,
+        "bf2": 81.05405999999999,
+        "bf3": 181.7168,
+        "bf4": 489.90020000000004
+      }
+    },
+    "fine": {
+      "nodes": 67155,
+      "elements": 42665,
+      "probes": {
+        "bf1": 20.50434,
+        "bf2": 81.05601,
+        "bf3": 181.7138,
+        "bf4": 489.872
+      }
+    }
+  },
+  "change_pct": {
+    "bf1": 0.0017557566872383745
+  },
+  "checks": [
+    {
+      "probe": "bf1",
+      "fea": 20.50434,
+      "target": 20.56,
+      "err_pct": -0.2707198443579695,
+      "tol_pct": 3,
+      "pass": true,
+      "source": "Euler fixed-free pi^2 E I_min/(4 L^2)/1000 N, I_min = b*h^3/12, Roark 8th ed. Table 10.1 case 1"
+    }
+  ],
+  "sf": null,
+  "loads": [
+    {
+      "type": "force",
+      "region": "TIP",
+      "nodes": 389,
+      "vector": [
+        -1000,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 11267,
+      "elements": 6204,
+      "probes": {
+        "center_uz": -0.1764686212121212,
+        "sig_center": 194.52655555555555,
+        "vm_max": 265.32997213834835
+      }
+    },
+    "fine": {
+      "nodes": 34413,
+      "elements": 21012,
+      "probes": {
+        "center_uz": -0.17677092517006804,
+        "sig_center": 194.674625,
+        "vm_max": 284.74807347355306
+      }
+    }
+  },
+  "change_pct": {
+    "center_uz": 0.17130748564271325,
+    "sig_center": 0.07611785651659986
+  },
+  "checks": [
+    {
+      "probe": "center_uz",
+      "fea": -0.17677092517006804,
+      "target": -0.1784,
+      "err_pct": -0.9131585369573814,
+      "tol_pct": 3,
+      "pass": true,
+      "source": "w0 = q a^4/(64 D) + q a^2/(4 k G h) (bending 0.1706 + Mindlin/Roark shear deflection 0.0078, k=5/6), clamped circular plate, Roark 8th ed. Table 11.2 case 10b + sec. 11.3 shear"
+    },
+    {
+      "probe": "sig_center",
+      "fea": 194.674625,
+      "target": 195.0,
+      "err_pct": -0.16685897435897434,
+      "tol_pct": 5,
+      "pass": true,
+      "source": "sigma_center = 6 M_c/h^2, M_c = q a^2 (1+nu)/16, clamped circular plate, Roark 8th ed. Table 11.2 case 10b"
+    }
+  ],
+  "sf": null,
+  "loads": [
+    {
+      "type": "pressure",
+      "region": "TOP",
+      "faces": 2639,
+      "area_mm2": 1963.263456035889
+    }
+  ]
+}

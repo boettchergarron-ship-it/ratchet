@@ -1,0 +1,61 @@
+{"t": "2026-11-27T09:01:57+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:02:01+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:02:01+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:02:03+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:02:03+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:02:04+00:00", "step": "check", "msg": "coarse only: f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:02:16+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:02:18+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:02:19+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:02:21+00:00", "step": "mesh", "msg": "[fine] 50143 nodes, 31739 C3D10 elements, 7950 boundary triangles, ROOT=385"}
+{"t": "2026-11-27T09:02:21+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:02:21+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:02:27+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:02:27+00:00", "step": "results", "msg": "[fine] f1=363.28 f2=717.67"}
+{"t": "2026-11-27T09:02:28+00:00", "step": "check", "msg": "coarse->fine f1 -0.02% f2 -0.02% Converged"}
+{"t": "2026-11-27T09:02:28+00:00", "step": "check", "msg": "f1 363.28 vs 362.39: +0.25% PASS"}
+{"t": "2026-11-27T09:02:28+00:00", "step": "check", "msg": "f2 717.67 vs 2271.08: -68.40% FAIL"}
+{"t": "2026-11-27T09:04:09+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:04:12+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:04:13+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:04:14+00:00", "step": "mesh", "msg": "[fine] 50143 nodes, 31739 C3D10 elements, 7950 boundary triangles, ROOT=385"}
+{"t": "2026-11-27T09:04:15+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:04:15+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:04:20+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:04:20+00:00", "step": "results", "msg": "[fine] f1=363.28 f2=717.67"}
+{"t": "2026-11-27T09:04:22+00:00", "step": "check", "msg": "coarse->fine f1 -0.02% f2 -0.02% Converged"}
+{"t": "2026-11-27T09:04:22+00:00", "step": "check", "msg": "f1 363.28 vs 362.39: +0.25% PASS"}
+{"t": "2026-11-27T09:04:22+00:00", "step": "check", "msg": "f2 717.67 vs 724.78: -0.98% PASS"}
+{"t": "2026-11-27T09:08:11+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:08:14+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:08:14+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:08:16+00:00", "step": "mesh", "msg": "[fine] 50143 nodes, 31739 C3D10 elements, 7950 boundary triangles, ROOT=385"}
+{"t": "2026-11-27T09:08:16+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:08:16+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:08:22+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:08:22+00:00", "step": "results", "msg": "[fine] f1=363.28 f2=717.67"}
+{"t": "2026-11-27T09:08:24+00:00", "step": "check", "msg": "coarse->fine f1 -0.02% f2 -0.02% Converged"}
+{"t": "2026-11-27T09:08:24+00:00", "step": "check", "msg": "f1 363.28 vs 362.39: +0.25% PASS"}
+{"t": "2026-11-27T09:08:24+00:00", "step": "check", "msg": "f2 717.67 vs 724.78: -0.98% PASS"}
+{"t": "2026-11-27T09:12:15+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:12:18+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:12:19+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:12:20+00:00", "step": "mesh", "msg": "[fine] 50143 nodes, 31739 C3D10 elements, 7950 boundary triangles, ROOT=385"}
+{"t": "2026-11-27T09:12:21+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:12:21+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:12:27+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:12:27+00:00", "step": "results", "msg": "[fine] f1=363.28 f2=717.67"}
+{"t": "2026-11-27T09:12:28+00:00", "step": "check", "msg": "coarse->fine f1 -0.02% f2 -0.02% Converged"}
+{"t": "2026-11-27T09:12:28+00:00", "step": "check", "msg": "f1 363.28 vs 362.39: +0.25% PASS"}
+{"t": "2026-11-27T09:12:28+00:00", "step": "check", "msg": "f2 717.67 vs 724.78: -0.98% PASS"}
+{"t": "2026-11-27T09:20:52+00:00", "step": "setup", "msg": "read loop-b-cantilever-modal-01"}
+{"t": "2026-11-27T09:20:54+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 30000 mm3, mass 0.2355 kg"}
+{"t": "2026-11-27T09:20:55+00:00", "step": "mesh", "msg": "[coarse] 16822 nodes, 9780 C3D10 elements, 3706 boundary triangles, ROOT=197"}
+{"t": "2026-11-27T09:20:57+00:00", "step": "mesh", "msg": "[fine] 50143 nodes, 31739 C3D10 elements, 7950 boundary triangles, ROOT=385"}
+{"t": "2026-11-27T09:20:57+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:20:57+00:00", "step": "results", "msg": "[coarse] f1=363.37 f2=717.82"}
+{"t": "2026-11-27T09:21:03+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:21:03+00:00", "step": "results", "msg": "[fine] f1=363.28 f2=717.67"}
+{"t": "2026-11-27T09:21:05+00:00", "step": "check", "msg": "coarse->fine f1 -0.02% f2 -0.02% Converged"}
+{"t": "2026-11-27T09:21:05+00:00", "step": "check", "msg": "f1 363.28 vs 362.39: +0.25% PASS"}
+{"t": "2026-11-27T09:21:05+00:00", "step": "check", "msg": "f2 717.67 vs 724.78: -0.98% PASS"}

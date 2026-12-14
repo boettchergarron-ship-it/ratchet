@@ -1,0 +1,153 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 22440,
+      "elements": 13766,
+      "probes": {
+        "vm_max": 63.57110319251317
+      },
+      "steps": {
+        "push": {
+          "vm_max": 63.57110319251317
+        },
+        "pull": {
+          "vm_max": 63.57110319251317
+        }
+      }
+    },
+    "fine": {
+      "nodes": 155810,
+      "elements": 105503,
+      "probes": {
+        "vm_max": 63.80048613353149
+      },
+      "steps": {
+        "push": {
+          "vm_max": 63.80048613353149
+        },
+        "pull": {
+          "vm_max": 63.80048613353149
+        }
+      }
+    }
+  },
+  "change_pct": {
+    "vm_max": 0.3608289450690805
+  },
+  "checks": [],
+  "sf": {
+    "value": 4.325985846288767,
+    "required": 1.5,
+    "pass": true,
+    "probe": "vm_max",
+    "stress_MPa": 63.80048613353149,
+    "yield_MPa": 276,
+    "exclude": [
+      "ROOTZONE",
+      "TIP"
+    ]
+  },
+  "loads": [
+    {
+      "type": "force",
+      "region": "TIP",
+      "nodes": 1641,
+      "vector": [
+        1500,
+        0,
+        0
+      ],
+      "step": "push"
+    },
+    {
+      "type": "force",
+      "region": "TIP",
+      "nodes": 1641,
+      "vector": [
+        -1500,
+        0,
+        0
+      ],
+      "step": "pull"
+    }
+  ],
+  "fatigue": {
+    "n_min": 2.0376,
+    "node": 32529,
+    "xyz": [
+      14.0,
+      6.306,
+      3.129
+    ],
+    "sa_MPa": 63.8,
+    "sm_MPa": 0.0,
+    "Sf_MPa": 130.0,
+    "Sut_MPa": 310.0,
+    "steps": [
+      "push",
+      "pull"
+    ],
+    "required": 1.2,
+    "pass": true,
+    "spots": [
+      {
+        "node": 32529,
+        "xyz": [
+          14.0,
+          6.306,
+          3.129
+        ],
+        "n": 2.0376,
+        "sa_MPa": 63.8,
+        "sm_MPa": 0.0
+      },
+      {
+        "node": 11224,
+        "xyz": [
+          0.0,
+          6.306,
+          3.129
+        ],
+        "n": 2.0386,
+        "sa_MPa": 63.77,
+        "sm_MPa": 0.0
+      },
+      {
+        "node": 30187,
+        "xyz": [
+          14.0,
+          6.273,
+          46.233
+        ],
+        "n": 2.0398,
+        "sa_MPa": 63.73,
+        "sm_MPa": 0.0
+      },
+      {
+        "node": 8882,
+        "xyz": [
+          0.0,
+          6.273,
+          46.233
+        ],
+        "n": 2.0399,
+        "sa_MPa": 63.73,
+        "sm_MPa": 0.0
+      },
+      {
+        "node": 29416,
+        "xyz": [
+          14.0,
+          6.936,
+          6.069
+        ],
+        "n": 2.0662,
+        "sa_MPa": 62.92,
+        "sm_MPa": 0.0
+      }
+    ]
+  }
+}

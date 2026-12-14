@@ -1,0 +1,72 @@
+{"t": "2026-11-27T07:32:30+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T07:32:34+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T07:32:35+00:00", "step": "mesh", "msg": "[coarse] 13134 nodes, 7772 C3D10 elements, 2756 boundary triangles, ROOT=267 TIP=267"}
+{"t": "2026-11-27T07:32:36+00:00", "step": "mesh", "msg": "[fine] 38374 nodes, 24343 C3D10 elements, 6050 boundary triangles, ROOT=539 TIP=539"}
+{"t": "2026-11-27T07:32:37+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T07:32:37+00:00", "step": "results", "msg": "[coarse] vm_max=72.966"}
+{"t": "2026-11-27T07:32:44+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T07:32:44+00:00", "step": "results", "msg": "[fine] vm_max=75.01"}
+{"t": "2026-11-27T07:32:47+00:00", "step": "check", "msg": "coarse->fine vm_max +2.80% Unconverged"}
+{"t": "2026-11-27T07:32:47+00:00", "step": "check", "msg": "fatigue n_min 1.733 at node 9240 (required 1.2) PASS"}
+{"t": "2026-11-27T07:32:47+00:00", "step": "check", "msg": "SF 3.68 (required 1.5, vm_max 75.0) PASS"}
+{"t": "2026-11-27T07:33:06+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T07:33:08+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T07:33:09+00:00", "step": "mesh", "msg": "[coarse] 22440 nodes, 13766 C3D10 elements, 4132 boundary triangles, ROOT=465 TIP=465"}
+{"t": "2026-11-27T07:33:13+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T07:33:13+00:00", "step": "results", "msg": "[coarse] vm_max=74.605"}
+{"t": "2026-11-27T07:33:16+00:00", "step": "mesh", "msg": "[fine] 155810 nodes, 105503 C3D10 elements, 16298 boundary triangles, ROOT=1641 TIP=1641"}
+{"t": "2026-11-27T07:34:31+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T07:34:32+00:00", "step": "results", "msg": "[fine] vm_max=90.207"}
+{"t": "2026-11-27T07:34:43+00:00", "step": "check", "msg": "coarse->fine vm_max +20.91% Unconverged"}
+{"t": "2026-11-27T07:34:43+00:00", "step": "check", "msg": "fatigue n_min 1.608 at node 1008 (required 1.2) PASS"}
+{"t": "2026-11-27T07:34:43+00:00", "step": "check", "msg": "SF 3.41 (required 1.5, vm_max 80.8) PASS"}
+{"t": "2026-11-27T07:49:07+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T07:49:11+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T07:49:12+00:00", "step": "mesh", "msg": "[coarse] 22440 nodes, 13766 C3D10 elements, 4132 boundary triangles, ROOT=465 TIP=465"}
+{"t": "2026-11-27T07:49:16+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T07:49:16+00:00", "step": "results", "msg": "[coarse] vm_max=63.571"}
+{"t": "2026-11-27T07:49:18+00:00", "step": "mesh", "msg": "[fine] 155810 nodes, 105503 C3D10 elements, 16298 boundary triangles, ROOT=1641 TIP=1641"}
+{"t": "2026-11-27T07:50:32+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T07:50:34+00:00", "step": "results", "msg": "[fine] vm_max=63.8"}
+{"t": "2026-11-27T07:50:45+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T07:50:45+00:00", "step": "check", "msg": "fatigue n_min 2.038 at node 32529 (required 1.2) PASS"}
+{"t": "2026-11-27T07:50:45+00:00", "step": "check", "msg": "SF 4.33 (required 1.5, vm_max 63.8) PASS"}
+{"t": "2026-11-27T07:50:54+00:00", "step": "dfm", "msg": "cnc_3axis: 1 Hard Rule violation(s): reachable x1 -> dfm.json"}
+{"t": "2026-11-27T07:51:13+00:00", "step": "dfm", "msg": "cnc_3axis: clean -> dfm.json"}
+{"t": "2026-11-27T07:51:17+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T07:51:17+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T07:51:17+00:00", "step": "export", "msg": "native rebuilds: "}
+{"t": "2026-11-27T07:51:17+00:00", "step": "export", "msg": "export/ written: 9 files (manifest.json included)"}
+{"t": "2026-11-27T07:54:19+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T07:54:22+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T07:54:23+00:00", "step": "mesh", "msg": "[coarse] 22440 nodes, 13766 C3D10 elements, 4132 boundary triangles, ROOT=465 TIP=465"}
+{"t": "2026-11-27T07:54:27+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T07:54:27+00:00", "step": "results", "msg": "[coarse] vm_max=63.571"}
+{"t": "2026-11-27T07:54:30+00:00", "step": "mesh", "msg": "[fine] 155810 nodes, 105503 C3D10 elements, 16298 boundary triangles, ROOT=1641 TIP=1641"}
+{"t": "2026-11-27T07:55:40+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T07:55:42+00:00", "step": "results", "msg": "[fine] vm_max=63.8"}
+{"t": "2026-11-27T07:55:53+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T07:55:53+00:00", "step": "check", "msg": "fatigue n_min 2.038 at node 32529 (required 1.2) PASS"}
+{"t": "2026-11-27T07:55:53+00:00", "step": "check", "msg": "SF 4.33 (required 1.5, vm_max 63.8) PASS"}
+{"t": "2026-11-27T08:08:38+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T08:08:41+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T08:08:42+00:00", "step": "mesh", "msg": "[coarse] 22440 nodes, 13766 C3D10 elements, 4132 boundary triangles, ROOT=465 TIP=465"}
+{"t": "2026-11-27T08:08:46+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T08:08:46+00:00", "step": "results", "msg": "[coarse] vm_max=63.571"}
+{"t": "2026-11-27T08:08:49+00:00", "step": "mesh", "msg": "[fine] 155810 nodes, 105503 C3D10 elements, 16298 boundary triangles, ROOT=1641 TIP=1641"}
+{"t": "2026-11-27T08:10:00+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T08:10:02+00:00", "step": "results", "msg": "[fine] vm_max=63.8"}
+{"t": "2026-11-27T08:10:12+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T08:10:12+00:00", "step": "check", "msg": "fatigue n_min 2.038 at node 32529 (required 1.2) PASS"}
+{"t": "2026-11-27T08:10:12+00:00", "step": "check", "msg": "SF 4.33 (required 1.5, vm_max 63.8) PASS"}
+{"t": "2026-11-27T08:13:45+00:00", "step": "setup", "msg": "read loop-f-battery-bracket-01"}
+{"t": "2026-11-27T08:13:47+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53844.9 mm3, mass 0.1454 kg"}
+{"t": "2026-11-27T08:13:48+00:00", "step": "mesh", "msg": "[coarse] 22440 nodes, 13766 C3D10 elements, 4132 boundary triangles, ROOT=465 TIP=465"}
+{"t": "2026-11-27T08:13:52+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T08:13:52+00:00", "step": "results", "msg": "[coarse] vm_max=63.571"}
+{"t": "2026-11-27T08:13:55+00:00", "step": "mesh", "msg": "[fine] 155810 nodes, 105503 C3D10 elements, 16298 boundary triangles, ROOT=1641 TIP=1641"}
+{"t": "2026-11-27T08:15:06+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T08:15:07+00:00", "step": "results", "msg": "[fine] vm_max=63.8"}
+{"t": "2026-11-27T08:15:17+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T08:15:17+00:00", "step": "check", "msg": "fatigue n_min 2.038 at node 32529 (required 1.2) PASS"}
+{"t": "2026-11-27T08:15:17+00:00", "step": "check", "msg": "SF 4.33 (required 1.5, vm_max 63.8) PASS"}

@@ -1,0 +1,10 @@
+{
+ "id": "n-001",
+ "text": "Keep the top face flat for the motor.",
+ "anchor": {
+  "face": 2
+ },
+ "stop": false,
+ "by": "user",
+ "at": "2026-11-25T19:30:00"
+}

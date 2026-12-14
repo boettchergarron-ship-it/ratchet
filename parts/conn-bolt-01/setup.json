@@ -1,0 +1,33 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350},
+  "mating_parts": [{"name": "UPPER", "step": "inputs/upper.step", "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3}}],
+  "mesh": {"size_mm": 6, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "END0": {"plane": {"axis": "x", "at": 0}},
+    "HEAD_SEAT": {"and": [{"plane": {"axis": "z", "at": 20}}, {"cylinder": {"center": [20, 20, 0], "axis": "z", "radius": 7, "inside": true}}], "body": "UPPER"},
+    "NUT_SEAT": {"and": [{"plane": {"axis": "z", "at": 0}}, {"cylinder": {"center": [20, 20, 0], "axis": "z", "radius": 7, "inside": true}}]},
+    "LOWER_FACE": {"plane": {"axis": "z", "at": 10}},
+    "UPPER_FACE": {"plane": {"axis": "z", "at": 10}, "body": "UPPER"},
+    "UPPER_TOP": {"plane": {"axis": "z", "at": 20}, "body": "UPPER"},
+    "UPPER_END": {"plane": {"axis": "x", "at": 40}, "body": "UPPER"},
+    "NEAR_UP": {"box": {"x": [26, 34], "y": [16, 24], "z": [10, 10]}, "body": "UPPER"},
+    "NEAR_LOW": {"box": {"x": [26, 34], "y": [16, 24], "z": [10, 10]}}
+  },
+  "bcs": [{"region": "END0", "dofs": [1, 2, 3]}],
+  "connections": [
+    {"name": "PLATES", "type": "contact", "a": "LOWER_FACE", "b": "UPPER_FACE", "friction": 0.2},
+    {"name": "M8", "type": "bolt", "head": "HEAD_SEAT", "thread": "NUT_SEAT", "d_mm": 8, "preload_N": 10000, "E_MPa": 200000}
+  ],
+  "steps": [
+    {"name": "separate", "loads": [{"type": "distributed", "region": "UPPER_TOP", "vector": [0, 0, 3000]}]},
+    {"name": "shear", "loads": [{"type": "force", "region": "UPPER_END", "vector": [1000, 0, 0]}]}
+  ],
+  "probes": {
+    "slip_upper": {"region": "NEAR_UP", "field": "U", "comp": "ux", "reduce": "mean", "step": "shear"},
+    "slip_lower": {"region": "NEAR_LOW", "field": "U", "comp": "ux", "reduce": "mean", "step": "shear"},
+    "end_ux": {"region": "UPPER_END", "field": "U", "comp": "ux", "reduce": "mean", "step": "shear"},
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max", "step": "preload"}
+  },
+  "convergence": {"probes": []}
+}

@@ -1,0 +1,10 @@
+{
+  "part": "export-plate-01",
+  "title": "Export benchmark: patterned plate (sketch base)",
+  "description": "Hand-written Feature IR (sketch + extrude base, line/arc/circle/spline cutouts, through-all cut, 4x circular pattern, blind hole mirrored) against an independent build123d part.py.",
+  "material": "aluminium 6061-T6",
+  "process": "waterjet",
+  "objective": "benchmark",
+  "created": "2026-11-26T12:00:00",
+  "by": "benchmark"
+}

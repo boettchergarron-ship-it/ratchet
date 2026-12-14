@@ -1,0 +1,49 @@
+{
+  "analysis": "modal",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 16822,
+      "elements": 9780,
+      "probes": {
+        "f1": 363.3705,
+        "f2": 717.8154
+      }
+    },
+    "fine": {
+      "nodes": 50143,
+      "elements": 31739,
+      "probes": {
+        "f1": 363.2812,
+        "f2": 717.6749
+      }
+    }
+  },
+  "change_pct": {
+    "f1": -0.024575467738841006,
+    "f2": -0.019573277474960182
+  },
+  "checks": [
+    {
+      "probe": "f1",
+      "fea": 363.2812,
+      "target": 362.39,
+      "err_pct": 0.2459229007423014,
+      "tol_pct": 3,
+      "pass": true,
+      "source": "Euler-Bernoulli weak-axis bending (I_y=b h^3/12=1666.67) f1=(1.8751^2/2pi) sqrt(E I/(rho A L^4)), Roark 8th ed. Table 8.2"
+    },
+    {
+      "probe": "f2",
+      "fea": 717.6749,
+      "target": 724.78,
+      "err_pct": -0.9803112668671843,
+      "tol_pct": 3,
+      "pass": true,
+      "source": "Euler-Bernoulli strong-axis bending (I_z=h b^3/12=6666.67) f2=(1.8751^2/2pi) sqrt(E I/(rho A L^4)), Roark 8th ed. Table 8.2"
+    }
+  ],
+  "sf": null,
+  "loads": []
+}

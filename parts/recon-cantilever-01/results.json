@@ -1,0 +1,36 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 11371,
+      "elements": 5723,
+      "probes": {
+        "tip_uy": -0.07599066666666666
+      }
+    },
+    "fine": {
+      "nodes": 31319,
+      "elements": 17451,
+      "probes": {
+        "tip_uy": -0.07607034406779659
+      }
+    }
+  },
+  "change_pct": {},
+  "checks": [],
+  "sf": null,
+  "loads": [
+    {
+      "type": "force",
+      "region": "LOADBOX",
+      "nodes": 59,
+      "vector": [
+        0,
+        -1000,
+        0
+      ]
+    }
+  ]
+}

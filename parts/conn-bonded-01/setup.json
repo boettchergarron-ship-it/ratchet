@@ -1,0 +1,18 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350},
+  "mating_parts": [{"name": "BLOCK", "step": "inputs/block.step", "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3}}],
+  "mesh": {"size_mm": 2.5, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "ROOT": {"plane": {"axis": "x", "at": 0}},
+    "TIP": {"plane": {"axis": "x", "at": 100}, "body": "BLOCK"},
+    "IF_PART": {"plane": {"axis": "x", "at": 50}},
+    "IF_BLOCK": {"plane": {"axis": "x", "at": 50}, "body": "BLOCK"}
+  },
+  "bcs": [{"region": "ROOT", "dofs": [1, 2, 3]}],
+  "loads": [{"type": "force", "region": "TIP", "vector": [0, 0, -500]}],
+  "connections": [{"name": "SPLICE", "type": "bonded", "a": "IF_PART", "b": "IF_BLOCK"}],
+  "probes": {"tip_uz": {"region": "TIP", "field": "U", "comp": "uz", "reduce": "mean"}},
+  "convergence": {"probes": ["tip_uz"], "tol_pct": 2},
+  "checks": [{"probe": "tip_uz", "target": -0.5, "tol_pct": 3, "source": "FL^3/3EI"}]
+}

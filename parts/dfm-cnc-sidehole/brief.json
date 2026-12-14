@@ -1,0 +1,1 @@
+{"part": "dfm-cnc-sidehole", "title": "DFM bench: CNC block with a side hole (unreachable from +/-Z)", "objective": "min mass", "material": "6061-T6", "process": "3-axis CNC mill", "dfm": {"setup_dirs": [[0, 0, 1], [0, 0, -1]]}}

@@ -1,0 +1,11 @@
+{
+ "part": "rear-hub",
+ "title": "Rear hub",
+ "material": "4140 steel",
+ "process": "CNC turned",
+ "objective": "min mass",
+ "sf_required": 1.5,
+ "created": "2026-11-28T10:40:00",
+ "by": "user",
+ "sample": true
+}

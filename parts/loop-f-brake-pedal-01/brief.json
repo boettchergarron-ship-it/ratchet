@@ -1,0 +1,24 @@
+{
+  "part": "loop-f-brake-pedal-01",
+  "title": "Brake pedal (FSAE)",
+  "description": "7075-T6 plate pedal arm, 18 (x, thickness) x 90 (y, length) x 40 (z, width) mm, clamped at the base face (y=0), round pad boss (through-hole r=5) at y=76 for the pushrod eye end. Design load: 2000 N lateral (+x) at the pad tip face (y=90) as a driver foot force on the pad, full width (40 mm). Static SF target 1.5 (yield 503 MPa); fatigue target SF 1.2, fully reversed +/-2000 N push/pull.",
+  "material": "aluminium 7075-T6, E 71.7 GPa, nu 0.33, yield 503 MPa, density 2.81 g/cc",
+  "process": "mill",
+  "objective": "static",
+  "created": "2026-11-27T00:00:00",
+  "by": "loop",
+  "dfm": {
+    "setup_dirs": [
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        -1,
+        0,
+        0
+      ]
+    ]
+  }
+}

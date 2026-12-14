@@ -1,0 +1,784 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import * as M from '../static/fea-model.js';
+
+const here = fileURLToPath(new URL('../static', new URL('../static/', import.meta.url)));
+const load = (p) => JSON.parse(readFileSync(join(here, '../../parts', p, 'setup.json'), 'utf8'));
+const ids = (tree) => tree.flatMap((n) => [n.id, ...ids(n.children || [])]);
+const msgs = (s, id) => M.validate(s).filter((v) => v.nodeId === id);
+
+// defaults
+const d = M.defaultSetup({ props: { bbox: [[0, 0, 0], [100, 30, 10]] }, brief: { material: '6061-T6', sf_required: 2 } });
+assert.equal(d.analysis, 'static');
+assert.equal(d.material.E_MPa, 68900);
+assert.equal(d.mesh.size_mm, 3.5); // diag 104.7 / 30 = 3.49
+assert.equal(d.criteria.sf_required, 2);
+assert.deepEqual(d.convergence, { probes: ['vm_max', 'umax'], tol_pct: 5 }); // r7 F9: the SF stress probe is a convergence probe
+assert.ok(d.probes.vm_max && d.probes.umax);
+assert.equal(M.defaultSetup({}).mesh.size_mm, 5);
+assert.equal(M.defaultSetup({ brief: { material: 'aluminium 7075-T6, E 71.7 GPa' } }).material.yield_MPa, 503); // 7075 must win over generic "alumin"
+assert.equal(M.defaultSetup({}).material.density_t_mm3, 7.85e-9);
+
+// tree on real setups
+let tree = M.buildTree(load('cantilever-01'), { fields: [{ value: 'vm', label: 'Von Mises' }], results: {} });
+let t = ids(tree);
+for (const id of ['model', 'geometry', 'geometry/part', 'material', 'ns', 'ns/ROOT', 'connections', 'mesh', 'analysis', 'settings', 'bc/0', 'load/0', 'solution', 'solinfo', 'probe/tip_uz', 'criteria', 'convergence', 'result/vm'])
+  assert.ok(t.includes(id), id);
+assert.equal(tree[0].children.at(-1).label, 'Static Structural');
+const solNode = (tr) => ids(tr) && JSON.stringify(tr).includes('"id":"solution"') ? tr : null;
+assert.ok(solNode(tree));
+tree = M.buildTree(load('conn-bolt-01'), {});
+t = ids(tree);
+for (const id of ['geometry/mp/0', 'conn/0', 'conn/1', 'step/0', 'step/1', 'step/0/load/0', 'step/1/load/0', 'fatigue'])
+  assert.ok(t.includes(id), id);
+assert.ok(!t.includes('load/0'));
+const labels = (tr) => tr.flatMap((n) => [n.label, ...labels(n.children || [])]);
+assert.ok(labels(tree).includes('Bolt Pretension "M8"'));
+assert.ok(labels(tree).includes('Force (rigid)'));
+assert.ok(labels(M.buildTree(load('cantilever-01'), {})).includes('Fixed Support'));
+// solution state
+const stateOf = (tr, id) => { const f = (a) => a.flatMap((n) => (n.id === id ? [n.state] : f(n.children || []))); return f(tr)[0]; };
+const cs = load('cantilever-01');
+assert.equal(stateOf(M.buildTree(cs, { results: {} }), 'solution'), 'solved');
+assert.equal(stateOf(M.buildTree(cs, { results: {}, dirty: true }), 'solution'), 'stale');
+assert.equal(stateOf(M.buildTree(cs, { dirty: true, savedSetup: {} }), 'solution'), 'notsolved'); // never solved is not out of date
+assert.equal(stateOf(M.buildTree(cs, { solve: { state: 'running' } }), 'solinfo'), 'running');
+const csConv = { ...cs, convergence: { ...cs.convergence, probes: [...cs.convergence.probes, 'vm_max'] } }; // its SF stress is mesh-checked, so no setup warning on Safety Factor
+for (const id of ['criteria', 'convergence']) assert.equal(stateOf(M.buildTree(csConv, {}), id), 'notsolved', id); // outputs are not Complete before a solve
+// r7 F9: a safety factor whose stress probe is not a convergence probe is flagged before the solve (the engine says the same after it)
+assert.equal(stateOf(M.buildTree(cs, {}), 'criteria'), 'warn');
+assert.match(msgs(cs, 'criteria').map((v) => v.msg).join(' '), /not mesh-checked/);
+assert.deepEqual(msgs(csConv, 'criteria'), []);
+// r7 F8: a new Force does not start on the face the Fixed Support just took (the 3D selection still holds it); other faces it keeps
+{
+  const fx = M.insert(M.defaultSetup({}), 'fixed', { faces: [6] }).setup;
+  assert.equal(M.insert(fx, 'force', { faces: [6] }).setup.loads.at(-1).region, null);
+  assert.deepEqual(M.insert(fx, 'force', { faces: [2] }).setup.loads.at(-1).region, { faces: [2] });
+}
+// r7 F10: the Safety Factor's Stress probe list offers stress probes only
+{
+  const d0 = M.defaultSetup({ brief: { material: '6061-T6' } });
+  const sp = M.details(d0, 'criteria').groups.flatMap((g) => g.rows).find((r) => r.key === 'criteria.stress_probe');
+  assert.ok(sp && !sp.options.some((o) => o.value === 'umax'), JSON.stringify(sp?.options));
+}
+// a setup the last solve refused (exit 5): its inputs are not Complete; without the refusal they stay ok
+const failed5 = { state: 'failed', rc: 5, rejected: true, msg: 'invalid setup' };
+assert.equal(stateOf(M.buildTree(cs, { solve: { state: 'failed', rc: 2, msg: 'ccx' } }), 'bc/0'), 'ok');
+assert.equal(stateOf(M.buildTree(cs, { solve: failed5 }), 'bc/0'), 'error');
+assert.equal(stateOf(M.buildTree(cs, { solve: failed5 }), 'model'), 'error');
+assert.equal(stateOf(M.buildTree(cs, { solve: failed5 }), 'solution'), 'failed'); // Solution keeps its failed mark
+assert.equal(stateOf(M.buildTree(cs, { solve: failed5 }), 'solinfo'), 'failed');
+// Brake 17 / Rocker 20: a real rocker results.json (push and rest steps) shows its equilibrium reactions in Solution details, full and quick
+const rocker = JSON.parse(readFileSync(join(here, '../../parts', 'loop-f-rocker-arm-01', 'results.json'), 'utf8'));
+const rfRows = (r) => M.details(M.defaultSetup({}), 'solution', { results: r }).groups.find((g) => g.title.startsWith('Last solve')).rows;
+const rfFull = rfRows(rocker).find((x) => x.key === 'out.rf');
+assert.ok(rfFull && Array.isArray(rfFull.value) && rfFull.value[2] === -5000, 'rocker reaction force from the push step');
+assert.equal(rfFull.label, 'Reaction force (push)');
+const rfQuick = rfRows({ coarseOnly: true, levels: { coarse: rocker.levels.fine }, sf: { value: 2 } }).find((x) => x.key === 'out.rf');
+assert.deepEqual(rfQuick.value, rfFull.value, 'quick solve reaction force matches the full run');
+assert.ok(rfRows(rocker).find((x) => x.key === 'out.rm'), 'reaction moment row present');
+
+// details on every node of both setups: no throw, has title
+for (const f of ['cantilever-01', 'conn-bolt-01'])
+  for (const id of ids(M.buildTree(load(f), { fields: [{ value: 'vm', label: 'VM' }] }))) {
+    const dt = M.details(load(f), id, { props: { volume_mm3: 1000 } });
+    assert.ok(dt.title && Array.isArray(dt.groups) && Array.isArray(dt.actions), id);
+  }
+
+// insert force with faces -> clean
+let r = M.insert(M.defaultSetup({}), 'force', { faces: [3, 4] });
+assert.equal(r.nodeId, 'load/0');
+assert.deepEqual(r.setup.loads[0].region, { faces: [3, 4] });
+// clean apart from the value still to type (r14 F8: a new Force starts at 0, not a made-up 100 N)
+assert.deepEqual(msgs(r.setup, 'load/0').map((v) => v.msg), ['Load is zero: enter its value']);
+assert.equal(msgs(M.setProp(r.setup, 'load/0', 'vector', [0, 0, -100]), 'load/0').length, 0);
+r = M.insert(M.defaultSetup({}), 'force');
+assert.ok(msgs(r.setup, r.nodeId).some((v) => v.msg.startsWith('No geometry selected') && v.level === 'error'));
+assert.equal(M.buildTree(r.setup, {})[0].children.at(-1).children.find((n) => n.id === 'load/0').state, 'warn');
+
+// steps: with no loads yet, the first Load Step makes ONE step; with loads they move into Step 1 and a second is added
+r = M.insert(M.defaultSetup({}), 'step');
+assert.deepEqual(r.setup.steps.map((x) => x.name), ['Step 1']);
+assert.equal(r.nodeId, 'step/0');
+assert.equal(M.insert(r.setup, 'step').nodeId, 'step/1');
+let s =M.insert(M.defaultSetup({}), 'force', { faces: [1] }).setup;
+r = M.insert(s, 'step');
+assert.equal(r.nodeId, 'step/1');
+assert.deepEqual(r.setup.steps.map((x) => x.name), ['Step 1', 'Step 2']);
+assert.equal(r.setup.steps[0].loads.length, 1);
+assert.ok(!('loads' in r.setup));
+r = M.insert(r.setup, 'pressure', { faces: [2], nodeId: 'step/0' });
+assert.equal(r.nodeId, 'step/0/load/1');
+r = M.insert(r.setup, 'pressure', { faces: [2] });
+assert.equal(r.nodeId, 'step/1/load/0');
+r = M.insert(r.setup, 'step');
+assert.equal(r.setup.steps[2].name, 'Step 3');
+r = M.remove(r.setup, 'step/2');
+assert.equal(r.setup.steps.length, 2);
+const dup = M.duplicate(r.setup, 'step/0/load/0');
+assert.equal(dup.nodeId, 'step/0/load/1');
+assert.equal(dup.setup.steps[0].loads.length, 3);
+
+// magnitude / direction keep components consistent
+s = M.insert(M.defaultSetup({}), 'force', { faces: [1] }).setup;
+// r14 F8: a new Force with no brief load starts at zero and asks for a value, never a made-up -100 N
+assert.deepEqual(s.loads[0].vector || s.loads[0].force, [0, 0, 0]);
+assert.ok(M.validate(s).some((x) => x.nodeId === 'load/0' && /Load is zero/.test(x.msg)));
+s = M.setProp(s, 'load/0', 'vector', [0, 0, -100]);
+let q = M.setProp(s, 'load/0', 'defineBy', 'vector');
+let rows = M.details(q, 'load/0').groups.flatMap((g) => g.rows);
+assert.equal(rows.find((x) => x.key === 'magnitude').value, 100);
+assert.equal(rows.find((x) => x.key === 'direction').value, '-Z');
+q = M.setProp(q, 'load/0', 'direction', '+X');
+assert.deepEqual(q.loads[0].vector, [100, 0, 0]);
+q = M.setProp(q, 'load/0', 'magnitude', 250);
+assert.deepEqual(q.loads[0].vector, [250, 0, 0]);
+q = M.setProp(q, 'load/0', 'vector', [1, 1, 0]);
+rows = M.details(q, 'load/0').groups.flatMap((g) => g.rows);
+assert.equal(rows.find((x) => x.key === 'direction').value, 'custom');
+q = M.setProp(q, 'load/0', 'magnitude', Math.SQRT2 * 2);
+assert.ok(Math.abs(q.loads[0].vector[0] - 2) < 1e-9);
+assert.ok(!('defineBy' in M.toEngine(q).loads[0]));
+assert.equal(M.setProp(q, 'load/0', 'behavior', 'rigid').loads[0].type, 'force');
+assert.equal(s.loads[0].vector[2], -100); // input not mutated
+
+// rename a named selection updates references
+const cl = load('cantilever-01');
+const rn = M.setProp(cl, 'ns/ROOT', 'name', 'FIXED_END');
+assert.ok('FIXED_END' in rn.regions && !('ROOT' in rn.regions));
+assert.equal(rn.bcs[0].region, 'FIXED_END');
+assert.deepEqual(rn.criteria.exclude, ['FIXED_END']);
+assert.equal(M.setProp(cl, 'ns/TOP', 'name', 'TIP').regions.TOP.plane.at, 10); // refused: exists
+const rn2 = M.setProp(cl, 'ns/TOP', 'name', 'UPPER');
+assert.deepEqual(rn2.regions.MIDTOP.and, ['UPPER', 'BAND']);
+assert.equal(M.renamedId('ns/TOP', 'name', 'UPPER'), 'ns/UPPER');
+// used named selection cannot be deleted; unused can
+assert.ok(M.remove(cl, 'ns/ROOT').error);
+assert.ok(M.remove(cl, 'ns/MIDTOP').error);
+const ni = M.insert(cl, 'named_selection', { faces: [1] });
+assert.ok(M.remove(ni.setup, ni.nodeId).setup);
+
+// removing a probe drops references
+const rp = M.remove(cl, 'probe/tip_uz').setup;
+assert.ok(!('tip_uz' in rp.probes));
+assert.deepEqual(rp.convergence.probes, ['sig_mid']);
+assert.equal(rp.checks.length, 1);
+const rv = M.remove(cl, 'probe/vm_max').setup;
+assert.ok(!('stress_probe' in rv.criteria));
+assert.ok(msgs(rv, 'criteria').length > 0);
+assert.deepEqual(M.remove(cl, 'bc/0').setup.bcs, []);
+
+// unknown keys round-trip
+const odd = { ...cl, optimize: { params: { t: [3, 8] } }, topology: { volume_fraction: 0.4, keep: ['ROOT'] }, future_key: { a: [1, 2] } };
+let o = M.setProp(odd, 'mesh', 'mesh.size_mm', 4);
+o = M.setProp(o, 'material', 'preset', 'al_6061_t6');
+o = M.setProp(o, 'bc/0', 'dofs', [1, 2]);
+o = M.setProp(o, 'load/0', 'magnitude', 10);
+for (const k of ['optimize', 'topology', 'checks', 'future_key']) assert.deepEqual(o[k], odd[k], k);
+assert.equal(o.mesh.size_mm, 4);
+assert.equal(o.material.E_MPa, 68900);
+assert.deepEqual(odd.mesh, cl.mesh);
+const nm = M.normalize({ analysis: 'static', material: { E_MPa: 1, nu: 0.2 }, mesh: { size_mm: 9 } });
+assert.equal(nm.mesh.size_mm, 9);
+assert.equal(nm.material.E_MPa, 1);
+assert.ok(nm.probes.vm_max);
+assert.ok(!('criteria' in nm)); // no yield -> no criteria
+
+// validate
+assert.ok(msgs(M.defaultSetup({}), 'analysis').some((v) => /No supports/.test(v.msg)));
+const modal = { ...M.defaultSetup({}), analysis: 'modal', modes: 4 };
+modal.material = { ...modal.material }; delete modal.material.density_t_mm3;
+assert.ok(msgs(modal, 'material').some((v) => /density/i.test(v.msg)));
+const cm = { ...load('conn-bolt-01'), analysis: 'modal', modes: 3 };
+assert.ok(M.validate(cm).some((v) => v.nodeId === 'conn/0' && /static/.test(v.msg)));
+assert.equal(M.validate(load('cantilever-01')).filter((v) => v.level === 'error').length, 0);
+assert.equal(M.validate(load('conn-bolt-01')).filter((v) => v.level === 'error').length, 0);
+const bad = M.setProp(M.setProp(cl, 'mesh', 'mesh.refine', 1), 'material', 'material.E_MPa', 0);
+assert.ok(msgs(bad, 'mesh').length && msgs(bad, 'material').length);
+assert.ok(M.validate({ ...cl, bcs: [{ region: 'NOPE', dofs: [1, 2, 3] }] }).some((v) => /Unknown region/.test(v.msg)));
+assert.ok(M.validate({ ...cl, fatigue: { Sf_MPa: 1, Sut_MPa: 2 } }).some((v) => v.nodeId === 'fatigue' && /2 load steps/.test(v.msg)));
+const zero = M.setProp(M.insert(cl, 'force', { faces: [1] }).setup, 'load/1', 'vector', [0, 0, 0]);
+assert.ok(M.validate(zero).some((v) => v.nodeId === 'load/1' && v.level === 'warn'));
+
+// every insert kind works and validates without throwing
+for (const { kind } of M.INSERTS) {
+  const x = M.insert(M.defaultSetup({}), kind, { faces: [5] });
+  assert.ok(x.nodeId, kind);
+  assert.ok(M.details(x.setup, x.nodeId).title, kind);
+  assert.ok(M.duplicate(x.setup, x.nodeId).nodeId, kind);
+}
+{ // Named Selection type switch: faces -> box -> back, JSON row edits the box
+  const ns = M.insert(M.defaultSetup({}), 'named_selection', { faces: [2] });
+  let t = M.setProp(ns.setup, ns.nodeId, 'kind', 'box');
+  assert.deepEqual(t.regions.NS_1, { box: { x: [0, 10], y: [0, 10], z: [0, 10] } }); // never a zero-size box
+  assert.deepEqual(M.setProp(ns.setup, ns.nodeId, 'kind', 'box', [[0, 1, 2], [8, 90, 80]]).regions.NS_1, { box: { x: [0, 8], y: [1, 90], z: [2, 80] } });
+  assert.deepEqual(M.setProp(ns.setup, ns.nodeId, 'kind', 'box', [[-3.3306690738754696e-15, 5, 5], [8.000000000000004, 95, 85]]).regions.NS_1.box.x, [0, 8]); // bbox float noise rounded
+  assert.equal(M.details(t, ns.nodeId).groups[0].rows.find((r) => r.key === 'kind').type, 'select');
+  { // supports and remote loads get a Name row; blank deletes the name
+    let b = M.insert(M.defaultSetup({}), 'remote_disp'), nm = (st) => M.details(st, b.nodeId).groups.flatMap((g) => g.rows).find((r) => r.key === 'name');
+    assert.ok(nm(b.setup));
+    b = { ...b, setup: M.setProp(b.setup, b.nodeId, 'name', 'pivot') };
+    assert.equal(M.toEngine(b.setup).bcs[0].name, 'pivot');
+    assert.equal(M.setProp(b.setup, b.nodeId, 'name', '').bcs[0].name, undefined);
+  }
+  t = M.setProp(t, ns.nodeId, 'json', '{"box":{"y":[0,6]}}');
+  assert.deepEqual(t.regions.NS_1, { box: { y: [0, 6] } });
+  assert.deepEqual(M.setProp(t, ns.nodeId, 'kind', 'faces').regions.NS_1, { faces: [] });
+}
+assert.equal(M.scopeText({ faces: [3] }), 'Face 3');
+assert.equal(M.scopeText({ faces: [3, 4, 5] }), '3 Faces');
+assert.equal(M.scopeText('ROOT'), 'Named Selection: ROOT');
+assert.equal(M.scopeText('ALL'), 'All bodies');
+assert.equal(M.scopeText({ plane: { axis: 'x', at: 0 } }), 'Plane x = 0');
+assert.equal(M.scopeText(null), 'No selection');
+
+// a saved setup keeps exactly its probes; default probes only appear when there are none
+assert.deepEqual(Object.keys(M.normalize({ analysis: 'static', probes: { a: { region: 'ALL', field: 'S', comp: 'mises', reduce: 'max' } } }).probes), ['a']);
+assert.deepEqual(Object.keys(M.normalize({ analysis: 'static' }).probes), ['vm_max', 'umax']);
+
+// solve numbers show in the Details of the probe, safety factor, fatigue, convergence and solution nodes
+{
+  const s = M.defaultSetup({}), vals = (id, results) => M.details(s, id, { results }).groups.filter((g) => g.title === 'Last solve').flatMap((g) => g.rows.map((r) => r.value));
+  const results = { pass: true, converged: true, levels: { coarse: { nodes: 10, probes: { umax: 1.5, vm_max: 3 } }, fine: { nodes: 20, probes: { umax: 1.6, vm_max: 3 } } }, change_pct: { umax: 0.5 },
+    sf: { value: 1.7176, required: 1.5, pass: true, stress_MPa: 267.8, at: { xyz: [4, 41.87, 39.9] } }, fatigue: { n_min: 1.789, required: 1.2, pass: true } };
+  assert.deepEqual(vals('probe/umax', results), [1.5, 1.6, 0.5]);
+  assert.equal(vals('result/sf', results)[0], 1.7176);                      // full precision, the UI rounds to 4 figures
+  assert.equal(vals('fatigue', results)[0], 1.789);
+  assert.deepEqual(vals('solinfo', results), ['10', '20', 1.7176, 1.5, 'built geometry', 1.789, 'yes', 'PASS']);
+  // unit kinds ride along so the UI shows the display units
+  const rows = (id, r) => M.details(s, id, { results: r }).groups.find((g) => g.title === 'Last solve').rows;
+  assert.equal(rows('probe/umax', results)[0].unit, 'len');
+  assert.equal(rows('probe/vm_max', results)[0].unit, 'stress');
+  assert.equal(rows('result/sf', results).find((x) => x.key === 'out.str').unit, 'stress');
+  // quick solve: coarse level only, no pass/fail words, reactions from the last step
+  const q = { coarseOnly: true, levels: { coarse: { nodes: 9, probes: { umax: 0.00216 }, equilibrium: { a: { reaction_force: [1, 2, 3] }, b: { reaction_force: [0, 0, -3000], reaction_moment: [1, 2, 3] } } } }, sf: { value: 2.5 } };
+  assert.deepEqual(vals('probe/umax', q), ['coarse only (quick solve)', 0.00216]);
+  assert.equal(rows('result/sf', q).length, 2);     // mesh note + safety factor, no PASS/FAIL
+  assert.deepEqual(rows('solinfo', q).find((x) => x.key === 'out.rf').value, [0, 0, -3000]);
+  assert.equal(rows('solinfo', q)[0].value, 'coarse only (quick solve)');
+  assert.deepEqual(vals('criteria', undefined), []);
+  // old numbers carry the revision label; a signed-off part with nothing saved does not read "not solved"
+  const old = M.details(s, 'result/sf', { results, stale: true }).groups.at(-1);
+  assert.equal(old.title, 'Last solve (previous revision)');
+  assert.equal(M.details(s, 'solinfo', { signedOff: true }).groups[0].rows[0].value, 'signed off, no results saved here');
+}
+
+// loop 3: mating part, geometric NS, probe step, definition remove/add, null stiffness
+{
+  let s = M.defaultSetup({ props: { bbox: [[0, 0, 0], [40, 40, 20]] } });
+  const mp = M.insert(s, 'mating_part'); s = mp.setup;
+  assert.equal(mp.nodeId, 'geometry/mp/0');
+  assert.ok(s.mating_parts[0].name.startsWith('Mating Part'));
+  // geometric NS: kind switch keeps body, g.* setters edit numbers
+  s = M.insert(s, 'named_selection').setup;
+  s = M.setProp(s, 'ns/NS_1', 'kind', 'plane', [[0, 0, 0], [40, 40, 20]]);
+  s = M.setProp(s, 'ns/NS_1', 'body', s.mating_parts[0].name);
+  assert.equal(s.regions.NS_1.body, s.mating_parts[0].name);
+  s = M.setProp(s, 'ns/NS_1', 'g.plane.at', 20); assert.equal(s.regions.NS_1.plane.at, 20);
+  s = M.setProp(s, 'ns/NS_1', 'kind', 'box', [[0, 0, 0], [40, 40, 20]]);
+  assert.equal(s.regions.NS_1.body, s.mating_parts[0].name); assert.ok(s.regions.NS_1.box);
+  // rename of the mating part follows into region body refs; unknown body is flagged
+  s = M.setProp(s, 'geometry/mp/0', 'name', 'UPPER'); assert.equal(s.regions.NS_1.body, 'UPPER');
+  assert.equal(msgs(s, 'ns/NS_1').filter((v) => /Unknown body/.test(v.msg || v.message || '')).length, 0);
+  s.regions.NS_1.body = 'GHOST';
+  assert.ok(M.validate(s).some((v) => /Unknown body/.test(v.msg || v.message || '')));
+  // Rebuild geometry action is always there
+  assert.ok(M.details(s, 'geometry/part').actions.some((a) => a.id === 'rebuild-faces'));
+  for (const n of ['geometry', 'geometry/part']) {
+    assert.ok(['swap-step', 'make-block'].every((id) => M.details(s, n, { canSwap: true }).actions.some((a) => a.id === id)));
+    assert.ok(!M.details(s, n).actions.some((a) => a.id === 'swap-step'));
+  }
+  // sample bar: every Solution node offers the way to a safety factor for the user's own part
+  for (const n of ['solution', 'solinfo', 'criteria', 'convergence', 'result/sf']) {
+    const d = M.details(s, n, { sample: true, canSwap: true });
+    assert.deepEqual(d.actions.slice(0, 2).map((a) => a.id), ['swap-step', 'make-block'], n);
+    assert.match(d.plain, /not your part/, n);
+  }
+  // probe step offers preload only with a bolt
+  const stepOpts = (x) => M.details(x, 'probe/umax').groups.flatMap((g) => g.rows).find((r) => r.key === 'step')?.options?.map((o) => o.value ?? o);
+  let b = M.insert(M.defaultSetup({}), 'step').setup;
+  assert.ok(!(stepOpts(b) || []).includes('preload'));
+  b = M.insert(b, 'bolt').setup;
+  assert.ok((stepOpts(b) || []).includes('preload'));
+  // blank stiffness never reaches the engine
+  let c = M.insert(M.defaultSetup({}), 'contact').setup;
+  assert.ok(!('stiffness' in M.toEngine(c).connections[0]));
+  // remove then add the Safety Factor definition
+  let e = M.defaultSetup({ props: { bbox: [[0, 0, 0], [10, 10, 10]] }, brief: { material: '6061-T6', sf_required: 2 } });
+  assert.ok(M.details(e, 'criteria').actions.some((a) => a.id === 'delete'));
+  e = M.remove(e, 'criteria').setup ?? M.remove(e, 'criteria');
+  assert.equal(M.normalize(e).criteria, undefined);
+  assert.ok(M.details(e, 'criteria').actions.some((a) => a.id === 'add-def'));
+  e = M.addDef(e, 'criteria').setup; assert.ok(e.criteria);
+  assert.ok(M.addDef(M.defaultSetup({}), 'fatigue').setup.fatigue);
+  assert.ok(M.addDef(M.defaultSetup({}), 'convergence').setup.convergence);
+}
+
+{ // body "*" (all bodies) is valid and selectable
+  const s = M.normalize({ mating_parts: [{ name: 'UP', step: 'inputs/u.step' }], regions: { A: { plane: { axis: 'z', at: 0 }, body: '*' } } });
+  if (M.validate(s).some((x) => /Unknown body/.test(x.msg ?? x.message ?? JSON.stringify(x)))) throw new Error('body * flagged');
+  const row = M.details(s, 'ns/A', {}).groups.flatMap((g) => g.rows).find((r) => r.key === 'body');
+  if (!row.options.some((o) => (o.value ?? o[0]) === '*')) throw new Error('no All bodies option');
+}
+console.log('ok');
+
+// blank convergence tolerance: key removed, no validation error (engine default applies)
+{
+  const s = M.setProp(M.defaultSetup({}), 'convergence', 'convergence.tol_pct', undefined);
+  assert.ok(!('tol_pct' in s.convergence));
+  assert.ok(!M.validate(s).some((x) => x.nodeId === 'convergence'));
+}
+
+// regionPred: client copy of the engine region test (3D highlight of geometric Named Selections)
+{
+  const regs = { P: { plane: { axis: 'z', at: 10 } }, B: { box: { x: [26, 34], y: [16, 24], z: [10, 10] } }, C: { cylinder: { center: [20, 20, 0], axis: 'z', radius: 7, inside: true } } };
+  const t = (spec, p) => M.regionPred(spec, regs, 57)(p);
+  assert.ok(t('P', [1, 2, 10]) && !t('P', [1, 2, 11]));
+  assert.ok(t('B', [30, 20, 10]) && !t('B', [30, 20, 11]) && !t('B', [20, 20, 10]));
+  assert.ok(t({ and: ['P', 'B'] }, [30, 20, 10]) && !t({ and: ['P', 'B'] }, [20, 20, 10]));
+  assert.ok(t({ not: ['P'] }, [0, 0, 5]) && !t({ not: ['P'] }, [0, 0, 10]));
+  assert.ok(t('C', [25, 20, 3]) && !t('C', [30, 20, 3]));
+  assert.ok(!t('NOPE', [0, 0, 0]) && t({ or: ['P', 'C'] }, [25, 20, 3]));
+}
+
+// status truth: an untouched draft shows "empty", never "ok"; a saved setup shows ok
+{
+  const fresh = M.defaultSetup({ props: { bbox: [[0, 0, 0], [100, 30, 10]] } });
+  const tr = M.buildTree(fresh, { savedSetup: null, facesCount: 4, props: {} });
+  for (const id of ['material', 'mesh', 'analysis', 'connections', 'convergence']) assert.notEqual(stateOf(tr, id), 'ok', id + ' must not be ok when unsaved');
+  assert.equal(stateOf(tr, 'material'), 'preset');   // a named default material is a preset, not "Not set up" (r36 F6)
+  assert.equal(stateOf(tr, 'solution'), 'notsolved');   // never solved reads "Not solved", not "Not set up" (r37 F2)
+  assert.equal(stateOf(tr, 'settings'), 'ok'); // optional: defaults never block a solve
+  assert.equal(stateOf(M.buildTree(cs, { savedSetup: cs, results: {} }), 'material'), 'ok');
+  assert.equal(stateOf(M.buildTree(cs, { savedSetup: cs, results: {} }), 'analysis'), 'ok');
+  // the analysis node of a draft with no supports is a warning that carries its cause
+  const an = (function f(a) { for (const n of a) { if (n.id === 'analysis') return n; const r = f(n.children || []); if (r) return r; } })(tr);
+  assert.equal(an.state, 'warn');
+  assert.match(an.msg, /No supports/);
+}
+// solved fixture with no saved setup (motor-cooling-jacket): the default draft has no error-level validation
+{
+  const brief = JSON.parse(readFileSync(join(here, '../fixtures/motor-cooling-jacket/brief.json'), 'utf8'));
+  const dflt = M.defaultSetup({ brief, props: { bbox: [[0, 0, 0], [100, 30, 10]] } });
+  assert.deepEqual(M.validate(dflt).filter((v) => v.level === 'error' && !v.incomplete), []);
+  const tr = M.buildTree(dflt, { savedSetup: null });
+  const bad = JSON.stringify(tr).match(/"state":"error"/);
+  assert.equal(bad, null);
+}
+// scope hint on an empty support, none once faces are picked; plain-word line on the details
+{
+  const s = M.insert(M.defaultSetup({}), 'fixed').setup ?? M.insert(M.defaultSetup({}), 'fixed');
+  const row = M.details(s, 'bc/0', {}).groups.flatMap((g) => g.rows).find((r) => r.key === 'scope');
+  assert.match(row.hint, /bolted or clamped/);
+  assert.match(M.details(s, 'bc/0', {}).plain, /./);
+  s.regions = { F: { faces: [3] } }; s.bcs[0].region = 'F';
+  assert.equal(M.details(s, 'bc/0', {}).groups.flatMap((g) => g.rows).find((r) => r.key === 'scope').hint, undefined);
+  assert.equal(M.PLAIN.bearing, 'Pin or shaft pushing on a hole');
+  assert.equal(M.PLAIN.named_selection, 'A saved group of faces');
+}
+// no load on a static setup: warned and blocks Solve; a force or a modal analysis clears it
+{
+  const base = M.insert(M.defaultSetup({}), 'fixed').setup;
+  assert.match(M.noLoadWhy(base), /No load defined/);
+  assert.ok(msgs(base, 'analysis').some((v) => v.level === 'warn' && /No load defined/.test(v.msg)));
+  const loaded = M.insert(base, 'force', { faces: [3] }).setup;
+  assert.equal(M.noLoadWhy(loaded), '');
+  assert.equal(M.noLoadWhy({ ...base, analysis: 'modal' }), '');
+}
+// convergence fields are never blank, result nodes have no Add or Remove, change % rounds to 2 decimals
+{
+  const base = M.insert(M.defaultSetup({}), 'fixed').setup;
+  const rows = (s, ctx) => M.details(s, 'convergence', ctx).groups.flatMap((g) => g.rows);
+  assert.equal(rows(base, {}).find((r) => r.key === 'convergence.tol_pct').value, 5);
+  const noTol = { ...base, convergence: { probes: ['umax'] } };
+  assert.equal(rows(noTol, {}).find((r) => r.key === 'convergence.tol_pct').value, 5);
+  const fromRun = { ...base, convergence: { tol_pct: 5 } };
+  assert.equal(rows(fromRun, { results: { levels: { fine: { probes: { umax: 1 } } } } }).find((r) => r.key === 'convergence.probes').value, 'umax');
+  assert.ok(M.details(base, 'convergence', {}).actions.length > 0);
+  assert.deepEqual(M.details(base, 'convergence', { results: {} }).actions, []);
+  const cm = rows(base, { results: { converged: false, change_pct: { umax: 3.14159 }, levels: {} } });
+  assert.equal(cm.find((r) => r.key === 'out.cumax').value, 3.14);
+}
+// a Fixed Support with no name shows its type and scope, not a blank field
+{
+  const nm = (s) => M.details(s, 'bc/0', {}).groups.flatMap((g) => g.rows).find((r) => r.key === 'name').value;
+  const base = M.insert(M.defaultSetup({}), 'fixed').setup;
+  assert.equal(nm(base), 'Fixed Support');
+  delete base.bcs[0].name;  // r30 F12: insert now saves the name; a support saved without one (older setups) still shows type and scope
+  assert.equal(nm(base), 'Fixed Support');
+  const named = structuredClone(base); named.bcs[0].region = 'ROOT';
+  assert.equal(nm(named), 'Fixed Support · ROOT');
+  named.bcs[0].name = 'Mount';
+  assert.equal(nm(named), 'Mount');
+}
+// Suppress: a suppressed support or load stays in the draft and tree, but leaves the engine setup and the checks
+{
+  let s = M.insert(M.defaultSetup({}), 'fixed').setup;
+  s = M.insert(s, 'force').setup;
+  const node = (tr, id) => { for (const n of tr) { if (n.id === id) return n; const c = node(n.children || [], id); if (c) return c; } };
+  assert.equal(M.noSupportWhy(s), '');
+  assert.equal(M.noSupportWhy(M.remove(s, 'bc/0').setup), 'No supports: add a Fixed Support');
+  const off = M.setSuppressed(s, 'bc/0', true).setup;
+  assert.equal(off.bcs[0].suppressed, true);
+  assert.equal(M.noSupportWhy(off), 'The only support is suppressed, so nothing holds the part');
+  assert.ok(msgs(off, 'analysis').some((v) => v.level === 'error' && /^The only support is suppressed, so nothing holds the part\. Unsuppress it/.test(v.msg)));
+  assert.equal(M.toEngine(off).bcs.length, 0);
+  assert.equal(off.bcs.length, 1);   // the draft keeps it
+  assert.equal(node(M.buildTree(off, {}), 'bc/0').state, 'suppressed');
+  assert.equal(M.details(off, 'bc/0', {}).actions[0].label, 'Unsuppress');
+  assert.equal(M.details(s, 'bc/0', {}).actions[0].label, 'Suppress');
+  const back = M.setSuppressed(off, 'bc/0', false).setup;
+  assert.equal('suppressed' in back.bcs[0], false);
+  assert.equal(M.toEngine(back).bcs.length, 1);
+  const noLoad = M.setSuppressed(s, 'load/0', true).setup;
+  assert.match(M.noLoadWhy(noLoad), /No load defined/);
+  assert.equal(M.toEngine(noLoad).loads.length, 0);
+  assert.equal(M.details(s, 'analysis', {}).actions.some((a) => a.id === 'suppress'), false);
+  assert.equal(M.canSuppress('step/0/load/1'), true);
+  assert.equal(M.canSuppress('mesh'), false);
+}
+
+// a second Fixed Support on a face that already has one warns and names the first; another face does not
+{
+  let s = M.insert(M.defaultSetup({}), 'fixed', { faces: [2] }).setup;
+  // inserting Fixed on an already-fixed face selects the existing support; a duplicate can still arrive in a saved setup
+  const again = M.insert(s, 'fixed', { faces: [2] });
+  assert.equal(again.existing, true); assert.equal(again.nodeId, 'bc/0'); assert.equal(again.setup.bcs.length, 1);
+  s = { ...s, bcs: [...s.bcs, { region: { faces: [2] }, dofs: [1, 2, 3] }] };
+  const w = msgs(s, 'bc/1').find((v) => v.msg === 'Face 2 already has a Fixed Support');
+  assert.equal(w?.level, 'warn');
+  assert.equal(w.other, 'bc/0');
+  assert.equal(M.validate(s).filter((v) => v.msg.startsWith('Face 2 already')).length, 1);
+  const other = M.insert(s, 'fixed', { faces: [3] }).setup;
+  assert.equal(M.validate(other).some((v) => v.msg.includes('already has a Fixed Support') && v.nodeId === 'bc/2'), false);
+  assert.equal(M.validate(M.setSuppressed(s, 'bc/1', true).setup).some((v) => v.msg.includes('already has a Fixed Support')), false);
+  // the warning rolls up: Static Structural is 'warn' ("?"), and a single support leaves it ok
+  const flat = (tr) => tr.flatMap((n) => [n, ...flat(n.children || [])]);
+  const an = (s2) => flat(M.buildTree(s2, {})).find((n) => n.id === 'analysis');
+  assert.equal(an(s).state, 'warn');
+  assert.ok(an(s).msg.includes('Face 2 already has a Fixed Support'));
+  assert.equal((an(M.insert(M.defaultSetup({}), 'fixed', { faces: [2] }).setup).msg || '').includes('already has'), false);
+}
+
+// under a failed solve, result nodes are Not available (state na), never complete
+{
+  const s = M.defaultSetup({ props: { bbox: [[0, 0, 0], [100, 30, 10]] }, brief: { material: '6061-T6', sf_required: 2 } });
+  const tr = M.buildTree(s, { solve: { state: 'failed' }, fields: [{ value: 'vm', label: 'Von Mises' }], results: {}, savedSetup: s });
+  const all = (ns) => ns.flatMap((n) => [n, ...all(n.children || [])]);
+  const byId = Object.fromEntries(all(tr).map((n) => [n.id, n]));
+  assert.equal(byId['result/vm'].state, 'na');
+  assert.equal(byId['probe/vm_max'].state, 'na');
+  assert.equal(byId['solinfo'].state, 'failed');
+}
+// a load on a fully fixed face warns; a load elsewhere does not
+{
+  const s = { material: {}, regions: { F: { faces: [3] } }, bcs: [{ region: 'F', dofs: [1, 2, 3] }], loads: [{ type: 'force', region: { faces: [3, 4] }, vector: [1, 0, 0] }] };
+  const hit = () => msgs(s, 'load/0').some((v) => /holds fixed/.test(v.msg));
+  assert.ok(hit());
+  s.loads[0].region = { faces: [4] };
+  assert.ok(!hit());
+}
+// the brief's load is in the tree before any click, and Force gives it the picked face
+{
+  const brief = { load_cases: '500 N along -Z' };
+  const d0 = M.defaultSetup({ brief });
+  assert.deepEqual(d0.loads, [{ type: 'distributed', region: null, vector: [0, 0, -500] }]);
+  const r1 = M.insert(d0, 'force', { faces: [6], loadCases: brief.load_cases });
+  assert.equal(r1.nodeId, 'load/0');
+  assert.deepEqual(r1.setup.loads.map((l) => l.region), [{ faces: [6] }]);
+}
+// sample bar: the Solution Details warns and offers the user's own part
+{
+  const d = M.details(cs, 'solution', { sample: true, canSwap: true });
+  assert.match(d.plain, /sample bar, not your part.*replace the bar with your STEP file/);
+  const solved = M.details(cs, 'solution', { sample: true, results: { sf: { value: 2.33, required: 1.5, pass: true } } }).groups.at(-1).rows;
+  assert.equal(solved.find((r) => r.key === 'out.yours').value, 'Not checked');
+  assert.ok(!solved.some((r) => r.key === 'out.sf' || r.key === 'out.req'), 'no sample SF number to mistake for the part');
+  // Safety Factor panel: no sample SF or Required beside the "not checked" result
+  const panel = M.details(cs, 'criteria', { sample: true, results: { sf: { value: 2.33, required: 1.5, pass: true } } }).groups.at(-1).rows;
+  assert.ok(!panel.some((r) => r.key === 'out.sf' || r.key === 'out.req'));
+  assert.deepEqual(d.actions.map((a) => a.id), ['swap-step', 'make-block']);
+  assert.equal(M.details(cs, 'solution', {}).actions.length, 0);
+}
+// a force along its face gets a shear note; one pushing into it does not
+{
+  const s = M.insert(M.defaultSetup({ brief: { load_cases: '500 N along -Z' } }), 'force', { faces: [4], loadCases: '500 N along -Z' }).setup;
+  const hint = (n) => M.details(s, 'load/0', { faceNormal: () => n }).groups[0].rows[0].hint ?? '';
+  assert.match(hint([0, 1, 0]), /shear.*Face 4 points \+Y/);
+  assert.doesNotMatch(hint([0, 0, 1]), /shear/);
+  assert.doesNotMatch(hint(null), /shear/);
+}
+
+// r20 F16 / r16 F2: a probe starts unscoped from its schema flag, and Reopen picks the newest answer by time, then by numeric id
+assert.equal(M.startsUnscoped('probe'), true);
+for (const k of ['force', 'fixed', 'step', 'mesh_size', 'named_selection']) assert.equal(M.startsUnscoped(k), false, k);
+assert.ok(M.seqOf('q-1000') > M.seqOf('q-999'));
+assert.equal(M.seqOf('q-012'), 12);
+const qa = (id, at) => ({ id, answer: { at } });
+assert.equal(M.newestAnswerId([qa('q-999', '2026-12-10T10:00:00Z'), qa('q-1000', '2026-12-10T10:00:00Z')]), 'q-1000');
+assert.equal(M.newestAnswerId([qa('q-002', '2026-12-10T11:00:00Z'), qa('q-010', '2026-12-10T09:00:00Z')]), 'q-002');
+assert.equal(M.newestAnswerId([{ id: 'q-003' }]), undefined);
+console.log('ok');
+
+// r5 F7: a failed DFM check makes the Overall line FAIL, with the reason; a passing or absent one changes nothing
+assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, false, '', { pass: false, process: 'cnc_3axis', violations: [{}] }), 'Overall: **FAIL** (DFM: 1 Hard Rule violation for cnc_3axis)');
+assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, false, '', { pass: true, violations: [] }), 'Overall: **PASS**');
+assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, false), 'Overall: **PASS**');
+// r8 F2: the advice follows what failed: a mesh that did not converge asks for a finer mesh (not a thicker part);
+// r10 F1/F2: the buckling header and the mesh verdict use the lowest POSITIVE factor per level (levels.<tag>.buckle), never index bf1 (-720 was a reversed-load mode)
+{
+  assert.deepEqual(M.governingBuckle({ buckle: { mode: 2, factor: 25.322 } }), { mode: 2, factor: 25.322 });
+  assert.equal(M.governingBuckle({ probes: { bf1: -720.02, bf2: 25.322 } }), null);  // no stored factor: nothing shown, never the reversed-load bf1
+  assert.equal(M.governingBuckle(undefined), null);
+  // r50 F1: one requirement rule for the part header and the report
+  assert.equal(M.bucklingReq({ criteria: { buckle_required: 2 } }), 2);
+  assert.equal(M.bucklingReq({ analysis: 'frame', criteria: { sf_required: 1.5 } }), 1.5, 'a frame without buckle_required is judged against sf_required, as frame.py does');
+  assert.equal(M.bucklingReq({ analysis: 'frame', criteria: { buckle_required: 3, sf_required: 1.5 } }), 3);
+  assert.equal(M.bucklingReq({ analysis: 'buckle', criteria: { bf_required: 3 } }), null, 'only the keys the engine takes');
+  assert.equal(M.bucklingReq({ criteria: { sf_required: 1.5 } }), null);
+  assert.equal(M.bucklingReq(undefined), null);
+  const bk = { analysis: 'buckle', pass: false, converged: false, levels: { coarse: { buckle: { mode: 3, factor: 23.88 } }, fine: { buckle: { mode: 2, factor: 25.322 } } }, change_pct: { lowest_bf: 6.03 } };
+  const conv = M.failAdvice(bk);
+  assert.match(conv, /lowest positive buckling factor changed \+6\.03 %/);
+  assert.doesNotMatch(conv, /lowest bf|bf1/);
+  assert.equal(M.probeLabel('lowest_bf'), 'Lowest positive buckling factor');
+}
+
+// a governing peak in a connection region names the region and criteria.exclude
+{
+  const conv = M.failAdvice({ pass: false, converged: false, sf: { value: 3.56, required: 2, pass: true }, change_pct: { umax: 26.83, vm_max: 1.2 } });
+  assert.match(conv, /mesh did not converge \(umax changed \+26\.83 %/);
+  assert.match(conv, /refine the mesh/);
+  assert.doesNotMatch(conv, /Thicken/);
+  const sing = M.failAdvice({ pass: false, converged: true, sf: { value: 1.13, required: 2, pass: false, at: { node: 304, connection: 'M8' } } });
+  // r24 F2: the connection name M8 is not a region criteria.exclude takes: never "Add M8"
+  assert.match(sing, /connection M8: a peak at a bolted, glued or pinned joint is often singular/);
+  assert.doesNotMatch(sing, /Add M8 to criteria\.exclude/);
+  assert.match(sing, /Add the region of M8 that holds the peak/);
+  const sing2 = M.failAdvice({ pass: false, converged: true, change_pct: { verdict: -18.8 }, sf: { value: 1.99, required: 2, pass: false, at: { node: 309, connection: 'M8', connection_region: 'NUT_SEAT' } } });
+  assert.match(sing2, /connection M8 \(region NUT_SEAT\)/);
+  assert.match(sing2, /Add NUT_SEAT to criteria\.exclude/);
+  // r24 F7: no "grows as the mesh is refined" claim; the run's own change is given
+  assert.doesNotMatch(sing2, /grows/);
+  assert.match(sing2, /changed -18\.8 % from coarse to fine/);
+  assert.match(M.failAdvice({ pass: false, converged: true, sf: { value: 1, required: 2, pass: false, at: { connection: 'G', connection_region: { faces: [6] } } } }), /Add \{"faces":\[6\]\} to criteria\.exclude/);
+  assert.doesNotMatch(sing, /Thicken/);
+  assert.match(M.failAdvice({ pass: false, converged: true, sf: { value: 1.1, required: 2, pass: false, at: { node: 5 } } }), /^Thicken the weakest section/);
+  // r11 F7: the bolt preload step governs: the advice names the preload and the bolt seat, not the section
+  assert.match(M.failAdvice({ pass: false, converged: true, sf: { value: 1.91, required: 2, pass: false, at: { node: 6053, step: 'preload' } } }), /bolt preload step[\s\S]*washer/);
+  assert.equal(M.failAdvice({ pass: true, converged: true, sf: { value: 3, required: 2, pass: true } }), '');
+}
+
+// r9 F1-F3: a frame part (solve_frame) gets its own Outline and Details: no "Unknown analysis", no STEP/face to-dos, buckling shown
+{
+  const fs = { analysis: 'frame', material: { name: '4130', E_MPa: 205000, nu: 0.29, yield_MPa: 460, density_t_mm3: 7.85e-9 },
+    frame: { nodes: { A: [0, 0, 0], B: [2000, 0, 0], C: [1000, 0, 1000], D: [1000, 0, 0] }, sections: { T: { tube: { od_mm: 25.4, wall_mm: 1.65 } } },
+      members: [{ name: 'AC', a: 'A', b: 'C', section: 'T' }, { name: 'CB', a: 'C', b: 'B', section: 'T' }, { name: 'CD', a: 'C', b: 'D', section: 'T' }],
+      supports: [{ node: 'A', dofs: [1, 2, 3, 4, 5, 6] }, { node: 'B', dofs: [2, 3] }], loads: [{ node: 'D', force: [0, 0, -2000] }] },
+    criteria: { sf_required: 2, buckle_required: 2 } };
+  const fr = { analysis: 'frame', pass: true, sf: { value: 27.399, required: 2, pass: true, member: 'CD', step: 'static' }, buckling: { global: { value: 5.4657, step: 'static' }, member: { value: 6.2619, member: 'AC' }, required: 2, pass: true }, mass_kg: 5.633 };
+  assert.deepEqual(M.validate(fs), []);
+  const t = M.buildTree(fs, { results: fr, frame: true }), flat = (ns) => ns.flatMap((n) => [n, ...flat(n.children || [])]), all = flat(t);
+  assert.ok(!all.some((n) => n.state === 'error' || n.state === 'warn' || n.state === 'nogeo'), JSON.stringify(all.filter((n) => n.state !== 'ok' && n.state !== 'solved')));
+  assert.ok(all.some((n) => n.id === 'buckling' && n.state === 'solved') && all.some((n) => n.label === 'Frame · 4 nodes, 3 members') && all.filter((n) => n.icon === 'fixed').length === 2);
+  assert.ok(!all.some((n) => /^(geometry|mesh)$/.test(n.id)), 'a frame has no Geometry or Mesh node');
+  const da = M.details(fs, 'analysis', { results: fr, frame: true });
+  assert.equal(da.title, 'Frame (beam elements)');
+  assert.ok(!JSON.stringify(da).match(/Upload STEP|Static Structural|"select"/), JSON.stringify(da));
+  assert.ok(JSON.stringify(M.details(fs, 'buckling', { results: fr, frame: true })).includes('5.4657'));
+  const m = M.frameMargins(fr); assert.equal(m.by, 'buckling'); assert.equal(m.gov, 5.4657);
+  assert.ok(M.hasModel({ setup: fs }) && M.hasModel({ brief: { objective: 'frame analysis' } }) && !M.hasModel({ setup: { analysis: 'static' } }));
+  // before solve_frame: no setup yet, the brief says frame: no Static Structural defaults, no Unknown analysis
+  const t0 = flat(M.buildTree({ analysis: 'static', material: { name: 'Structural Steel' } }, { frame: true }));
+  assert.ok(!t0.some((n) => /Static Structural|default, not set/.test(n.label) || n.state === 'error'), JSON.stringify(t0.map((n) => [n.label, n.state])));
+  console.log('frame outline: PASS');
+}
+
+// r8 F10: an uploaded mating part shows in the Geometry tree before setup.json names it
+{
+  const t = M.buildTree({ analysis: 'static', material: { name: 'Steel', E_MPa: 2e5, nu: 0.3 }, mesh: { size_mm: 2 } }, { matingUploads: ['SHAFT'], facesCount: 5 });
+  const geo = t[0].children.find((n) => n.id === 'geometry');
+  assert.ok(geo.children.some((n) => n.id === 'geometry/up/SHAFT' && /not in the setup yet/.test(n.label)), JSON.stringify(geo.children));
+  const t2 = M.buildTree({ analysis: 'static', mating_parts: [{ name: 'SHAFT' }], mesh: { size_mm: 2 } }, { matingUploads: ['SHAFT'], facesCount: 5 });
+  assert.ok(!t2[0].children.find((n) => n.id === 'geometry').children.some((n) => n.id.startsWith('geometry/up/')));
+  assert.equal(M.details({}, 'geometry/up/SHAFT', {}).title, 'SHAFT');
+  console.log('mating uploads in tree: PASS');
+  // r4 F30: before setup the tree shows no invented default SF (1.5) or material name; the unset material reads "not set"
+  const t4 = labels(M.buildTree({ analysis: 'static', material: { name: 'Structural Steel', yield_MPa: 250 }, mesh: { size_mm: 2 } }, { matUnset: true, facesCount: 5 }));
+  // r13 F7/F19: no threshold before results (the "(≥?)" placeholder is gone too), so the label is the plain name
+  assert.ok(t4.includes('Safety Factor'), JSON.stringify(t4));
+  assert.ok(!t4.some((l) => /≥/.test(l)), JSON.stringify(t4));
+  assert.ok(t4.includes('Materials · not set'), JSON.stringify(t4));
+  assert.ok(!t4.some((l) => /1\.5|Structural Steel|default, not set/.test(l)), JSON.stringify(t4));
+  const t5 = labels(M.buildTree({ analysis: 'static', material: { name: 'A36', yield_MPa: 250 }, mesh: { size_mm: 2 } }, { sfBrief: 2, facesCount: 5 }));
+  // r13 F7: a brief's SF (sfBrief) is not a saved setup, so it is no threshold before results either
+  assert.ok(t5.includes('Safety Factor') && !t5.some((l) => /≥/.test(l)) && t5.includes('Materials · A36'), JSON.stringify(t5));
+  console.log('tree before setup: PASS');
+}
+{ // r10 F3: the Overall line names every failed check (layer check, mesh), not only DFM
+  const r = { analysis: 'static', pass: false, converged: false, sf: { value: 2.8457, required: 2, pass: true }, fdm: { n_min: 1.3966, required: 1.5, pass: false } };
+  assert.deepEqual(M.failReasons(r, { pass: false, violations: [{}, {}], process: 'am_fdm' }), ['layer SF 1.4 below 1.5 (across print layers)', 'mesh not converged', 'DFM: 2 Hard Rule violations for am_fdm']);
+  assert.equal(M.overallLine(r, false, '', null), 'Overall: **FAIL** (layer SF 1.4 below 1.5 (across print layers); mesh not converged)');
+  assert.equal(M.overallLine({ analysis: 'static', pass: true, sf: { value: 3, required: 2, pass: true } }, false), 'Overall: **PASS**');
+  console.log('overall line fail reasons: PASS');
+}
+{ // r10 F10: a verdict point 9.006 mm from a radius-9 cylinder zone is beside that zone, not a box 2 mm away
+  const regs = { BOREZONE: { cylinder: { center: [9, 76, 20], axis: 'x', radius: 9, inside: true } }, TIP: { box: { y: [87, 90] } } };
+  assert.equal(M.nearestRegion(regs, [14.33, 85, 19.78])[0], 'BOREZONE');
+  assert.equal(M.nearestRegion(regs, [14, 88.5, 20])[0], 'TIP');
+  console.log('nearest region (cylinder, box): PASS');
+}
+{ // r18 F1: a bore point 2.1 mm above the nut seat (plane z=0 AND inside r 7) is beside NUT_SEAT, not PART_TOP 7.9 mm away
+  const regs = { PART_TOP: { plane: { axis: 'z', at: 10 } }, NUT_SEAT: { and: [{ plane: { axis: 'z', at: 0 } }, { cylinder: { center: [20, 20, 0], axis: 'z', radius: 7, inside: true } }] } };
+  assert.equal(M.nearestRegion(regs, [20.528, 24.469, 2.103])[0], 'NUT_SEAT');
+  assert.equal(M.nearestRegion({ O: { or: [{ plane: { axis: 'z', at: 50 } }, { plane: { axis: 'z', at: 2 } }] } }, [0, 0, 2])[1], 0);
+  console.log('nearest region (and / or zones): PASS');
+}
+{ // round 9 F1: the vm_max peak is named for the probe's real region; "all regions" only when the region is ALL
+  assert.equal(M.vmPeakName({ probes: { vm_max: { region: 'BORE' } } }), 'Peak von Mises (BORE)');
+  assert.equal(M.vmPeakName({ probes: { vm_max: { region: 'ALL' } } }), 'Peak von Mises (all regions)');
+  assert.equal(M.vmPeakName({ probes: { vm_max: { region: 'all' } } }), 'Peak von Mises (all regions)');
+  assert.equal(M.vmPeakName({ probes: {} }), 'Peak von Mises (probe region not in setup)');
+  console.log('vm peak name by region: PASS');
+}
+{ // round 9 F15: a tiny raw number reads in scientific notation; ordinary numbers keep their digits
+  assert.equal(M.tidy('0.000000007850'), '7.85e-9');
+  assert.equal(M.tidy('0.0000000000001905'), '1.905e-13');
+  assert.equal(M.tidy('0.1'), '0.1');
+  assert.equal(M.tidy('2.53'), '2.53');
+  assert.equal(M.tidy('0.0001'), '0.0001');
+  console.log('tidy small numbers: PASS');
+}
+{ // round 9 F13: a distributed load is labelled as one; a rigid force keeps its label
+  const s = load('cantilever-01'), reg = Object.keys(s.regions || {})[0];
+  s.loads = [...(s.loads || []), { type: 'distributed', region: reg ?? null, vector: [0, 0, -100] }];
+  const flatL = (tr) => tr.flatMap((n) => [n.label, ...flatL(n.children || [])]);
+  assert.ok(flatL(M.buildTree(s, {})).includes('Distributed force'), JSON.stringify(flatL(M.buildTree(s, {}))));
+  assert.ok(flatL(M.buildTree(load('conn-bolt-01'), {})).includes('Force (rigid)'));
+  console.log('distributed force label: PASS');
+}
+{ // round 9 F4: a failed solve shows its reason (msg) in Solution Information, not only in the Activity log
+  const d4 = M.details(load('cantilever-01'), 'solinfo', { solve: { state: 'failed', msg: 'Mesh refused: 3 elements' } });
+  const txt = JSON.stringify(d4);
+  assert.ok(txt.includes('failed, see Message') && txt.includes('Mesh refused: 3 elements'), txt);
+  console.log('solution info shows failure message: PASS');
+}
+{ // round 9 F16: frame Outline thresholds only from a solved run; before solve the rows carry no unsolved default
+  const fs = { analysis: 'frame', material: { name: '4130', E_MPa: 205000, nu: 0.29, yield_MPa: 460, density_t_mm3: 7.85e-9 },
+    frame: { nodes: { A: [0, 0, 0], B: [2000, 0, 0], C: [1000, 0, 1000], D: [1000, 0, 0] }, sections: { T: { tube: { od_mm: 25.4, wall_mm: 1.65 } } },
+      members: [{ name: 'AC', a: 'A', b: 'C', section: 'T' }, { name: 'CB', a: 'C', b: 'B', section: 'T' }, { name: 'CD', a: 'C', b: 'D', section: 'T' }],
+      supports: [{ node: 'A', dofs: [1, 2, 3, 4, 5, 6] }, { node: 'B', dofs: [2, 3] }], loads: [{ node: 'D', force: [0, 0, -2000] }] },
+    criteria: { sf_required: 2, buckle_required: 2 } };
+  const flatF = (tr) => tr.flatMap((n) => [n.label, ...flatF(n.children || [])]);
+  const pre = flatF(M.buildTree(fs, { frame: true }));
+  assert.ok(pre.includes('Yield Safety Factor') && pre.includes('Buckling'), JSON.stringify(pre));
+  const post = flatF(M.buildTree(fs, { results: { analysis: 'frame', pass: true }, frame: true }));
+  assert.ok(post.includes('Yield Safety Factor (≥2)') && post.includes('Buckling (≥2)'), JSON.stringify(post));
+  console.log('frame outline thresholds: PASS');
+}
+{ // round 9 F17: a frame's governing member and its stress, read from the result record
+  const fr = { analysis: 'frame', sf: { value: 27.4, required: 2, member: 'BD', step: 'static' }, members: [{ name: 'BD', steps: { static: { vm_MPa: 27.9 } } }] };
+  assert.deepEqual(M.frameSfMember(fr), { member: 'BD', mpa: 27.9 });
+  assert.equal(M.frameSfMember({ analysis: 'frame', sf: { value: 2, member: 'AC', step: 'static' }, members: [] }).mpa, null);
+  assert.equal(M.frameSfMember({ analysis: 'static', sf: { value: 2, member: 'AC' } }), null);
+  console.log('frame sf member: PASS');
+}
+{ // r13 F7/F19: a static outline shows no SF threshold until results exist; F11: a not-converged run marks Convergence
+  const ss = { analysis: 'static', material: { name: '6061', E_MPa: 69000, nu: 0.33, yield_MPa: 276, density_t_mm3: 2.7e-9 },
+    criteria: { stress_probe: 'vm_max', sf_required: 1.5 }, convergence: { tol_pct: 5 } };
+  const flatN = (tr) => tr.flatMap((n) => [n, ...flatN(n.children || [])]);
+  const find = (tr, id) => flatN(tr).find((n) => n.id === id);
+  const pre = M.buildTree(ss, {});
+  const sfPre = find(pre, 'criteria');
+  assert.ok(sfPre, 'criteria node present once a criteria block exists');
+  assert.equal(sfPre.label, 'Safety Factor', JSON.stringify(sfPre.label));
+  assert.ok(!/1\.5/.test(sfPre.label), 'no preset threshold before results');
+  const post = M.buildTree(ss, { results: { analysis: 'static', pass: true, converged: true } });
+  assert.equal(find(post, 'criteria').label, 'Safety Factor (≥1.5)');
+  assert.notEqual(find(post, 'convergence').state, 'error', 'converged run keeps Convergence clear');
+  const bad = M.buildTree(ss, { results: { analysis: 'static', pass: false, converged: false } });
+  const cv = find(bad, 'convergence');
+  assert.equal(cv.state, 'error', JSON.stringify(cv));
+  assert.match(cv.msg, /Not converged/);
+  console.log('static outline sf threshold and convergence: PASS');
+}
+
+{ // r14 F5: "not mesh-checked" is advisory (submit_job and the engine accept it), so it never blocks Solve; F10: a new probe is probe_1, scoped to the picks
+  let s = M.insert(M.defaultSetup({}), 'force', { faces: [2] }).setup;
+  s = M.setProp(s, 'load/0', 'vector', [0, 0, -1000]);
+  s.criteria = { ...(s.criteria || {}), stress_probe: 'vm_max', sf_required: 1.5 };
+  s.convergence = { probes: ['umax'], tol_pct: 3 };
+  const w = M.validate(s).find((x) => /not mesh-checked/.test(x.msg));
+  assert.ok(w && w.level === 'warn' && w.advisory === true, JSON.stringify(w));
+  const p = M.insert(s, 'probe', { faces: [3] });
+  assert.equal(p.nodeId, 'probe/probe_1');
+  assert.deepEqual(p.setup.probes.probe_1.region, { faces: [3] });
+  assert.equal(M.probeLabel('probe_1', p.setup.probes.probe_1), 'Probe 1 · Max von Mises');
+  // r14 F1: an inline excluded region reads as words, never [object Object]
+  assert.deepEqual(M.exNames({ exclude: ['BORE', { faces: [6] }] }), ['BORE', 'Face 6']);
+  assert.deepEqual(M.exNames({ exclude: [{ faces: [6] }], exclude_names: ['Face 6'] }), ['Face 6']);
+  console.log('r14 advisory mesh-check, probe insert, excluded names: PASS');
+}
+
+{ // r15 F15: a failed DFM check adds its Hard Rule line to "What to change" (failAdvice, shared by report and part page)
+  const dfm3 = { pass: false, process: 'cnc_3axis', violations: [{}, {}, {}] };
+  assert.equal(M.dfmAdvice(dfm3), 'Fix the 3 DFM Hard Rule violations for cnc_3axis (see Manufacturability).');
+  assert.equal(M.dfmAdvice({ pass: false, process: 'am_fdm', violations: [{}] }), 'Fix the 1 DFM Hard Rule violation for am_fdm (see Manufacturability).');
+  assert.equal(M.dfmAdvice({ pass: false, violations: [] }), 'Fix the DFM Hard Rule failure (see Manufacturability).');
+  assert.equal(M.dfmAdvice({ pass: true, violations: [{}] }), '');
+  assert.equal(M.dfmAdvice(null), '');
+  // DFM fails, mesh not converged: the mesh advice and the DFM line both show, mesh first
+  const meshDfm = M.failAdvice({ pass: false, converged: false, change_pct: { umax: 4 } }, dfm3);
+  assert.match(meshDfm, /^The mesh did not converge[\s\S]*refine the mesh[\s\S]* Fix the 3 DFM Hard Rule violations for cnc_3axis \(see Manufacturability\)\.$/);
+  // DFM fails, result passes: only the DFM line (no generic "Thicken" advice)
+  assert.equal(M.failAdvice({ pass: true, converged: true, sf: { value: 3, required: 2, pass: true } }, dfm3), 'Fix the 3 DFM Hard Rule violations for cnc_3axis (see Manufacturability).');
+  // DFM fails with a failing SF: the thicken advice then the DFM line, not the thicken advice alone
+  assert.equal(M.failAdvice({ pass: false, converged: true, sf: { value: 1.1, required: 2, pass: false } }, dfm3), 'Thicken the weakest section or choose a stronger material, then solve again. Fix the 3 DFM Hard Rule violations for cnc_3axis (see Manufacturability).');
+  // no DFM fail and no record: unchanged
+  assert.equal(M.failAdvice(null), '');
+  assert.equal(M.failAdvice({ pass: true, converged: true }, { pass: true, violations: [] }), '');
+  console.log('r15 F15 DFM what-to-change line: PASS');
+}
+
+{ // r15 F13: the report's mesh headline keeps the probe name as written (f5, not F5)
+  const src = readFileSync(join(here, 'report.js'), 'utf8');
+  assert.doesNotMatch(src, /replace\(\/\^\.\/, \(x\) => x\.toUpperCase\(\)\)\)\(Object\.keys\(mc\.judged\)/, 'no uppercase of the judged probe name');
+  console.log('r15 F13 probe name case: PASS');
+}
+
+{ // r13 F10/F19: report header shows a frame's buckling factor; "What to change" never pastes a cut piece of the agent's status message
+  const src = readFileSync(join(here, 'report.js'), 'utf8');
+  assert.match(src, /rows\.push\(\['Buckling factor'/, 'report header row for the frame buckling factor');
+  assert.doesNotMatch(src, /msg\.slice\(msg\.indexOf\(';'\)/, 'no fragment of set_status msg as advice');
+  console.log('r13 F10/F19 report header + advice: PASS');
+}
+{ // r16 F6: near the account's node limit the convergence advice says to refine locally, not "a smaller mesh.size_mm"
+  const near = { converged: false, mesh: { max_nodes: 500000 }, levels: { coarse: { nodes: 190635 }, fine: { nodes: 409146 } } };
+  assert.match(M.refineAdvice(near), /limit of 500,000 nodes/);
+  assert.match(M.refineAdvice(near), /mesh\.local/);
+  assert.match(M.failAdvice(near), /mesh\.local/);
+  assert.doesNotMatch(M.failAdvice(near), /a smaller mesh\.size_mm/);
+  const far = { converged: false, mesh: { max_nodes: 500000 }, levels: { coarse: { nodes: 20000 }, fine: { nodes: 60000 } } };
+  assert.match(M.refineAdvice(far), /a smaller mesh\.size_mm/);
+  console.log('r16 F6 refine advice within the node limit: PASS');
+}
+
+// r17 F3: changing a probe's Field keeps its scope (it reset to ALL and silently averaged the whole part)
+{
+  const s0 = { analysis: 'static', regions: {}, bcs: [], loads: [], probes: { tip_uz: { region: { faces: [2] }, field: 'S', comp: 'mises', reduce: 'max' } } };
+  const s1 = M.setProp(s0, 'probe/tip_uz', 'field', 'U');
+  assert.deepEqual(s1.probes.tip_uz.region, { faces: [2] }, 'field change keeps the face scope');
+  assert.equal(s1.probes.tip_uz.field, 'U');
+}
+// r17 F10: a written decimal ending in 5 rounds up in report text, as the part page rounds the raw value (16.715 -> 16.72, not 16.71)
+assert.equal(M.tidy('| 16.715 | 16.716 |'), '| 16.72 | 16.72 |');
+assert.equal(M.tidy('-16.715'), '-16.72');
+{ // round 39 F3: ALL (and any region without a body) is the Part only once the setup has mating parts: never "All bodies"
+  const s = { mating_parts: [{ name: 'SHAFT' }], probes: { vm_max: { region: 'ALL' } } };
+  assert.equal(M.scopeText('ALL', s), 'Part only (mating parts not included)');
+  assert.equal(M.scopeText('ALL', {}), 'All bodies');
+  assert.equal(M.vmPeakName(s), 'Peak von Mises (part only)');
+  console.log('ALL scope with mating parts: PASS');
+}

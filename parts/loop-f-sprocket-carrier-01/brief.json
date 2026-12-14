@@ -1,0 +1,24 @@
+{
+  "part": "loop-f-sprocket-carrier-01",
+  "title": "Sprocket carrier (FSAE)",
+  "description": "7075-T6 plate sprocket carrier, 25 (x, thickness) x 95 (y, length) x 45 (z, width) mm, clamped at the base face (y=0), lightening pocket (x 15..25, y 28..62, z 9..36) on the +x face with a 13 mm pivot hole (r=6.5) at y=80 z=22.5 and two 9 mm base mounting holes (r=4.5) at y=12 z=9 and z=36, all through the x-thickness. Design load: 3000 N chain pull (+x) at the tip face (y=95). Hand calc at the mounting-hole section y=12: M = 3000*83 = 249 kN.mm, net width 45-18 = 27, Z = 27*25^2/6 = 2812 mm^3, sigma_nom = 88.5 MPa, Kt ~2 at hole edge -> ~177 MPa. Static SF target 1.5 (yield 503 MPa); fatigue SF 1.2, chain pull is one-way so the cycle is 0 -> 3000 N (R=0, steps push/rest), Sf 159 MPa, Sut 572 MPa. Round-13 18 mm version gave SF 1.44 (FAIL), so thickness went to 25 mm. Mass target ~250 g.",
+  "material": "aluminium 7075-T6, E 71.7 GPa, nu 0.33, yield 503 MPa, density 2.81 g/cc",
+  "process": "mill",
+  "objective": "static",
+  "created": "2026-11-27T00:00:00",
+  "by": "loop",
+  "dfm": {
+    "setup_dirs": [
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        -1,
+        0,
+        0
+      ]
+    ]
+  }
+}

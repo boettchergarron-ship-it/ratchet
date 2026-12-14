@@ -1,0 +1,39 @@
+{
+  "manifest_version": "0.2",
+  "name": "onshape-bridge",
+  "display_name": "CAD Bridge (Onshape)",
+  "version": "1.0.0",
+  "description": "Send an Onshape Part Studio to Ratchet (local FEA server) as STEP, and read or change its dimensions.",
+  "long_description": "Local bridge. Exports a Part Studio of your own Onshape account as STEP and uploads it to Ratchet on this PC, lists dimensions and changes them. Configuration parameters change only the export; Part Studio variables are edited in your workspace (the document history can restore them). Uses your own Onshape API keys, which stay on this PC. Not tested against real Onshape yet.",
+  "author": { "name": "Ratchet" },
+  "license": "GPL-3.0-or-later",
+  "server": {
+    "type": "node",
+    "entry_point": "server.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server.js"],
+      "env": {
+        "FEA_SERVER_URL": "${user_config.fea_server_url}",
+        "ONSHAPE_URL": "${user_config.onshape_url}",
+        "ONSHAPE_ACCESS_KEY": "${user_config.onshape_access_key}",
+        "ONSHAPE_SECRET_KEY": "${user_config.onshape_secret_key}",
+        "ONSHAPE_BASE_URL": "${user_config.onshape_base_url}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "export_active_part", "description": "Export the Part Studio as STEP and upload it to the FEA server" },
+    { "name": "list_dimensions", "description": "List configuration parameters and variables of the Part Studio" },
+    { "name": "set_dimension", "description": "Change a configuration value (export only) or a variable (edits the workspace)" },
+    { "name": "get_active_part", "description": "Document, parts, size and mass of the Part Studio" }
+  ],
+  "compatibility": { "platforms": ["win32", "darwin", "linux"] },
+  "user_config": {
+    "fea_server_url": { "type": "string", "title": "FEA server URL", "description": "Address of your Ratchet (local FEA server). The bridge uploads CAD only to this address.", "default": "http://127.0.0.1:8081", "required": true },
+    "onshape_url": { "type": "string", "title": "Onshape Part Studio URL", "description": "Address bar of the Part Studio tab, like https://cad.onshape.com/documents/<id>/w/<id>/e/<id>. Use a workspace (w) URL if variables should be editable.", "required": true },
+    "onshape_access_key": { "type": "string", "title": "Onshape API access key", "description": "From https://dev-portal.onshape.com/keys. Stays on this PC.", "sensitive": true, "required": true },
+    "onshape_secret_key": { "type": "string", "title": "Onshape API secret key", "description": "Shown once when you create the key. Stays on this PC.", "sensitive": true, "required": true },
+    "onshape_base_url": { "type": "string", "title": "Onshape server", "description": "Leave as is unless your company has its own Onshape server.", "default": "https://cad.onshape.com", "required": true }
+  }
+}

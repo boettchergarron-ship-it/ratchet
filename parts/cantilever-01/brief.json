@@ -1,0 +1,10 @@
+{
+  "part": "cantilever-01",
+  "title": "Cantilever bar, tip load (benchmark)",
+  "description": "Cantilever bar with a 500 N tip load, checked against closed form: tip deflection FL^3/3EI = -0.5 mm and mid-span bending stress 6F(L/2)/(bh^2) = 75 MPa.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

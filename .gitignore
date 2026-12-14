@@ -1,0 +1,17 @@
+.pixi/
+data/
+__pycache__/
+*.pyc
+.env
+*.frd
+*.inp
+*.dat
+*.sta
+*.cvg
+*.msh
+parts/*/mesh/
+parts/*/fea/
+.loop/log.jsonl
+parts/loop-*/viz/
+parts/loop-*/export/
+.uitest/

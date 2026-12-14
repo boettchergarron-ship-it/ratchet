@@ -1,0 +1,36 @@
+{"t": "2026-11-27T09:16:24+00:00", "step": "setup", "msg": "read loop-b-column-buckle-01"}
+{"t": "2026-11-27T09:16:27+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:16:28+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT=197 TIP=197"}
+{"t": "2026-11-27T09:16:31+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:16:31+00:00", "step": "results", "msg": "[coarse] bf1=20.504 bf2=81.054 bf3=181.72 bf4=489.9"}
+{"t": "2026-11-27T09:16:32+00:00", "step": "check", "msg": "coarse only: bf1=20.504 bf2=81.054 bf3=181.72 bf4=489.9"}
+{"t": "2026-11-27T09:16:38+00:00", "step": "setup", "msg": "read loop-b-column-buckle-01"}
+{"t": "2026-11-27T09:16:40+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:16:41+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT=197 TIP=197"}
+{"t": "2026-11-27T09:16:44+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT=385 TIP=389"}
+{"t": "2026-11-27T09:16:45+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:16:45+00:00", "step": "results", "msg": "[coarse] bf1=20.504 bf2=81.054 bf3=181.72 bf4=489.9"}
+{"t": "2026-11-27T09:16:58+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:16:58+00:00", "step": "results", "msg": "[fine] bf1=20.504 bf2=81.055 bf3=181.71 bf4=489.87"}
+{"t": "2026-11-27T09:17:00+00:00", "step": "check", "msg": "coarse->fine bf1 +0.00% Converged"}
+{"t": "2026-11-27T09:17:00+00:00", "step": "check", "msg": "bf1 20.504 vs 20.56: -0.27% PASS"}
+{"t": "2026-11-27T09:20:27+00:00", "step": "setup", "msg": "read loop-b-column-buckle-01"}
+{"t": "2026-11-27T09:20:30+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:20:31+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT=197 TIP=197"}
+{"t": "2026-11-27T09:20:33+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT=385 TIP=389"}
+{"t": "2026-11-27T09:20:35+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:20:35+00:00", "step": "results", "msg": "[coarse] bf1=20.504 bf2=81.055 bf3=181.72 bf4=489.9"}
+{"t": "2026-11-27T09:20:47+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:20:47+00:00", "step": "results", "msg": "[fine] bf1=20.504 bf2=81.056 bf3=181.71 bf4=489.87"}
+{"t": "2026-11-27T09:20:50+00:00", "step": "check", "msg": "coarse->fine bf1 +0.00% Converged"}
+{"t": "2026-11-27T09:20:50+00:00", "step": "check", "msg": "bf1 20.504 vs 20.56: -0.27% PASS"}
+{"t": "2026-11-27T09:29:31+00:00", "step": "setup", "msg": "read loop-b-column-buckle-01"}
+{"t": "2026-11-27T09:29:34+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:29:35+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT=197 TIP=197"}
+{"t": "2026-11-27T09:29:37+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT=385 TIP=389"}
+{"t": "2026-11-27T09:29:39+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:29:39+00:00", "step": "results", "msg": "[coarse] bf1=20.504 bf2=81.054 bf3=181.72 bf4=489.9"}
+{"t": "2026-11-27T09:29:51+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:29:51+00:00", "step": "results", "msg": "[fine] bf1=20.504 bf2=81.056 bf3=181.71 bf4=489.87"}
+{"t": "2026-11-27T09:29:54+00:00", "step": "check", "msg": "coarse->fine bf1 +0.00% Converged"}
+{"t": "2026-11-27T09:29:54+00:00", "step": "check", "msg": "bf1 20.504 vs 20.56: -0.27% PASS"}

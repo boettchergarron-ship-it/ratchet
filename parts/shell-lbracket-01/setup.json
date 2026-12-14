@@ -1,0 +1,15 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350, "density_t_mm3": 7.85e-9},
+  "shell": {"faces": [1, 8, 7], "thickness_mm": 2},
+  "mesh": {"size_mm": 3, "refine": 1.5, "curvature_pts": 0},
+  "regions": {"ROOT": {"plane": {"axis": "x", "at": 0}}, "TIP": {"plane": {"axis": "z", "at": 50}}},
+  "bcs": [{"region": "ROOT", "dofs": [1, 2, 3, 4, 5, 6]}],
+  "loads": [{"type": "force", "region": "TIP", "vector": [-20, 0, 0]}],
+  "probes": {
+    "tip_ux": {"region": "TIP", "field": "U", "comp": "ux", "reduce": "mean"},
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max"}
+  },
+  "convergence": {"probes": ["tip_ux"], "tol_pct": 2},
+  "criteria": {"stress_probe": "vm_max", "sf_required": 1.0, "exclude": ["ROOT"]}
+}

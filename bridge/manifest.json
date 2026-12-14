@@ -1,0 +1,35 @@
+{
+  "manifest_version": "0.2",
+  "name": "cad-bridge",
+  "display_name": "CAD Bridge (SOLIDWORKS)",
+  "version": "1.0.0",
+  "description": "Send the part open in SOLIDWORKS to Ratchet (local FEA server) as STEP, and read or change its dimensions.",
+  "long_description": "Local bridge for Windows. Exports the active SOLIDWORKS part as STEP and uploads it to Ratchet on this PC, lists dimensions and changes them (never saves your file). Needs SOLIDWORKS running with the part open.",
+  "author": { "name": "Ratchet" },
+  "license": "GPL-3.0-or-later",
+  "server": {
+    "type": "node",
+    "entry_point": "server.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server.js"],
+      "env": { "FEA_SERVER_URL": "${user_config.fea_server_url}" }
+    }
+  },
+  "tools": [
+    { "name": "export_active_part", "description": "Export the active part as STEP and upload it to the FEA server" },
+    { "name": "list_dimensions", "description": "List dimensions of the active part" },
+    { "name": "set_dimension", "description": "Change a dimension (unsaved) and rebuild" },
+    { "name": "get_active_part", "description": "Name, units, material, mass and size of the active part" }
+  ],
+  "compatibility": { "platforms": ["win32"] },
+  "user_config": {
+    "fea_server_url": {
+      "type": "string",
+      "title": "FEA server URL",
+      "description": "Address of your Ratchet (local FEA server). The bridge uploads CAD only to this address.",
+      "default": "http://127.0.0.1:8081",
+      "required": true
+    }
+  }
+}

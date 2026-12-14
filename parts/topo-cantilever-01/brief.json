@@ -1,0 +1,10 @@
+{
+  "part": "topo-cantilever-01",
+  "title": "Topology cantilever plate (benchmark)",
+  "description": "Design domain 80 x 40 x 4 mm steel plate, fixed at x = 0, 1000 N down at mid-height of the x = 80 end. BESO topology at volume fraction 0.5.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "min mass",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

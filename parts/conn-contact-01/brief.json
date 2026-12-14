@@ -1,0 +1,10 @@
+{
+  "part": "conn-contact-01",
+  "title": "Two stacked blocks, frictionless contact (benchmark)",
+  "description": "Two 20x20x10 blocks (E 200 GPa below, 70 GPa above) in frictionless contact under a top pressure of 10 MPa: top displacement p (h1/E1 + h2/E2) and contact force p A.",
+  "material": "steel below, aluminium above",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T21:00:00",
+  "by": "benchmark"
+}

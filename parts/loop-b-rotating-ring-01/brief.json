@@ -1,0 +1,10 @@
+{
+ "part": "loop-b-rotating-ring-01",
+ "title": "Rotating thick ring, centrifugal load (benchmark)",
+ "description": "Same quarter ring as the Lame benchmark (a = 20, b = 40, length 10, uz = 0 on both ends = plane strain), spinning at w = 3000 rad/s about z with no pressure. Hoop stress at the bore sigma_theta(a) = rho w^2/4 [(3+nu') b^2 + (1-nu') a^2], nu' = nu/(1-nu), rho = 7.85e-9 t/mm3: 100.93 MPa. Probed as syy on the bore line at y=0.",
+ "material": "steel, E 200 GPa, nu 0.3",
+ "process": "benchmark",
+ "objective": "benchmark",
+ "created": "2026-11-27T00:00:00",
+ "by": "benchmark"
+}

@@ -1,0 +1,56 @@
+{
+  "analysis": "modal",
+  "modes": 2,
+  "material": {
+    "name": "steel",
+    "E_MPa": 200000,
+    "nu": 0.3,
+    "yield_MPa": 350,
+    "density_t_mm3": 7.85e-09
+  },
+  "mesh": {
+    "size_mm": 2.5,
+    "refine": 1.5,
+    "curvature_pts": 0
+  },
+  "regions": {
+    "ROOT": {
+      "plane": {
+        "axis": "x",
+        "at": 0
+      }
+    }
+  },
+  "bcs": [
+    {
+      "region": "ROOT",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "probes": {},
+  "convergence": {
+    "probes": [
+      "f1",
+      "f2"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [
+    {
+      "probe": "f1",
+      "target": 362.39,
+      "tol_pct": 3,
+      "source": "Euler-Bernoulli weak-axis bending (I_y=b h^3/12=1666.67) f1=(1.8751^2/2pi) sqrt(E I/(rho A L^4)), Roark 8th ed. Table 8.2"
+    },
+    {
+      "probe": "f2",
+      "target": 724.78,
+      "tol_pct": 3,
+      "source": "Euler-Bernoulli strong-axis bending (I_z=h b^3/12=6666.67) f2=(1.8751^2/2pi) sqrt(E I/(rho A L^4)), Roark 8th ed. Table 8.2"
+    }
+  ]
+}

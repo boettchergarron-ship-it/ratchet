@@ -1,0 +1,10 @@
+{"t": "2026-11-27T02:06:16+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 57249 mm3, mass n/a"}
+{"t": "2026-11-27T02:06:16+00:00", "step": "faces", "msg": "37 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:14:39+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:14:39+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T02:14:40+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:14:40+00:00", "step": "export", "msg": "export/ written: 20 files"}
+{"t": "2026-11-27T02:15:47+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:15:48+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T02:15:48+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:15:48+00:00", "step": "export", "msg": "export/ written: 20 files"}

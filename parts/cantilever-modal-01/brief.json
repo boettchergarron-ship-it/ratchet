@@ -1,0 +1,10 @@
+{
+  "part": "cantilever-modal-01",
+  "title": "Cantilever bar, first bending mode (benchmark)",
+  "description": "Cantilever bar modal analysis, checked against Euler-Bernoulli first bending frequency f1 = 815.4 Hz.",
+  "material": "steel, E 200 GPa, nu 0.3, density 7.85e-9 t/mm3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

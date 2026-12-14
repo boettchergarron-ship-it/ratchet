@@ -1,0 +1,11 @@
+{
+  "part": "plate-size-01",
+  "title": "Plate with central hole, size optimizer (benchmark)",
+  "description": "Plate with a central hole under 15 kN tension. Net-section stress goes as 1/t, so the lightest plate with SF 1.5 has t = 5 x 1.5 / SF(5). Checks size.py.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "min mass",
+  "sf_required": 1.5,
+  "created": "2026-11-25T20:00:00",
+  "by": "benchmark"
+}

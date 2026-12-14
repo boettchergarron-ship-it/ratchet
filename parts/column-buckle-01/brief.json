@@ -1,0 +1,10 @@
+{
+  "part": "column-buckle-01",
+  "title": "Fixed-free column, linear buckling (benchmark)",
+  "description": "Fixed-free column under a 1000 N reference load, checked against Euler's first buckling load factor pi^2 E I_min/(4 L^2) / 1000 N, target 20.56.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

@@ -1,0 +1,129 @@
+{
+  "analysis": "static",
+  "material": {
+    "name": "6061-T6",
+    "E_MPa": 69000,
+    "nu": 0.33,
+    "yield_MPa": 276,
+    "density_t_mm3": 2.7e-09
+  },
+  "mesh": {
+    "size_mm": 3.0,
+    "refine": 2.0,
+    "curvature_pts": 24
+  },
+  "regions": {
+    "ROOT": {
+      "plane": {
+        "axis": "y",
+        "at": 0
+      }
+    },
+    "TIP": {
+      "plane": {
+        "axis": "y",
+        "at": 80
+      }
+    },
+    "HOLE": {
+      "cylinder": {
+        "center": [
+          7,
+          65,
+          25
+        ],
+        "axis": "x",
+        "radius": 7
+      }
+    },
+    "ROOTZONE": {
+      "box": {
+        "y": [
+          0,
+          6
+        ]
+      }
+    },
+    "BODY": {
+      "box": {
+        "y": [
+          6,
+          75
+        ]
+      }
+    }
+  },
+  "bcs": [
+    {
+      "region": "ROOT",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "probes": {
+    "vm_max": {
+      "region": "BODY",
+      "field": "S",
+      "comp": "mises",
+      "reduce": "max",
+      "step": "push"
+    }
+  },
+  "convergence": {
+    "probes": [
+      "vm_max"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [],
+  "criteria": {
+    "stress_probe": "vm_max",
+    "sf_required": 1.5,
+    "exclude": [
+      "ROOTZONE",
+      "TIP"
+    ]
+  },
+  "fatigue": {
+    "steps": [
+      "push",
+      "pull"
+    ],
+    "Sf_MPa": 130,
+    "Sut_MPa": 310,
+    "sf_required": 1.2
+  },
+  "steps": [
+    {
+      "name": "push",
+      "loads": [
+        {
+          "type": "force",
+          "region": "TIP",
+          "vector": [
+            1500,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pull",
+      "loads": [
+        {
+          "type": "force",
+          "region": "TIP",
+          "vector": [
+            -1500,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

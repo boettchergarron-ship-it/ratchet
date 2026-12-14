@@ -1,0 +1,156 @@
+{
+  "analysis": "static",
+  "material": {
+    "name": "steel",
+    "E_MPa": 200000,
+    "nu": 0.3,
+    "yield_MPa": 350,
+    "density_t_mm3": 7.85e-09
+  },
+  "mesh": {
+    "size_mm": 2.0,
+    "refine": 1.5,
+    "curvature_pts": 0
+  },
+  "regions": {
+    "XSYM": {
+      "plane": {
+        "axis": "x",
+        "at": 0
+      }
+    },
+    "YSYM": {
+      "plane": {
+        "axis": "y",
+        "at": 0
+      }
+    },
+    "TOP": {
+      "plane": {
+        "axis": "z",
+        "at": 5
+      }
+    },
+    "RIM": {
+      "cylinder": {
+        "center": [
+          0,
+          0,
+          0
+        ],
+        "axis": "z",
+        "radius": 50
+      }
+    },
+    "CENTERBOX": {
+      "box": {
+        "x": [
+          0,
+          2
+        ],
+        "y": [
+          0,
+          2
+        ],
+        "z": [
+          0,
+          5
+        ]
+      }
+    },
+    "BOT": {
+      "plane": {
+        "axis": "z",
+        "at": 0
+      }
+    },
+    "CBOX": {
+      "box": {
+        "x": [
+          0,
+          2
+        ],
+        "y": [
+          0,
+          2
+        ]
+      }
+    },
+    "CENTERBOT": {
+      "and": [
+        "BOT",
+        "CBOX"
+      ]
+    }
+  },
+  "bcs": [
+    {
+      "region": "XSYM",
+      "dofs": [
+        1
+      ]
+    },
+    {
+      "region": "YSYM",
+      "dofs": [
+        2
+      ]
+    },
+    {
+      "region": "RIM",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "loads": [
+    {
+      "type": "pressure",
+      "region": "TOP",
+      "p_MPa": 4.0
+    }
+  ],
+  "probes": {
+    "center_uz": {
+      "region": "CENTERBOX",
+      "field": "U",
+      "comp": "uz",
+      "reduce": "mean"
+    },
+    "sig_center": {
+      "region": "CENTERBOT",
+      "field": "S",
+      "comp": "sxx",
+      "reduce": "mean"
+    },
+    "vm_max": {
+      "region": "ALL",
+      "field": "S",
+      "comp": "mises",
+      "reduce": "max"
+    }
+  },
+  "convergence": {
+    "probes": [
+      "center_uz",
+      "sig_center"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [
+    {
+      "probe": "center_uz",
+      "target": -0.1784,
+      "tol_pct": 3,
+      "source": "w0 = q a^4/(64 D) + q a^2/(4 k G h) (bending 0.1706 + Mindlin/Roark shear deflection 0.0078, k=5/6), clamped circular plate, Roark 8th ed. Table 11.2 case 10b + sec. 11.3 shear"
+    },
+    {
+      "probe": "sig_center",
+      "target": 195.0,
+      "tol_pct": 5,
+      "source": "sigma_center = 6 M_c/h^2, M_c = q a^2 (1+nu)/16, clamped circular plate, Roark 8th ed. Table 11.2 case 10b"
+    }
+  ]
+}

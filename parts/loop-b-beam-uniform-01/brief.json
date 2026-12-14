@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-beam-uniform-01",
+  "title": "Simply supported beam under uniform load (benchmark)",
+  "description": "Simply supported beam, L = 200 mm, cross section b = 20 mm (y) x h = 10 mm (z), uniform pressure p = 1.0 MPa over the full top face (z = 10), w = p x b = 20 N/mm. Supports are bottom edge lines (simple supports, free rotation): ROOT0 (x=0, z=0) ux, uy, uz; ROOT1 (x=200, z=0) uz only. Closed form: mid-span deflection delta = 5 w L^4 / (384 E I) = 5 x 20 x 200^4 / (384 x 2e5 x 1666.67) = 1.25 mm; max bending stress M_max c / I = (w L^2 / 8)(h/2) / I = 300 MPa tension at bottom face (Roark 8th ed. Table 11.3 case 1 / simple-beam theory). Probes: mid_uz = mean uz over the centre band, sig_mid = mean sxx at midspan bottom face (tension, away from support reactions).",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

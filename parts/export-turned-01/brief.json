@@ -1,0 +1,6 @@
+{
+ "part": "export-turned-01",
+ "title": "Export test: turned shaft (revolve + cross hole + fillet + chamfer)",
+ "material": "7075-T6",
+ "process": "CNC turned"
+}

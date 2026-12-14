@@ -1,0 +1,33 @@
+[workspace]
+name = "ratchet-design"
+version = "0.1.0"
+description = "Free, local FEA for mechanical parts, driven by your own AI assistant"
+channels = ["conda-forge"]
+platforms = ["win-64", "linux-64", "osx-64", "osx-arm64"]
+license = "GPL-3.0-or-later"
+
+[dependencies]
+python = "3.12.*"
+calculix = ">=2.21"
+numpy = "*"
+scipy = "*"
+matplotlib-base = "*"
+shapely = "*"
+psutil = "*"
+nodejs = "*"
+pytest = "*"
+
+[pypi-dependencies]
+mcp = "==2.3.0"
+build123d = "*"  # PyPI: its cadquery-ocp wheel matches it (conda-forge build123d and ocp drifted apart)
+gmsh = "*"
+
+[tasks]
+start = "python ratchet.py"
+mcp-stdio = "python mcp_server.py --stdio"
+test = "python run_tests.py"
+bench = "python tests/test_bench.py"
+check = "python -c \"import build123d, gmsh, numpy, scipy, matplotlib, shapely, psutil, mcp; print('imports ok')\""
+
+[target.win-64.tasks]
+fast-solver = "python solver/windows-mkl/build.py"

@@ -1,0 +1,24 @@
+{"t": "2026-11-27T02:06:11+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53460.2 mm3, mass n/a"}
+{"t": "2026-11-27T02:06:12+00:00", "step": "faces", "msg": "39 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:13:12+00:00", "step": "export", "msg": "export failed: TypeError: Unable to convert function return value to a Python type! The signature was\n\t(self: OCP.OCP.Bnd.Bnd_Box) -> Bnd_Box::Limits"}
+{"t": "2026-11-27T02:13:22+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.2116 %, bbox 0.0000 mm, MISMATCH"}
+{"t": "2026-11-27T02:13:22+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T02:13:23+00:00", "step": "export", "msg": "IR rebuild does not match cad/part.step (volume -0.2116 %, bbox 0.0000 mm): no native rebuild written"}
+{"t": "2026-11-27T02:13:46+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 53347.2 mm3, mass n/a"}
+{"t": "2026-11-27T02:13:46+00:00", "step": "faces", "msg": "37 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:13:49+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:13:50+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T02:13:51+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:13:51+00:00", "step": "export", "msg": "export/ written: 17 files"}
+{"t": "2026-11-27T02:14:35+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:14:36+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T02:14:36+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:14:36+00:00", "step": "export", "msg": "export failed: KeyError: 'section_area_mm2'"}
+{"t": "2026-11-27T02:15:05+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:15:06+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T02:15:06+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:15:06+00:00", "step": "export", "msg": "export/ written: 17 files"}
+{"t": "2026-11-27T02:15:41+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T02:15:42+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T02:15:42+00:00", "step": "export", "msg": "native rebuilds: fusion written (not run live); onshape written (not run live); solidworks written (not run live); freecad written (not run live)"}
+{"t": "2026-11-27T02:15:42+00:00", "step": "export", "msg": "export/ written: 17 files"}

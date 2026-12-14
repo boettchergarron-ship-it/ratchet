@@ -1,0 +1,10 @@
+{
+  "part": "conn-bolt-01",
+  "title": "Two plates clamped by one preloaded bolt (benchmark)",
+  "description": "Two 40x40x10 plates clamped by an M8 bolt at 10 kN preload with friction mu 0.2 between them: preload equilibrium, a separating force 0.3 P and a shear 0.5 mu P.",
+  "material": "steel",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T21:00:00",
+  "by": "benchmark"
+}

@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-clamped-plate-01",
+  "title": "Clamped circular plate under pressure (benchmark)",
+  "description": "Steel disc, radius a = 50 mm, thickness h = 5 mm, quarter model (symmetry ux=0 on x=0, uy=0 on y=0), fully clamped rim (ux=uy=uz=0), uniform pressure q = 4 MPa on top face. Closed form (Roark 8th ed. Table 11.2 case 10b): D = E h^3/(12(1-nu^2)) = 2.289e6 N mm; bending deflection q a^4/(64 D) = 0.1706 mm plus shear deflection q a^2/(4 k G h) = 0.0078 mm (k=5/6, h/a=0.1 so shear matters) -> w0 = 0.1784 mm. Centre moment M_c = q a^2 (1+nu)/16, sigma = 6 M_c/h^2 = 195 MPa (tension at bottom). Probes: center_uz = mean uz in box x,y in [0,2]; sig_center = mean sxx on bottom face z=0 nodes with x,y in [0,2].",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

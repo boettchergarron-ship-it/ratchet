@@ -1,0 +1,66 @@
+{
+ "mode": "profile_2d",
+ "process": "profile_2d",
+ "limits": {
+  "process": "profile_2d",
+  "material": "steel, e 200 gpa, nu 0.3",
+  "thickness_mm": 4.0,
+  "mill_finish": false,
+  "finish_cutter_r_mm": 3.175,
+  "min_web_mm": 3.0,
+  "min_wall_mm": 3.0,
+  "min_hole_d_mm": 1.5,
+  "min_slot_mm": 2.0,
+  "inside_corner_r_mm": 0.5,
+  "kerf_mm": 1.0,
+  "laser": true,
+  "waterjet": false,
+  "laser_edge_rule": false,
+  "laser_edge_milloff_mm": 0.5
+ },
+ "base": "sketch",
+ "topo_volume_fraction": 0.5000917202232823,
+ "loops": 6,
+ "seed_loops": 6,
+ "dropped": [],
+ "dfm_applied": [
+  {
+   "rule": "inside_corner_r_mm",
+   "limit": 0.5,
+   "how": "opening of every cutout by 1 mm: all cutout corners (concave material corners) rounded",
+   "measured": 1.041
+  },
+  {
+   "rule": "min_slot_mm",
+   "limit": 2.0,
+   "how": "the same opening removes any cutout narrower than 2 mm"
+  },
+  {
+   "rule": "min_web_mm",
+   "limit": 3.0,
+   "how": "cutouts kept 3 mm clear of keep/bc/load elements; material thinner than 3 mm: 1 bridge(s) and 1 pinch point(s) thickened (load path), 4 dangling sliver(s) cut away; 2 cutout(s) open through the domain edge where the layout is void there",
+   "measured": 3.064
+  },
+  {
+   "rule": "min_hole_d_mm",
+   "limit": 1.5,
+   "how": "cutouts with a smaller inscribed circle dropped",
+   "measured": 5.648
+  }
+ ],
+ "measured": {
+  "min_web_mm": 3.064,
+  "min_corner_r_mm": 1.041,
+  "min_hole_d_mm": 5.648,
+  "notches": 2
+ },
+ "warnings": [],
+ "params": {
+  "iso": 0.5,
+  "web_mm": 3.0,
+  "corner_r_mm": 0.5
+ },
+ "volume_fraction": 0.5277325608205018,
+ "mass_kg": 0.053026567711244005,
+ "solids": 1
+}

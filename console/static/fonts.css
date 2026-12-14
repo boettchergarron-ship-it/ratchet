@@ -1,0 +1,11 @@
+/* Self-hosted console fonts (latin subset, from Google Fonts), so the pages make no third-party requests and work offline.
+   Barlow and Barlow Semi Condensed: SIL Open Font License 1.1, see OFL-barlow.txt.
+   Roboto Mono: SIL Open Font License 1.1, see OFL-roboto-mono.txt. */
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url(barlow-400.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url(barlow-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url(barlow-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-weight: 500; font-display: swap; src: url(barlow-semi-condensed-500.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-weight: 600; font-display: swap; src: url(barlow-semi-condensed-600.woff2) format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-style: normal; font-weight: 700; font-display: swap; src: url(barlow-semi-condensed-700.woff2) format('woff2'); }
+/* one variable file covers every Roboto Mono weight */
+@font-face { font-family: 'Roboto Mono'; font-style: normal; font-weight: 100 700; font-display: swap; src: url(roboto-mono.woff2) format('woff2'); }

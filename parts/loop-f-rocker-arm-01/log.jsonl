@@ -1,0 +1,71 @@
+{"t": "2026-11-27T11:23:01+00:00", "step": "setup", "msg": "read loop-f-rocker-arm-01"}
+{"t": "2026-11-27T11:23:04+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 28585.4 mm3, mass 0.2244 kg"}
+{"t": "2026-11-27T11:23:05+00:00", "step": "mesh", "msg": "[coarse] connections: pivot (support), damper (support); 957 model lines"}
+{"t": "2026-11-27T11:23:05+00:00", "step": "mesh", "msg": "[coarse] 15587 nodes, 8686 C3D10 elements, 3940 boundary triangles, PUSH=388 PIVOT=270 DAMP=392 SUP_pivot=194 SUP_damper=286"}
+{"t": "2026-11-27T11:23:06+00:00", "step": "mesh", "msg": "[fine] connections: pivot (support), damper (support); 2220 model lines"}
+{"t": "2026-11-27T11:23:07+00:00", "step": "mesh", "msg": "[fine] 48937 nodes, 29671 C3D10 elements, 9446 boundary triangles, PUSH=846 PIVOT=630 DAMP=874 SUP_pivot=459 SUP_damper=643"}
+{"t": "2026-11-27T11:23:08+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:23:08+00:00", "step": "results", "msg": "[coarse] vm_max=267 push_root_vm=141.46 damp_root_vm=115.63"}
+{"t": "2026-11-27T11:23:20+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:23:20+00:00", "step": "results", "msg": "[fine] vm_max=267.96 push_root_vm=142.2 damp_root_vm=114.86"}
+{"t": "2026-11-27T11:23:24+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T11:23:24+00:00", "step": "check", "msg": "fatigue n_min 1.783 at node 12043 (required 1.2) PASS"}
+{"t": "2026-11-27T11:23:24+00:00", "step": "check", "msg": "SF 1.72 (required 1.5, vm_max 268.0) PASS"}
+{"t": "2026-11-27T11:23:41+00:00", "step": "dfm", "msg": "cnc_3axis: clean -> dfm.json"}
+{"t": "2026-11-27T11:23:43+00:00", "step": "export", "msg": "invalid cad/features.json: node sk0 loop 1: bad segment {\"kind\": \"circle\", \"center\": [20, 20], \"radius\": 8}"}
+{"t": "2026-11-27T11:23:54+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume -0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T11:23:54+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok, dxf ok"}
+{"t": "2026-11-27T11:23:54+00:00", "step": "export", "msg": "native rebuilds: "}
+{"t": "2026-11-27T11:23:54+00:00", "step": "export", "msg": "export/ written: 9 files (manifest.json included)"}
+{"t": "2026-11-27T11:27:05+00:00", "step": "setup", "msg": "read loop-f-rocker-arm-01"}
+{"t": "2026-11-27T11:27:08+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 28585.4 mm3, mass 0.2244 kg"}
+{"t": "2026-11-27T11:27:08+00:00", "step": "mesh", "msg": "[coarse] connections: pivot (support), damper (support); 957 model lines"}
+{"t": "2026-11-27T11:27:08+00:00", "step": "mesh", "msg": "[coarse] 15587 nodes, 8686 C3D10 elements, 3940 boundary triangles, PUSH=388 PIVOT=270 DAMP=392 SUP_pivot=194 SUP_damper=286"}
+{"t": "2026-11-27T11:27:10+00:00", "step": "mesh", "msg": "[fine] connections: pivot (support), damper (support); 2220 model lines"}
+{"t": "2026-11-27T11:27:10+00:00", "step": "mesh", "msg": "[fine] 48937 nodes, 29671 C3D10 elements, 9446 boundary triangles, PUSH=846 PIVOT=630 DAMP=874 SUP_pivot=459 SUP_damper=643"}
+{"t": "2026-11-27T11:27:12+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:27:12+00:00", "step": "results", "msg": "[coarse] vm_max=267 push_root_vm=141.46 damp_root_vm=115.63"}
+{"t": "2026-11-27T11:27:23+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:27:24+00:00", "step": "results", "msg": "[fine] vm_max=267.96 push_root_vm=142.2 damp_root_vm=114.86"}
+{"t": "2026-11-27T11:27:28+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T11:27:28+00:00", "step": "check", "msg": "fatigue n_min 1.783 at node 12043 (required 1.2) PASS"}
+{"t": "2026-11-27T11:27:28+00:00", "step": "check", "msg": "SF 1.72 (required 1.5, vm_max 268.0) PASS"}
+{"t": "2026-11-27T11:32:02+00:00", "step": "setup", "msg": "read loop-f-rocker-arm-01"}
+{"t": "2026-11-27T11:32:05+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 28585.4 mm3, mass 0.2244 kg"}
+{"t": "2026-11-27T11:32:05+00:00", "step": "mesh", "msg": "[coarse] connections: pivot (support), damper (support); 957 model lines"}
+{"t": "2026-11-27T11:32:05+00:00", "step": "mesh", "msg": "[coarse] 15587 nodes, 8686 C3D10 elements, 3940 boundary triangles, PUSH=388 PIVOT=270 DAMP=392 SUP_pivot=194 SUP_damper=286"}
+{"t": "2026-11-27T11:32:07+00:00", "step": "mesh", "msg": "[fine] connections: pivot (support), damper (support); 2220 model lines"}
+{"t": "2026-11-27T11:32:07+00:00", "step": "mesh", "msg": "[fine] 48937 nodes, 29671 C3D10 elements, 9446 boundary triangles, PUSH=846 PIVOT=630 DAMP=874 SUP_pivot=459 SUP_damper=643"}
+{"t": "2026-11-27T11:32:09+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:32:09+00:00", "step": "results", "msg": "[coarse] vm_max=267 push_root_vm=141.46 damp_root_vm=115.63"}
+{"t": "2026-11-27T11:32:21+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:32:21+00:00", "step": "results", "msg": "[fine] vm_max=267.96 push_root_vm=142.2 damp_root_vm=114.86"}
+{"t": "2026-11-27T11:32:25+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T11:32:25+00:00", "step": "check", "msg": "fatigue n_min 1.783 at node 12043 (required 1.2) PASS"}
+{"t": "2026-11-27T11:32:25+00:00", "step": "check", "msg": "SF 1.72 (required 1.5, vm_max 268.0) PASS"}
+{"t": "2026-11-27T12:21:33+00:00", "step": "setup", "msg": "read loop-f-rocker-arm-01"}
+{"t": "2026-11-27T12:21:37+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 28585.4 mm3, mass 0.2244 kg"}
+{"t": "2026-11-27T12:21:38+00:00", "step": "mesh", "msg": "[coarse] connections: pivot (support), damper (support); 957 model lines"}
+{"t": "2026-11-27T12:21:38+00:00", "step": "mesh", "msg": "[coarse] 15587 nodes, 8686 C3D10 elements, 3940 boundary triangles, PUSH=388 PIVOT=270 DAMP=392 SUP_pivot=194 SUP_damper=286"}
+{"t": "2026-11-27T12:21:39+00:00", "step": "mesh", "msg": "[fine] connections: pivot (support), damper (support); 2220 model lines"}
+{"t": "2026-11-27T12:21:40+00:00", "step": "mesh", "msg": "[fine] 48937 nodes, 29671 C3D10 elements, 9446 boundary triangles, PUSH=846 PIVOT=630 DAMP=874 SUP_pivot=459 SUP_damper=643"}
+{"t": "2026-11-27T12:21:42+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T12:21:42+00:00", "step": "results", "msg": "[coarse] vm_max=267 push_root_vm=141.46 damp_root_vm=115.63"}
+{"t": "2026-11-27T12:21:53+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T12:21:54+00:00", "step": "results", "msg": "[fine] vm_max=267.96 push_root_vm=142.2 damp_root_vm=114.86"}
+{"t": "2026-11-27T12:21:58+00:00", "step": "check", "msg": "coarse->fine vm_max +0.36% Converged"}
+{"t": "2026-11-27T12:21:58+00:00", "step": "check", "msg": "fatigue n_min 1.783 at node 12043 (required 1.2) PASS"}
+{"t": "2026-11-27T12:21:58+00:00", "step": "check", "msg": "SF 1.72 (required 1.5, vm_max 268.0) PASS"}
+{"t": "2026-11-28T01:37:06+00:00", "step": "setup", "msg": "read loop-f-rocker-arm-01"}
+{"t": "2026-11-28T01:37:12+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 28584.8 mm3, mass 0.2244 kg"}
+{"t": "2026-11-28T01:37:13+00:00", "step": "mesh", "msg": "[coarse] connections: pivot (support), damper (support); 957 model lines"}
+{"t": "2026-11-28T01:37:14+00:00", "step": "mesh", "msg": "[coarse] 15587 nodes, 8686 C3D10 elements, 3940 boundary triangles, PUSH=388 PIVOT=270 DAMP=392 SUP_pivot=194 SUP_damper=286"}
+{"t": "2026-11-28T01:37:15+00:00", "step": "mesh", "msg": "[fine] connections: pivot (support), damper (support); 2236 model lines"}
+{"t": "2026-11-28T01:37:16+00:00", "step": "mesh", "msg": "[fine] 51349 nodes, 31337 C3D10 elements, 9702 boundary triangles, PUSH=900 PIVOT=630 DAMP=904 SUP_pivot=459 SUP_damper=665"}
+{"t": "2026-11-28T01:37:19+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-28T01:37:19+00:00", "step": "results", "msg": "[coarse] vm_max=267 push_root_vm=141.46 damp_root_vm=115.63"}
+{"t": "2026-11-28T01:37:38+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-28T01:37:39+00:00", "step": "results", "msg": "[fine] vm_max=268.56 push_root_vm=142.17 damp_root_vm=115.75"}
+{"t": "2026-11-28T01:37:45+00:00", "step": "check", "msg": "coarse->fine vm_max +0.58% Converged"}
+{"t": "2026-11-28T01:37:45+00:00", "step": "check", "msg": "fatigue n_min 1.787 at node 7568 (required 1.2) PASS"}
+{"t": "2026-11-28T01:37:45+00:00", "step": "check", "msg": "SF 1.71 (required 1.5, vm_max 268.6) PASS"}

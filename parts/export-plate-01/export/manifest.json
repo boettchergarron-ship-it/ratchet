@@ -1,0 +1,90 @@
+{
+ "part": "export-plate-01",
+ "files": [
+  {
+   "path": "check.json",
+   "bytes": 1855,
+   "sha256": "06fe4578772789148d26dfaa1f1b3bf167a43f4366e2b05377f168c7f7832b12"
+  },
+  {
+   "path": "features.json",
+   "bytes": 2180,
+   "sha256": "8842739cd0e15679bb058b703327e0f907a4abdbb3e20becc778f2ff11f41596"
+  },
+  {
+   "path": "freecad/README.md",
+   "bytes": 596,
+   "sha256": "d964aa2fc9ae568995dfcc049a1b1e5c219c59e4078a23f2b462c406eea19876"
+  },
+  {
+   "path": "freecad/build_part.py",
+   "bytes": 6655,
+   "sha256": "720b6fa815cb547309f0572abf565d447d28c7633ec6225336f198f969b474f9"
+  },
+  {
+   "path": "fusion/README.md",
+   "bytes": 1068,
+   "sha256": "0ff38213b16527972fef1918343ca7e426218bfa6ec83530b73a1982ad97957d"
+  },
+  {
+   "path": "fusion/build_part.py",
+   "bytes": 9500,
+   "sha256": "2ac6102b34595c0844c4be4d6c62113cff2b83d12c55e8a09416235d4ac80c08"
+  },
+  {
+   "path": "onshape/README.md",
+   "bytes": 1220,
+   "sha256": "5d5dcf94e4d7c699a4d7a471a1575298ad388f822e55e042f40b264063dccedc"
+  },
+  {
+   "path": "onshape/features.json",
+   "bytes": 23964,
+   "sha256": "1b3dc3ec3784d5c7cd4d192c2ce4b828208cafe97e9fdf00105cdc25d1d163b8"
+  },
+  {
+   "path": "onshape/push.py",
+   "bytes": 5583,
+   "sha256": "c1868a4204eedfaf7b2e827dd6e1a73cf7d3efb54d04df8a839419ec403c76c5"
+  },
+  {
+   "path": "part.3mf",
+   "bytes": 138383,
+   "sha256": "eea7ea88ca45911a1eef52594e823f42dab3f558cf831ce0473d12fec819fa04"
+  },
+  {
+   "path": "part.brep",
+   "bytes": 67313,
+   "sha256": "19f65e6e8726111b1da9c41f609e7bbc066b8691c4d282f33d6df869f8890023"
+  },
+  {
+   "path": "part.dxf",
+   "bytes": 65957,
+   "sha256": "c977e1ca12927bdf51728a88e9be801e1f40e54cd1cd85f3bee32d1ec32749d2"
+  },
+  {
+   "path": "part.iges",
+   "bytes": 192780,
+   "sha256": "2c9a066a4c8555776625491a83469d453bf680f76558832526e3d9fb8574fc5b"
+  },
+  {
+   "path": "part.step",
+   "bytes": 279527,
+   "sha256": "87b387db12346e9908b87a8c175d457f91d556e02fa0df1b8aee66c5453c6eca"
+  },
+  {
+   "path": "part.stl",
+   "bytes": 534484,
+   "sha256": "e4e1719b4228fc2bb7e44f086c66390358a08dcd72518928609ce7ac6731cd33"
+  },
+  {
+   "path": "solidworks/README.md",
+   "bytes": 924,
+   "sha256": "e9e63ea9a3d110b590f3cb2445fb9c6cbd8ae25b87a1ff4c0dd3f690d0b33d4d"
+  },
+  {
+   "path": "solidworks/feature_graph.json",
+   "bytes": 3817,
+   "sha256": "bbb76de8ee1ed8d6e51796ae3df88c61de864e0696ae30557b19b15c50cd05c0"
+  }
+ ]
+}

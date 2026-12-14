@@ -1,0 +1,52 @@
+{"t": "2026-11-27T09:46:19+00:00", "step": "setup", "msg": "read loop-b-clamped-plate-01"}
+{"t": "2026-11-27T09:46:23+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 9817.48 mm3, mass 0.07707 kg"}
+{"t": "2026-11-27T09:46:24+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1180 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:46:24+00:00", "step": "mesh", "msg": "[coarse] 11267 nodes, 6204 C3D10 elements, 2928 boundary triangles, XSYM=373 YSYM=373 RIM=591 TOP=2451"}
+{"t": "2026-11-27T09:46:24+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 2639 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:46:25+00:00", "step": "mesh", "msg": "[fine] 34413 nodes, 21012 C3D10 elements, 6440 boundary triangles, XSYM=749 YSYM=749 RIM=1123 TOP=5414"}
+{"t": "2026-11-27T09:46:25+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:46:25+00:00", "step": "results", "msg": "[coarse] center_uz=-0.17647 sig_center=194.53 vm_max=265.33"}
+{"t": "2026-11-27T09:46:28+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:46:28+00:00", "step": "results", "msg": "[fine] center_uz=-0.17677 sig_center=194.67 vm_max=284.75"}
+{"t": "2026-11-27T09:46:30+00:00", "step": "check", "msg": "coarse->fine center_uz +0.17% sig_center +0.08% Converged"}
+{"t": "2026-11-27T09:46:30+00:00", "step": "check", "msg": "center_uz -0.17677 vs -0.1784: -0.91% PASS"}
+{"t": "2026-11-27T09:46:30+00:00", "step": "check", "msg": "sig_center 194.67 vs 195.0: -0.17% PASS"}
+{"t": "2026-11-27T09:49:28+00:00", "step": "setup", "msg": "read loop-b-clamped-plate-01"}
+{"t": "2026-11-27T09:49:31+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 9817.48 mm3, mass 0.07707 kg"}
+{"t": "2026-11-27T09:49:31+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1180 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:49:32+00:00", "step": "mesh", "msg": "[coarse] 11267 nodes, 6204 C3D10 elements, 2928 boundary triangles, XSYM=373 YSYM=373 RIM=591 TOP=2451"}
+{"t": "2026-11-27T09:49:32+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 2639 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:49:33+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:49:33+00:00", "step": "results", "msg": "[coarse] center_uz=-0.17647 sig_center=194.53 vm_max=265.33"}
+{"t": "2026-11-27T09:49:33+00:00", "step": "mesh", "msg": "[fine] 34413 nodes, 21012 C3D10 elements, 6440 boundary triangles, XSYM=749 YSYM=749 RIM=1123 TOP=5414"}
+{"t": "2026-11-27T09:49:36+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:49:36+00:00", "step": "results", "msg": "[fine] center_uz=-0.17677 sig_center=194.67 vm_max=284.75"}
+{"t": "2026-11-27T09:49:38+00:00", "step": "check", "msg": "coarse->fine center_uz +0.17% sig_center +0.08% Converged"}
+{"t": "2026-11-27T09:49:38+00:00", "step": "check", "msg": "center_uz -0.17677 vs -0.1784: -0.91% PASS"}
+{"t": "2026-11-27T09:49:38+00:00", "step": "check", "msg": "sig_center 194.67 vs 195.0: -0.17% PASS"}
+{"t": "2026-11-27T09:53:18+00:00", "step": "setup", "msg": "read loop-b-clamped-plate-01"}
+{"t": "2026-11-27T09:53:21+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 9817.48 mm3, mass 0.07707 kg"}
+{"t": "2026-11-27T09:53:21+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1180 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:53:21+00:00", "step": "mesh", "msg": "[coarse] 11267 nodes, 6204 C3D10 elements, 2928 boundary triangles, XSYM=373 YSYM=373 RIM=591 TOP=2451"}
+{"t": "2026-11-27T09:53:22+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 2639 faces, area 1963 mm2"}
+{"t": "2026-11-27T09:53:22+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:53:22+00:00", "step": "results", "msg": "[coarse] center_uz=-0.17647 sig_center=194.53 vm_max=265.33"}
+{"t": "2026-11-27T09:53:22+00:00", "step": "mesh", "msg": "[fine] 34413 nodes, 21012 C3D10 elements, 6440 boundary triangles, XSYM=749 YSYM=749 RIM=1123 TOP=5414"}
+{"t": "2026-11-27T09:53:26+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:53:26+00:00", "step": "results", "msg": "[fine] center_uz=-0.17677 sig_center=194.67 vm_max=284.75"}
+{"t": "2026-11-27T09:53:28+00:00", "step": "check", "msg": "coarse->fine center_uz +0.17% sig_center +0.08% Converged"}
+{"t": "2026-11-27T09:53:28+00:00", "step": "check", "msg": "center_uz -0.17677 vs -0.1784: -0.91% PASS"}
+{"t": "2026-11-27T09:53:28+00:00", "step": "check", "msg": "sig_center 194.67 vs 195.0: -0.17% PASS"}
+{"t": "2026-11-27T10:36:26+00:00", "step": "setup", "msg": "read loop-b-clamped-plate-01"}
+{"t": "2026-11-27T10:36:29+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 9817.48 mm3, mass 0.07707 kg"}
+{"t": "2026-11-27T10:36:29+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1180 faces, area 1963 mm2"}
+{"t": "2026-11-27T10:36:29+00:00", "step": "mesh", "msg": "[coarse] 11267 nodes, 6204 C3D10 elements, 2928 boundary triangles, XSYM=373 YSYM=373 RIM=591 TOP=2451"}
+{"t": "2026-11-27T10:36:30+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 2639 faces, area 1963 mm2"}
+{"t": "2026-11-27T10:36:30+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T10:36:30+00:00", "step": "results", "msg": "[coarse] center_uz=-0.17647 sig_center=194.53 vm_max=265.33"}
+, XSYM=749 YSYM=749 RIM=1123 TOP=5414"}
+{"t": "2026-11-27T10:36:34+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T10:36:34+00:00", "step": "results", "msg": "[fine] center_uz=-0.17677 sig_center=194.67 vm_max=284.75"}
+{"t": "2026-11-27T10:36:36+00:00", "step": "check", "msg": "coarse->fine center_uz +0.17% sig_center +0.08% Converged"}
+{"t": "2026-11-27T10:36:36+00:00", "step": "check", "msg": "center_uz -0.17677 vs -0.1784: -0.91% PASS"}
+{"t": "2026-11-27T10:36:36+00:00", "step": "check", "msg": "sig_center 194.67 vs 195.0: -0.17% PASS"}

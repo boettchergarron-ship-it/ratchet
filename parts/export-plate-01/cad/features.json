@@ -1,0 +1,28 @@
+{"version": 1, "units": "mm", "source": "hand-written benchmark (export-plate-01)", "engine_step": "cad/part.step",
+ "nodes": [
+  {"id": "sk0", "type": "sketch", "plane": {"origin": [0, 0, 0], "normal": [0, 0, 1], "x_dir": [1, 0, 0]},
+   "loops": [
+    [{"kind": "line", "p0": [-52, -40], "p1": [52, -40]},
+     {"kind": "arc", "p0": [52, -40], "p1": [60, -32], "center": [52, -32], "ccw": true},
+     {"kind": "line", "p0": [60, -32], "p1": [60, 32]},
+     {"kind": "arc", "p0": [60, 32], "p1": [52, 40], "center": [52, 32], "ccw": true},
+     {"kind": "line", "p0": [52, 40], "p1": [-52, 40]},
+     {"kind": "arc", "p0": [-52, 40], "p1": [-60, 32], "center": [-52, 32], "ccw": true},
+     {"kind": "line", "p0": [-60, 32], "p1": [-60, -32]},
+     {"kind": "arc", "p0": [-60, -32], "p1": [-52, -40], "center": [-52, -32], "ccw": true}],
+    [{"kind": "circle", "center": [0, 0], "r": 6}]]},
+  {"id": "base", "type": "extrude", "sketch": "sk0", "op": "new", "end": "blind", "depth": 6},
+  {"id": "sk1", "type": "sketch", "plane": {"origin": [0, 0, 3], "normal": [0, 0, 1], "x_dir": [1, 0, 0]},
+   "loops": [
+    [{"kind": "circle", "center": [25, 0], "r": 4}],
+    [{"kind": "line", "p0": [10, 12], "p1": [18, 12]},
+     {"kind": "arc", "p0": [18, 12], "p1": [18, 16], "center": [18, 14], "ccw": true},
+     {"kind": "line", "p0": [18, 16], "p1": [10, 16]},
+     {"kind": "arc", "p0": [10, 16], "p1": [10, 12], "center": [10, 14], "ccw": true}],
+    [{"kind": "spline", "points": [[27, -14], [25.5, -11.5], [22.5, -11.8], [21, -14], [22.5, -16.3], [25.8, -16.5]], "closed": true}]]},
+  {"id": "cut1", "type": "extrude", "sketch": "sk1", "op": "cut", "end": "through_all", "both": true},
+  {"id": "pat1", "type": "circular_pattern", "seed": "cut1", "axis": {"origin": [0, 0, 0], "dir": [0, 0, 1]}, "n": 4},
+  {"id": "sk2", "type": "sketch", "plane": {"origin": [0, 0, 6], "normal": [0, 0, -1], "x_dir": [1, 0, 0]},
+   "loops": [[{"kind": "circle", "center": [45, 25], "r": 3}]]},
+  {"id": "cut2", "type": "extrude", "sketch": "sk2", "op": "cut", "end": "blind", "depth": 8},
+  {"id": "mir1", "type": "mirror", "seed": "cut2", "plane": {"origin": [0, 0, 0], "normal": [1, 0, 0]}}]}

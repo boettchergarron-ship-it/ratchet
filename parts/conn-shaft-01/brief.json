@@ -1,0 +1,10 @@
+{
+  "part": "conn-shaft-01",
+  "title": "Shaft on two bearing couplings (benchmark)",
+  "description": "Steel shaft r 10 x L 200 on two deformable bearing couplings with a remote transverse force at mid-span and a remote torque: bearing reactions F/2 and torque reaction T, twist T L / (G J).",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T21:00:00",
+  "by": "benchmark"
+}

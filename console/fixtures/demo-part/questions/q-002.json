@@ -1,0 +1,13 @@
+{
+ "id": "q-002",
+ "step": "cad_review",
+ "text": "Please review the 3D model. Is the geometry right to analyse?",
+ "recommended": "approve",
+ "options": [
+  "approve",
+  "change"
+ ],
+ "why": "Dimensions match the brief: 20 x 10 x 5 mm.",
+ "blocking": true,
+ "created": "2026-11-25T19:40:00"
+}

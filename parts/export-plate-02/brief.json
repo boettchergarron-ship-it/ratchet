@@ -1,0 +1,10 @@
+{
+  "part": "export-plate-02",
+  "title": "Export benchmark: plate with boss (STEP-import base)",
+  "description": "Hand-written Feature IR with a STEP-import base (plate + boss), patterned through-all cutouts and a one-sided through-all bore, against an independent build123d part.py.",
+  "material": "aluminium 6061-T6",
+  "process": "cnc",
+  "objective": "benchmark",
+  "created": "2026-11-26T12:00:00",
+  "by": "benchmark"
+}

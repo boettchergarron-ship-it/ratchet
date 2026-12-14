@@ -1,0 +1,20 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350},
+  "mating_parts": [{"name": "UPPER", "step": "inputs/upper.step", "material": {"name": "aluminium", "E_MPa": 70000, "nu": 0.3}}],
+  "mesh": {"size_mm": 4, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "BASE": {"plane": {"axis": "z", "at": 0}},
+    "SYMX": {"plane": {"axis": "x", "at": 0}, "body": "*"},
+    "SYMY": {"plane": {"axis": "y", "at": 0}, "body": "*"},
+    "TOP": {"plane": {"axis": "z", "at": 20}, "body": "UPPER"},
+    "LOWER_FACE": {"plane": {"axis": "z", "at": 10}},
+    "UPPER_FACE": {"plane": {"axis": "z", "at": 10}, "body": "UPPER"}
+  },
+  "bcs": [{"region": "BASE", "dofs": [3]}, {"region": "SYMX", "dofs": [1]}, {"region": "SYMY", "dofs": [2]}],
+  "loads": [{"type": "pressure", "region": "TOP", "p_MPa": 10}],
+  "connections": [{"name": "INTERFACE", "type": "contact", "a": "LOWER_FACE", "b": "UPPER_FACE", "friction": 0}],
+  "probes": {"top_uz": {"region": "TOP", "field": "U", "comp": "uz", "reduce": "mean"}},
+  "convergence": {"probes": ["top_uz"], "tol_pct": 2},
+  "checks": [{"probe": "top_uz", "target": -0.0019285714, "tol_pct": 2, "source": "p (h1/E1 + h2/E2)"}]
+}

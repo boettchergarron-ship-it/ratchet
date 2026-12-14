@@ -1,0 +1,92 @@
+{
+ "analysis": "static",
+ "material": {
+  "name": "steel",
+  "E_MPa": 200000,
+  "nu": 0.3,
+  "yield_MPa": 350
+ },
+ "mesh": {
+  "size_mm": 3,
+  "refine": 1.5,
+  "curvature_pts": 0
+ },
+ "regions": {
+  "OD": {
+   "cylinder": {
+    "center": [
+     0,
+     0,
+     0
+    ],
+    "axis": "x",
+    "radius": 44.45
+   }
+  },
+  "ID": {
+   "cylinder": {
+    "center": [
+     0,
+     0,
+     0
+    ],
+    "axis": "x",
+    "radius": 35
+   }
+  },
+  "TOP": {
+   "and": [
+    "OD",
+    {
+     "box": {
+      "x": [
+       -1.5,
+       1.5
+      ],
+      "y": [
+       44.2,
+       50
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "bcs": [
+  {
+   "name": "hold",
+   "region": "ID",
+   "dofs": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "coupling": "distributing"
+  }
+ ],
+ "loads": [
+  {
+   "type": "bearing",
+   "region": "OD",
+   "force": [
+    0,
+    -10000,
+    0
+   ]
+  }
+ ],
+ "probes": {
+  "syy_top": {
+   "region": "TOP",
+   "field": "S",
+   "comp": "syy",
+   "reduce": "mean"
+  }
+ },
+ "convergence": {
+  "probes": []
+ }
+}

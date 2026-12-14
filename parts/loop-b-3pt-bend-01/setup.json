@@ -1,0 +1,141 @@
+{
+  "analysis": "static",
+  "material": {
+    "name": "steel",
+    "E_MPa": 200000,
+    "nu": 0.3,
+    "yield_MPa": 350,
+    "density_t_mm3": 7.85e-09
+  },
+  "mesh": {
+    "size_mm": 2.5,
+    "refine": 1.5,
+    "curvature_pts": 0
+  },
+  "regions": {
+    "TOP": {
+      "plane": {
+        "axis": "z",
+        "at": 10
+      }
+    },
+    "BAND": {
+      "box": {
+        "x": [
+          97.5,
+          102.5
+        ]
+      }
+    },
+    "MIDTOP": {
+      "and": [
+        "TOP",
+        "BAND"
+      ]
+    },
+    "BOT": {
+      "plane": {
+        "axis": "z",
+        "at": 0
+      }
+    },
+    "END0": {
+      "plane": {
+        "axis": "x",
+        "at": 0
+      }
+    },
+    "END1": {
+      "plane": {
+        "axis": "x",
+        "at": 200
+      }
+    },
+    "ROOT0": {
+      "and": [
+        "END0",
+        "BOT"
+      ]
+    },
+    "ROOT1": {
+      "and": [
+        "END1",
+        "BOT"
+      ]
+    },
+    "MIDBOT": {
+      "and": [
+        "BOT",
+        "BAND"
+      ]
+    }
+  },
+  "bcs": [
+    {
+      "region": "ROOT0",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "region": "ROOT1",
+      "dofs": [
+        3
+      ]
+    }
+  ],
+  "loads": [
+    {
+      "type": "distributed",
+      "region": "MIDTOP",
+      "vector": [
+        0,
+        0,
+        -500
+      ]
+    }
+  ],
+  "probes": {
+    "mid_uz": {
+      "region": "BAND",
+      "field": "U",
+      "comp": "uz",
+      "reduce": "mean"
+    },
+    "sig_mid": {
+      "region": "MIDBOT",
+      "field": "S",
+      "comp": "sxx",
+      "reduce": "mean"
+    },
+    "vm_max": {
+      "region": "ALL",
+      "field": "S",
+      "comp": "mises",
+      "reduce": "max"
+    }
+  },
+  "convergence": {
+    "probes": [
+      "mid_uz",
+      "sig_mid"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [
+    {
+      "probe": "mid_uz",
+      "target": -0.25,
+      "tol_pct": 3,
+      "source": "P L^3/(48 E I), I = b h^3/12, Roark 8th ed. Table 11.3 case 8"
+    },
+    {
+      "probe": "sig_mid",
+      "target": 75.0,
+      "tol_pct": 5,
+      "source": "3 P L/(2 b h^2) tension at bottom fibre, Roark 8th ed. Table 11.3 case 8"
+    }
+  ]
+}

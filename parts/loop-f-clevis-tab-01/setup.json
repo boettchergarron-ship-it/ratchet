@@ -1,0 +1,26 @@
+{
+  "analysis": "static",
+  "material": {"name": "4130", "E_MPa": 205000, "nu": 0.29, "yield_MPa": 460, "density_t_mm3": 7.85e-09},
+  "mesh": {"size_mm": 2.0, "refine": 1.3, "curvature_pts": 20},
+  "regions": {
+    "BORE": {"cylinder": {"center": [5, 0, 75], "axis": "x", "radius": 7}},
+    "TIE": {"plane": {"axis": "x", "at": -50, "tol": 1.0}},
+    "ROOT": {"box": {"x": [-12, 22], "y": [-32, 32], "z": [10, 30]}}
+  },
+  "bcs": [
+    {"name": "tie", "region": "TIE", "dofs": [1, 2, 3, 4, 5, 6], "coupling": "distributing", "at": [-50, 0, 0]}
+  ],
+  "probes": {
+    "vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max", "step": "push"},
+    "root_vm": {"region": "ROOT", "field": "S", "comp": "mises", "reduce": "max", "step": "push"},
+    "bore_vm": {"region": "BORE", "field": "S", "comp": "mises", "reduce": "max", "step": "push"}
+  },
+  "convergence": {"probes": ["vm_max"], "tol_pct": 2},
+  "checks": [],
+  "criteria": {"stress_probe": "vm_max", "sf_required": 1.5},
+  "fatigue": {"steps": ["push", "rest"], "Sf_MPa": 240, "Sut_MPa": 670, "sf_required": 1.2},
+  "steps": [
+    {"name": "push", "loads": [{"type": "bearing", "region": "BORE", "force": [0, 5000, 0]}]},
+    {"name": "rest", "loads": [{"type": "bearing", "region": "BORE", "force": [0, 0, 0]}]}
+  ]
+}

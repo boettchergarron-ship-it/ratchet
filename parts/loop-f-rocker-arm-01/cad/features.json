@@ -1,0 +1,189 @@
+{
+ "version": 1,
+ "units": "mm",
+ "source": "loop round 15, matches cad/part.py",
+ "engine_step": "cad/part.step",
+ "nodes": [
+  {
+   "id": "sk0",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "normal": [
+     1,
+     0,
+     0
+    ],
+    "x_dir": [
+     0,
+     1,
+     0
+    ]
+   },
+   "loops": [
+    [
+     {
+      "kind": "line",
+      "p0": [
+       20,
+       5
+      ],
+      "p1": [
+       80,
+       5
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       80,
+       5
+      ],
+      "p1": [
+       80,
+       35
+      ],
+      "center": [
+       80,
+       20
+      ],
+      "ccw": true
+     },
+     {
+      "kind": "line",
+      "p0": [
+       80,
+       35
+      ],
+      "p1": [
+       55,
+       35
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       55,
+       35
+      ],
+      "p1": [
+       35,
+       55
+      ],
+      "center": [
+       55,
+       55
+      ],
+      "ccw": false
+     },
+     {
+      "kind": "line",
+      "p0": [
+       35,
+       55
+      ],
+      "p1": [
+       35,
+       70
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       35,
+       70
+      ],
+      "p1": [
+       5,
+       70
+      ],
+      "center": [
+       20,
+       70
+      ],
+      "ccw": true
+     },
+     {
+      "kind": "line",
+      "p0": [
+       5,
+       70
+      ],
+      "p1": [
+       5,
+       20
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       5,
+       20
+      ],
+      "p1": [
+       20,
+       5
+      ],
+      "center": [
+       20,
+       20
+      ],
+      "ccw": true
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       20,
+       20
+      ],
+      "r": 8
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       80,
+       20
+      ],
+      "r": 5
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       20,
+       70
+      ],
+      "r": 5
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       52,
+       20
+      ],
+      "r": 6
+     }
+    ]
+   ]
+  },
+  {
+   "id": "base",
+   "type": "extrude",
+   "sketch": "sk0",
+   "op": "new",
+   "end": "blind",
+   "depth": 8
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+{
+  "part": "nafems-le10",
+  "title": "NAFEMS LE10 thick elliptic plate (benchmark)",
+  "description": "Quarter thick elliptic plate under 1 MPa pressure, checked against the NAFEMS LE10 published value sigma_yy = -5.38 MPa at point D (2000, 0, 300).",
+  "material": "steel, E 210 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

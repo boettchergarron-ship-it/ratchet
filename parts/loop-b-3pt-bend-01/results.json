@@ -1,0 +1,63 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 22297,
+      "elements": 12986,
+      "probes": {
+        "mid_uz": -0.2518941939736346,
+        "sig_mid": 73.97333636363635,
+        "vm_max": 75.51961290920245
+      }
+    },
+    "fine": {
+      "nodes": 67155,
+      "elements": 42665,
+      "probes": {
+        "mid_uz": -0.2517770405002978,
+        "sig_mid": 73.85571621621622,
+        "vm_max": 74.7798614620123
+      }
+    }
+  },
+  "change_pct": {
+    "mid_uz": -0.046509001056638244,
+    "sig_mid": -0.15900343718705523
+  },
+  "checks": [
+    {
+      "probe": "mid_uz",
+      "fea": -0.2517770405002978,
+      "target": -0.25,
+      "err_pct": 0.7108162001191243,
+      "tol_pct": 3,
+      "pass": true,
+      "source": "P L^3/(48 E I), I = b h^3/12, Roark 8th ed. Table 11.3 case 8"
+    },
+    {
+      "probe": "sig_mid",
+      "fea": 73.85571621621622,
+      "target": 75.0,
+      "err_pct": -1.525711711711708,
+      "tol_pct": 5,
+      "pass": true,
+      "source": "3 P L/(2 b h^2) tension at bottom fibre, Roark 8th ed. Table 11.3 case 8"
+    }
+  ],
+  "sf": null,
+  "loads": [
+    {
+      "type": "distributed",
+      "region": "MIDTOP",
+      "faces": 66,
+      "area_mm2": 78.68073123903645,
+      "vector": [
+        0,
+        0,
+        -500
+      ]
+    }
+  ]
+}

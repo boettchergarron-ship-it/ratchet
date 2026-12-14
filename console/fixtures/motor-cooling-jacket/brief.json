@@ -1,0 +1,11 @@
+{
+ "part": "motor-cooling-jacket",
+ "title": "Motor cooling jacket",
+ "material": "6061-T6",
+ "process": "CNC milled",
+ "objective": "min mass",
+ "sf_required": 1.5,
+ "created": "2026-11-24T16:40:00",
+ "by": "user",
+ "sample": true
+}

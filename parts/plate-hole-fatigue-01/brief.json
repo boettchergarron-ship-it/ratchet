@@ -1,0 +1,2 @@
+{"part": "plate-hole-fatigue-01", "title": "Plate with hole, fully reversed fatigue benchmark", "objective": "benchmark",
+ "description": "120 x 40 x 5 mm steel plate, 10 mm hole, clamped at x=0, +/-15 kN axial at x=120. Fully reversed, so sa = von Mises of the push state and sm = 0; Goodman n = Sf / vm."}

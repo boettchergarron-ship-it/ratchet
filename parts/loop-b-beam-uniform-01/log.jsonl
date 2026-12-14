@@ -1,0 +1,52 @@
+{"t": "2026-11-27T09:25:27+00:00", "step": "setup", "msg": "read loop-b-beam-uniform-01"}
+{"t": "2026-11-27T09:25:30+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:25:30+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1522 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:25:31+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 TOP=3221"}
+{"t": "2026-11-27T09:25:32+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 3370 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:25:33+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:25:33+00:00", "step": "results", "msg": "[coarse] mid_uz=-1.2587 sig_mid=300.12 vm_max=315.75"}
+{"t": "2026-11-27T09:25:33+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 TOP=7005"}
+{"t": "2026-11-27T09:25:40+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:25:40+00:00", "step": "results", "msg": "[fine] mid_uz=-1.2588 sig_mid=300.12 vm_max=472.37"}
+{"t": "2026-11-27T09:25:42+00:00", "step": "check", "msg": "coarse->fine mid_uz +0.01% sig_mid -0.00% Converged"}
+{"t": "2026-11-27T09:25:42+00:00", "step": "check", "msg": "mid_uz -1.2588 vs -1.25: +0.71% PASS"}
+{"t": "2026-11-27T09:25:42+00:00", "step": "check", "msg": "sig_mid 300.12 vs 300.0: +0.04% PASS"}
+{"t": "2026-11-27T09:29:13+00:00", "step": "setup", "msg": "read loop-b-beam-uniform-01"}
+{"t": "2026-11-27T09:29:16+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:29:16+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1522 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:29:17+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 TOP=3221"}
+{"t": "2026-11-27T09:29:18+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 3370 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:29:19+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:29:19+00:00", "step": "results", "msg": "[coarse] mid_uz=-1.2587 sig_mid=300.12 vm_max=315.75"}
+{"t": "2026-11-27T09:29:19+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 TOP=7005"}
+{"t": "2026-11-27T09:29:26+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:29:27+00:00", "step": "results", "msg": "[fine] mid_uz=-1.2588 sig_mid=300.12 vm_max=472.37"}
+{"t": "2026-11-27T09:29:29+00:00", "step": "check", "msg": "coarse->fine mid_uz +0.01% sig_mid -0.00% Converged"}
+{"t": "2026-11-27T09:29:29+00:00", "step": "check", "msg": "mid_uz -1.2588 vs -1.25: +0.71% PASS"}
+{"t": "2026-11-27T09:29:29+00:00", "step": "check", "msg": "sig_mid 300.12 vs 300.0: +0.04% PASS"}
+{"t": "2026-11-27T09:49:40+00:00", "step": "setup", "msg": "read loop-b-beam-uniform-01"}
+{"t": "2026-11-27T09:49:42+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:49:43+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1522 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:49:43+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 TOP=3221"}
+{"t": "2026-11-27T09:49:45+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 3370 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:49:45+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:49:46+00:00", "step": "results", "msg": "[coarse] mid_uz=-1.2587 sig_mid=300.12 vm_max=315.75"}
+{"t": "2026-11-27T09:49:46+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 TOP=7005"}
+{"t": "2026-11-27T09:49:53+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:49:53+00:00", "step": "results", "msg": "[fine] mid_uz=-1.2588 sig_mid=300.12 vm_max=472.37"}
+{"t": "2026-11-27T09:49:55+00:00", "step": "check", "msg": "coarse->fine mid_uz +0.01% sig_mid -0.00% Converged"}
+{"t": "2026-11-27T09:49:55+00:00", "step": "check", "msg": "mid_uz -1.2588 vs -1.25: +0.71% PASS"}
+{"t": "2026-11-27T09:49:55+00:00", "step": "check", "msg": "sig_mid 300.12 vs 300.0: +0.04% PASS"}
+{"t": "2026-11-27T09:53:29+00:00", "step": "setup", "msg": "read loop-b-beam-uniform-01"}
+{"t": "2026-11-27T09:53:32+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:53:33+00:00", "step": "mesh", "msg": "[coarse] pressure on TOP: 1522 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:53:33+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 TOP=3221"}
+{"t": "2026-11-27T09:53:35+00:00", "step": "mesh", "msg": "[fine] pressure on TOP: 3370 faces, area 4000 mm2"}
+{"t": "2026-11-27T09:53:35+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:53:35+00:00", "step": "results", "msg": "[coarse] mid_uz=-1.2587 sig_mid=300.12 vm_max=315.75"}
+{"t": "2026-11-27T09:53:36+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 TOP=7005"}
+{"t": "2026-11-27T09:53:43+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:53:43+00:00", "step": "results", "msg": "[fine] mid_uz=-1.2588 sig_mid=300.12 vm_max=472.37"}
+{"t": "2026-11-27T09:53:45+00:00", "step": "check", "msg": "coarse->fine mid_uz +0.01% sig_mid -0.00% Converged"}
+{"t": "2026-11-27T09:53:45+00:00", "step": "check", "msg": "mid_uz -1.2588 vs -1.25: +0.71% PASS"}
+{"t": "2026-11-27T09:53:45+00:00", "step": "check", "msg": "sig_mid 300.12 vs 300.0: +0.04% PASS"}

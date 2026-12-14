@@ -1,0 +1,328 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 32829,
+      "elements": 20437,
+      "probes": {
+        "vm_max": 177.9341378511471,
+        "root_vm": 88.08506302991954
+      },
+      "steps": {
+        "push": {
+          "vm_max": 177.9341378511471,
+          "root_vm": 88.08506302991954
+        },
+        "rest": {
+          "vm_max": 0.0,
+          "root_vm": 0.0
+        }
+      },
+      "equilibrium": {
+        "push": {
+          "applied_force": [
+            3000.0,
+            0.0,
+            0.0
+          ],
+          "applied_moment": [
+            0.0,
+            67389.4,
+            -285000.0
+          ],
+          "reaction_force": [
+            -3000.0,
+            0.00035866,
+            4.897e-05
+          ],
+          "reaction_moment": [
+            -0.0163625,
+            -67389.4,
+            285000.0
+          ],
+          "force_residual": [
+            -2.1355e-05,
+            0.00035866,
+            4.897e-05
+          ],
+          "moment_residual": [
+            -0.0163625,
+            -0.00252376,
+            0.0071079
+          ],
+          "force_residual_pct": 1.2087233528171882e-05,
+          "moment_residual_pct": 5.55826486482579e-06,
+          "moment_component_pct": [
+            null,
+            3.745040405640788e-06,
+            2.494001650790635e-06
+          ]
+        },
+        "rest": {
+          "applied_force": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "applied_moment": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "reaction_force": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "reaction_moment": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "force_residual": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moment_residual": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "force_residual_pct": null,
+          "moment_residual_pct": null,
+          "moment_component_pct": [
+            null,
+            null,
+            null
+          ]
+        }
+      }
+    },
+    "fine": {
+      "nodes": 107493,
+      "elements": 71187,
+      "probes": {
+        "vm_max": 180.30592121406022,
+        "root_vm": 94.3280034322613
+      },
+      "steps": {
+        "push": {
+          "vm_max": 180.30592121406022,
+          "root_vm": 94.3280034322613
+        },
+        "rest": {
+          "vm_max": 0.0,
+          "root_vm": 0.0
+        }
+      },
+      "equilibrium": {
+        "push": {
+          "applied_force": [
+            3000.0,
+            0.0,
+            0.0
+          ],
+          "applied_moment": [
+            0.0,
+            66811.5,
+            -285000.0
+          ],
+          "reaction_force": [
+            -3000.0,
+            0.000176997,
+            -1.2447e-05
+          ],
+          "reaction_moment": [
+            -0.00357946,
+            -66811.5,
+            285000.0
+          ],
+          "force_residual": [
+            -6.3313e-05,
+            0.000176997,
+            -1.2447e-05
+          ],
+          "moment_residual": [
+            -0.00357946,
+            -0.000770054,
+            0.00308263
+          ],
+          "force_residual_pct": 6.279720606260697e-06,
+          "moment_residual_pct": 1.4765392737559437e-06,
+          "moment_component_pct": [
+            null,
+            1.1525769882765793e-06,
+            1.0816255796766073e-06
+          ]
+        },
+        "rest": {
+          "applied_force": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "applied_moment": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "reaction_force": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "reaction_moment": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "force_residual": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "moment_residual": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "force_residual_pct": null,
+          "moment_residual_pct": null,
+          "moment_component_pct": [
+            null,
+            null,
+            null
+          ]
+        }
+      }
+    }
+  },
+  "change_pct": {
+    "vm_max": 1.3329557731621255
+  },
+  "checks": [],
+  "sf": {
+    "value": 2.789703170107406,
+    "required": 1.5,
+    "pass": true,
+    "probe": "vm_max",
+    "stress_MPa": 180.30592121406022,
+    "yield_MPa": 503,
+    "exclude": [
+      "ROOTZONE",
+      "TIP"
+    ],
+    "at": {
+      "node": 13902,
+      "xyz": [
+        24.602,
+        11.603,
+        4.518
+      ],
+      "step": "push"
+    }
+  },
+  "loads": [
+    {
+      "type": "force",
+      "region": "TIP",
+      "nodes": 933,
+      "vector": [
+        3000,
+        0,
+        0
+      ],
+      "step": "push"
+    },
+    {
+      "type": "force",
+      "region": "TIP",
+      "nodes": 933,
+      "vector": [
+        0,
+        0,
+        0
+      ],
+      "step": "rest"
+    }
+  ],
+  "fatigue": {
+    "n_min": 1.4876,
+    "node": 16639,
+    "xyz": [
+      0.469,
+      12.272,
+      40.492
+    ],
+    "sa_MPa": 83.64,
+    "sm_MPa": 83.64,
+    "Sf_MPa": 159.0,
+    "Sut_MPa": 572.0,
+    "steps": [
+      "push",
+      "rest"
+    ],
+    "required": 1.2,
+    "pass": true,
+    "spots": [
+      {
+        "node": 16639,
+        "xyz": [
+          0.469,
+          12.272,
+          40.492
+        ],
+        "n": 1.4876,
+        "sa_MPa": 83.64,
+        "sm_MPa": 83.64
+      },
+      {
+        "node": 13894,
+        "xyz": [
+          0.398,
+          12.397,
+          4.518
+        ],
+        "n": 1.5113,
+        "sa_MPa": 82.32,
+        "sm_MPa": 82.32
+      },
+      {
+        "node": 7,
+        "xyz": [
+          0.0,
+          12.0,
+          31.5
+        ],
+        "n": 1.6851,
+        "sa_MPa": 73.83,
+        "sm_MPa": 73.83
+      },
+      {
+        "node": 13942,
+        "xyz": [
+          0.497,
+          11.686,
+          13.489
+        ],
+        "n": 1.6947,
+        "sa_MPa": 73.41,
+        "sm_MPa": 73.41
+      },
+      {
+        "node": 13902,
+        "xyz": [
+          24.602,
+          11.603,
+          4.518
+        ],
+        "n": 1.7637,
+        "sa_MPa": 90.15,
+        "sm_MPa": 0.0
+      }
+    ]
+  }
+}

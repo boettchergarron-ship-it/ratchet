@@ -1,0 +1,95 @@
+{
+ "version": 1,
+ "units": "mm",
+ "source": "loop round 5, matches cad/part.py",
+ "engine_step": "cad/part.step",
+ "nodes": [
+  {
+   "id": "sk0",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "normal": [
+     1,
+     0,
+     0
+    ],
+    "x_dir": [
+     0,
+     1,
+     0
+    ]
+   },
+   "loops": [
+    [
+     {
+      "kind": "line",
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       90,
+       0
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       90,
+       0
+      ],
+      "p1": [
+       90,
+       40
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       90,
+       40
+      ],
+      "p1": [
+       0,
+       40
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       0,
+       40
+      ],
+      "p1": [
+       0,
+       0
+      ]
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       76,
+       20
+      ],
+      "r": 5
+     }
+    ]
+   ]
+  },
+  {
+   "id": "base",
+   "type": "extrude",
+   "sketch": "sk0",
+   "op": "new",
+   "end": "blind",
+   "depth": 18
+  }
+ ]
+}

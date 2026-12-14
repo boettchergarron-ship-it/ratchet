@@ -1,0 +1,24 @@
+{
+  "part": "loop-f-battery-bracket-01",
+  "title": "Battery box bracket (FSAE)",
+  "description": "Vertical 6061-T6 plate, 14 x 80 x 50 mm, clamped at the base face (y=0), 14 mm through-hole (r=7) at y=65 through the x-thickness at z=25. Design load: 1.5 kN lateral (+x) at the top face (y=80) as a full-width bump/vibration load for a 12 kg battery box at 3g bump (0.35 kN), conservatively 2.7x margin. Static SF target 1.5 (yield 276 MPa); fatigue target SF 1.2, fully reversed +/-1.5 kN push/pull.",
+  "material": "aluminium 6061-T6, E 69 GPa, nu 0.33, yield 276 MPa",
+  "process": "mill",
+  "objective": "static",
+  "created": "2026-11-27T00:00:00",
+  "by": "loop",
+  "dfm": {
+    "setup_dirs": [
+      [
+        1,
+        0,
+        0
+      ],
+      [
+        -1,
+        0,
+        0
+      ]
+    ]
+  }
+}

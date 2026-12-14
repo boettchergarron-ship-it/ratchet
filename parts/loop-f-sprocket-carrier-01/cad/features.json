@@ -1,0 +1,256 @@
+{
+ "version": 1,
+ "units": "mm",
+ "source": "loop round 14, matches cad/part.py",
+ "engine_step": "cad/part.step",
+ "nodes": [
+  {
+   "id": "sk0",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "normal": [
+     1,
+     0,
+     0
+    ],
+    "x_dir": [
+     0,
+     1,
+     0
+    ]
+   },
+   "loops": [
+    [
+     {
+      "kind": "line",
+      "p0": [
+       0,
+       0
+      ],
+      "p1": [
+       95,
+       0
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       95,
+       0
+      ],
+      "p1": [
+       95,
+       45
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       95,
+       45
+      ],
+      "p1": [
+       0,
+       45
+      ]
+     },
+     {
+      "kind": "line",
+      "p0": [
+       0,
+       45
+      ],
+      "p1": [
+       0,
+       0
+      ]
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       80,
+       22.5
+      ],
+      "r": 6.5
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       12,
+       9
+      ],
+      "r": 4.5
+     }
+    ],
+    [
+     {
+      "kind": "circle",
+      "center": [
+       12,
+       36
+      ],
+      "r": 4.5
+     }
+    ]
+   ]
+  },
+  {
+   "id": "base",
+   "type": "extrude",
+   "sketch": "sk0",
+   "op": "new",
+   "end": "blind",
+   "depth": 25
+  },
+  {
+   "id": "sk1",
+   "type": "sketch",
+   "plane": {
+    "origin": [
+     15,
+     0,
+     0
+    ],
+    "normal": [
+     1,
+     0,
+     0
+    ],
+    "x_dir": [
+     0,
+     1,
+     0
+    ]
+   },
+   "loops": [
+    [
+     {
+      "kind": "line",
+      "p0": [
+       33,
+       9
+      ],
+      "p1": [
+       57,
+       9
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       57,
+       9
+      ],
+      "p1": [
+       62,
+       14
+      ],
+      "center": [
+       57,
+       14
+      ],
+      "ccw": true
+     },
+     {
+      "kind": "line",
+      "p0": [
+       62,
+       14
+      ],
+      "p1": [
+       62,
+       31
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       62,
+       31
+      ],
+      "p1": [
+       57,
+       36
+      ],
+      "center": [
+       57,
+       31
+      ],
+      "ccw": true
+     },
+     {
+      "kind": "line",
+      "p0": [
+       57,
+       36
+      ],
+      "p1": [
+       33,
+       36
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       33,
+       36
+      ],
+      "p1": [
+       28,
+       31
+      ],
+      "center": [
+       33,
+       31
+      ],
+      "ccw": true
+     },
+     {
+      "kind": "line",
+      "p0": [
+       28,
+       31
+      ],
+      "p1": [
+       28,
+       14
+      ]
+     },
+     {
+      "kind": "arc",
+      "p0": [
+       28,
+       14
+      ],
+      "p1": [
+       33,
+       9
+      ],
+      "center": [
+       33,
+       14
+      ],
+      "ccw": true
+     }
+    ]
+   ]
+  },
+  {
+   "id": "pocket",
+   "type": "extrude",
+   "sketch": "sk1",
+   "op": "cut",
+   "end": "blind",
+   "depth": 10
+  }
+ ]
+}

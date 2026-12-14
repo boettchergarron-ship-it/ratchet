@@ -1,0 +1,21 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 210000, "nu": 0.3},
+  "mesh": {"size_mm": 150, "refine": 1.5, "curvature_pts": 0, "split_planes": [{"axis": "z", "at": 0}]},
+  "regions": {
+    "XS": {"plane": {"axis": "x", "at": 0}},
+    "YS": {"plane": {"axis": "y", "at": 0}},
+    "OUTER": {"ellipse": {"center": [0, 0], "axis": "z", "a": 3250, "b": 2750}},
+    "OUTZ": {"and": ["OUTER", {"plane": {"axis": "z", "at": 0}}]},
+    "TOP": {"plane": {"axis": "z", "at": 300}},
+    "D": {"point": [2000, 0, 300]}
+  },
+  "bcs": [{"region": "XS", "dofs": [1]}, {"region": "YS", "dofs": [2]}, {"region": "OUTER", "dofs": [1, 2]}, {"region": "OUTZ", "dofs": [3]}],
+  "loads": [{"type": "pressure", "region": "TOP", "p_MPa": 1.0}],
+  "probes": {
+    "syy_D": {"region": "D", "field": "S", "comp": "syy", "reduce": "value"},
+    "uz_D": {"region": "D", "field": "U", "comp": "uz", "reduce": "value"}
+  },
+  "convergence": {"probes": ["syy_D", "uz_D"], "tol_pct": 2},
+  "checks": [{"probe": "syy_D", "target": -5.38, "tol_pct": 5, "source": "NAFEMS LE10"}]
+}

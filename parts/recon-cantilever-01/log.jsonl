@@ -1,0 +1,75 @@
+{"t": "2026-11-27T01:59:29+00:00", "step": "setup", "msg": "read recon-cantilever-01"}
+{"t": "2026-11-27T01:59:32+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 12800 mm3, mass 0.1005 kg"}
+{"t": "2026-11-27T01:59:33+00:00", "step": "mesh", "msg": "[coarse] 16484 nodes, 9139 C3D10 elements, 4228 boundary triangles, ROOT=217 LOADBOX=22"}
+{"t": "2026-11-27T01:59:34+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T01:59:34+00:00", "step": "results", "msg": "[coarse] tip_uy=-0.048241"}
+{"t": "2026-11-27T01:59:35+00:00", "step": "check", "msg": "coarse only: tip_uy=-0.048241"}
+{"t": "2026-11-27T01:59:35+00:00", "step": "topology", "msg": "start: 9139 elements, 267 kept (2.8% vol), target volume fraction 0.5, filter 4 mm, er 0.02, max_iter 60, penalty 3, constraints: extrude Z"}
+{"t": "2026-11-27T01:59:36+00:00", "step": "topology", "msg": "iter 0: vf 1.0000 compliance 48.2408"}
+{"t": "2026-11-27T01:59:43+00:00", "step": "topology", "msg": "iter 5: vf 0.9066 compliance 49.9826"}
+{"t": "2026-11-27T01:59:49+00:00", "step": "topology", "msg": "iter 10: vf 0.8222 compliance 52.8633"}
+{"t": "2026-11-27T01:59:56+00:00", "step": "topology", "msg": "iter 15: vf 0.7458 compliance 56.8334"}
+{"t": "2026-11-27T02:00:03+00:00", "step": "topology", "msg": "iter 20: vf 0.6769 compliance 61.655"}
+{"t": "2026-11-27T02:00:10+00:00", "step": "topology", "msg": "iter 25: vf 0.6146 compliance 67.9026"}
+{"t": "2026-11-27T02:00:17+00:00", "step": "topology", "msg": "iter 30: vf 0.5582 compliance 73.7765"}
+{"t": "2026-11-27T02:00:24+00:00", "step": "topology", "msg": "iter 35: vf 0.5073 compliance 83.1793"}
+{"t": "2026-11-27T02:00:31+00:00", "step": "topology", "msg": "iter 40: vf 0.5000 compliance 82.163"}
+{"t": "2026-11-27T02:00:37+00:00", "step": "topology", "msg": "iter 45: vf 0.5001 compliance 81.7184"}
+{"t": "2026-11-27T02:00:39+00:00", "step": "topology", "msg": "end: vf 0.5001, compliance ratio 1.694, 46 iterations, converged, 4603 solid elements"}
+{"t": "2026-11-27T02:06:45+00:00", "step": "recon", "msg": "design domain moved: cad/part.py -> cad/domain.py"}
+{"t": "2026-11-27T02:06:50+00:00", "step": "recon", "msg": "unexpected failure:   File \"/work/recon.py\", line 267, in main |     dom = import_step(path(\"cad\", \"domain.step\")); bb = dom.bounding_box(); lo3, hi3 = np.array(bb.min.to_tuple()), np.array(bb.max.to_tuple()) |                                                                                                 ^^^^^^^^^^^^^^^ | AttributeError: 'Vector' object has no attribute 'to_tuple'"}
+{"t": "2026-11-27T02:07:01+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:07:01+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:07:06+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 9443.55 mm3, mass 0.07413 kg"}
+{"t": "2026-11-27T02:07:07+00:00", "step": "faces", "msg": "12 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:07:07+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.7378, mass 0.07413 kg, 0 dropped, measured {'min_web_mm': 3.0, 'min_corner_r_mm': 1.045, 'min_hole_d_mm': 3.115}"}
+{"t": "2026-11-27T02:09:21+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:09:21+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:09:25+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6873.31 mm3, mass 0.05396 kg"}
+{"t": "2026-11-27T02:09:26+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:09:26+00:00", "step": "recon", "msg": "WARNING: measured web 2.869 mm is under 3 mm"}
+{"t": "2026-11-27T02:09:26+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5370, mass 0.05396 kg, 0 dropped, measured {'min_web_mm': 2.869, 'min_corner_r_mm': 1.049, 'min_hole_d_mm': 5.669, 'notches': 2}"}
+{"t": "2026-11-27T02:10:25+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:10:25+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:10:30+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6783.43 mm3, mass 0.05325 kg"}
+{"t": "2026-11-27T02:10:30+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:10:30+00:00", "step": "recon", "msg": "WARNING: measured web 2.911 mm is under 3 mm"}
+{"t": "2026-11-27T02:10:30+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5300, mass 0.05325 kg, 0 dropped, measured {'min_web_mm': 2.911, 'min_corner_r_mm': 1.044, 'min_hole_d_mm': 5.661, 'notches': 2}"}
+{"t": "2026-11-27T02:10:54+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:10:54+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:10:58+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6931.58 mm3, mass 0.05441 kg"}
+{"t": "2026-11-27T02:10:58+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:10:58+00:00", "step": "recon", "msg": "WARNING: measured web 2.911 mm is under 3 mm"}
+{"t": "2026-11-27T02:10:58+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5415, mass 0.05441 kg, 0 dropped, measured {'min_web_mm': 2.911, 'min_corner_r_mm': 1.047, 'min_hole_d_mm': 5.67, 'notches': 2}"}
+{"t": "2026-11-27T02:10:59+00:00", "step": "setup", "msg": "read recon-cantilever-01"}
+{"t": "2026-11-27T02:11:03+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6931.58 mm3, mass 0.05441 kg"}
+{"t": "2026-11-27T02:11:04+00:00", "step": "mesh", "msg": "[coarse] 11371 nodes, 5723 C3D10 elements, 3526 boundary triangles, ROOT=217 LOADBOX=33"}
+{"t": "2026-11-27T02:11:05+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T02:11:05+00:00", "step": "results", "msg": "[coarse] tip_uy=-0.075991"}
+{"t": "2026-11-27T02:11:07+00:00", "step": "mesh", "msg": "[fine] 1 curved tet10 inverted on small fillets: their midside nodes set straight"}
+{"t": "2026-11-27T02:11:07+00:00", "step": "mesh", "msg": "[fine] 31319 nodes, 17451 C3D10 elements, 7882 boundary triangles, ROOT=551 LOADBOX=59"}
+{"t": "2026-11-27T02:11:10+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T02:11:10+00:00", "step": "results", "msg": "[fine] tip_uy=-0.07607"}
+{"t": "2026-11-27T02:11:13+00:00", "step": "check", "msg": "coarse->fine no convergence probes Converged"}
+{"t": "2026-11-27T02:11:37+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:11:37+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:11:40+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6976.06 mm3, mass 0.05476 kg"}
+{"t": "2026-11-27T02:11:41+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:11:41+00:00", "step": "recon", "msg": "WARNING: measured web 2.733 mm is under 3 mm"}
+{"t": "2026-11-27T02:11:41+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5450, mass 0.05476 kg, 0 dropped, measured {'min_web_mm': 2.733, 'min_corner_r_mm': 1.047, 'min_hole_d_mm': 5.669, 'notches': 2}"}
+{"t": "2026-11-27T02:12:21+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:12:21+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:12:25+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6930.16 mm3, mass 0.0544 kg"}
+{"t": "2026-11-27T02:12:25+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:12:25+00:00", "step": "recon", "msg": "WARNING: measured web 2.911 mm is under 3 mm"}
+{"t": "2026-11-27T02:12:25+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5414, mass 0.0544 kg, 0 dropped, measured {'min_web_mm': 2.911, 'min_corner_r_mm': 1.047, 'min_hole_d_mm': 5.669, 'notches': 2}"}
+{"t": "2026-11-27T02:13:13+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:13:13+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:13:16+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6903.98 mm3, mass 0.0542 kg"}
+{"t": "2026-11-27T02:13:17+00:00", "step": "faces", "msg": "14 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:13:17+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5394, mass 0.0542 kg, 0 dropped, measured {'min_web_mm': 3.03, 'min_corner_r_mm': 1.047, 'min_hole_d_mm': 5.669, 'notches': 2}"}
+{"t": "2026-11-27T02:16:24+00:00", "step": "recon", "msg": "domain section: 1 loop(s), 4 segments; extruded volume 12800.0 vs domain 12800.0 mm3 -> base sketch"}
+{"t": "2026-11-27T02:16:24+00:00", "step": "recon", "msg": "profile_2d: process profile_2d, limits web 3.0 corner r 0.5 slot 2.0 hole 1.5 mm; building cad/part.py"}
+{"t": "2026-11-27T02:16:29+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 6754.98 mm3, mass 0.05303 kg"}
+{"t": "2026-11-27T02:16:30+00:00", "step": "faces", "msg": "12 faces -> cad/faces.json"}
+{"t": "2026-11-27T02:16:30+00:00", "step": "recon", "msg": "done: 6 cutouts, volume fraction 0.5277, mass 0.05303 kg, 0 dropped, measured {'min_web_mm': 3.064, 'min_corner_r_mm': 1.041, 'min_hole_d_mm': 5.648, 'notches': 2}"}

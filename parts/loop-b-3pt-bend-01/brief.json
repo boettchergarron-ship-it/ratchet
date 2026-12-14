@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-3pt-bend-01",
+  "title": "3-point bending mid-span deflection (benchmark)",
+  "description": "Simply supported beam, L = 200 mm, cross section b = 20 mm (y) x h = 10 mm (z), central point load P = 500 N down at midspan. Supports are bottom edge lines (simple supports, free rotation): ROOT0 (x=0, z=0) ux, uy, uz; ROOT1 (x=200, z=0) uz only. Closed form: mid-span deflection P L^3 / (48 E I) = 500 x 200^3 / (48 x 2e5 x 1666.67) = 0.25 mm; max bending stress 3 P L / (2 b h^2) = 75 MPa (Roark 8th ed. Table 11.3 case 8). Probes: mid_uz = mean uz over the centre band, sig_mid = mean sxx at midspan bottom face (tension, away from the load patch).",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

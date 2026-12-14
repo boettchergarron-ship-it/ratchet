@@ -1,0 +1,24 @@
+{
+  "analysis": "static",
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350},
+  "mesh": {"size_mm": 4, "refine": 1.5, "curvature_pts": 0},
+  "regions": {
+    "SURF": {"cylinder": {"center": [0, 0, 0], "axis": "x", "radius": 10}},
+    "BRG1": {"and": ["SURF", {"box": {"x": [18, 22]}}]},
+    "BRG2": {"and": ["SURF", {"box": {"x": [178, 182]}}]},
+    "MID": {"and": ["SURF", {"box": {"x": [98, 102]}}]},
+    "END0": {"plane": {"axis": "x", "at": 0}},
+    "END200": {"plane": {"axis": "x", "at": 200}}
+  },
+  "bcs": [
+    {"name": "bearing1", "region": "BRG1", "dofs": [1, 2, 3], "coupling": "distributing"},
+    {"name": "bearing2", "region": "BRG2", "dofs": [2, 3], "coupling": "distributing"},
+    {"name": "torque_reaction", "region": "END0", "dofs": [4], "coupling": "distributing"}
+  ],
+  "steps": [
+    {"name": "bend", "loads": [{"type": "remote", "name": "bend_load", "region": "MID", "force": [0, 0, -1000], "coupling": "distributing"}]},
+    {"name": "torque", "loads": [{"type": "remote", "name": "torque_load", "region": "END200", "moment": [100000, 0, 0], "coupling": "distributing"}]}
+  ],
+  "probes": {"vm_max": {"region": "ALL", "field": "S", "comp": "mises", "reduce": "max"}},
+  "convergence": {"probes": []}
+}

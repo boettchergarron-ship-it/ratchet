@@ -1,0 +1,121 @@
+{
+ "ir_rebuild": {
+  "volume_mm3": 57248.9906,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    -0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": -4e-05,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "step": {
+  "file": "part.step",
+  "volume_mm3": 57249.0112,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    -0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": 0.0,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "iges": {
+  "file": "part.iges",
+  "volume_mm3": 57249.0112,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    -0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": 0.0,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "brep": {
+  "file": "part.brep",
+  "volume_mm3": 57249.0112,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    -0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": 0.0,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "stl": {
+  "file": "part.stl",
+  "volume_mm3": 57248.4441,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": -0.00099,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "3mf": {
+  "file": "part.3mf",
+  "volume_mm3": 57248.4444,
+  "bbox": [
+   [
+    -60.0,
+    -40.0,
+    0.0
+   ],
+   [
+    60.0,
+    40.0,
+    12.0
+   ]
+  ],
+  "d_volume_pct": -0.00099,
+  "d_bbox_mm": 0.0,
+  "match": true
+ },
+ "native": {
+  "fusion": "written (not run live)",
+  "onshape": "written (not run live)",
+  "solidworks": "written (not run live)",
+  "freecad": "written (not run live)"
+ }
+}

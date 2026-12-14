@@ -1,0 +1,94 @@
+{"t": "2026-11-27T10:55:30+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T10:55:34+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91195.8 mm3, mass 0.2563 kg"}
+{"t": "2026-11-27T10:55:36+00:00", "step": "mesh", "msg": "[coarse] 43561 nodes, 27193 C3D10 elements, 7480 boundary triangles, ROOT=435 TIP=435"}
+{"t": "2026-11-27T10:55:45+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T10:55:45+00:00", "step": "results", "msg": "[coarse] vm_max=179.68 root_vm=89.125"}
+{"t": "2026-11-27T10:55:50+00:00", "step": "mesh", "msg": "[fine] 277389 nodes, 188447 C3D10 elements, 28344 boundary triangles, ROOT=1485 TIP=1485"}
+{"t": "2026-11-27T10:56:35+00:00", "step": "fea", "msg": "[fine] ccx was killed (rc=-9, SIGKILL): out of memory. Estimated 4.7 GB for 277389 nodes vs 6.6 GB available (7.9 GB total) at start. Raise mesh.size_mm or lower mesh.curvature_pts (or mesh.refine), then rerun; see fea/fine/ccx.log"}
+{"t": "2026-11-27T10:56:44+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T10:56:50+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91195.8 mm3, mass 0.2563 kg"}
+{"t": "2026-11-27T10:56:51+00:00", "step": "mesh", "msg": "[coarse] 19414 nodes, 11662 C3D10 elements, 3900 boundary triangles, ROOT=261 TIP=261"}
+{"t": "2026-11-27T10:56:55+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T10:56:55+00:00", "step": "results", "msg": "[coarse] vm_max=179.46 root_vm=89.161"}
+{"t": "2026-11-27T10:56:57+00:00", "step": "mesh", "msg": "[fine] 117175 nodes, 77367 C3D10 elements, 14828 boundary triangles, ROOT=933 TIP=925"}
+{"t": "2026-11-27T10:57:44+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T10:57:44+00:00", "step": "results", "msg": "[fine] vm_max=184.07 root_vm=95.35"}
+{"t": "2026-11-27T10:57:53+00:00", "step": "check", "msg": "coarse->fine vm_max +2.57% Unconverged"}
+{"t": "2026-11-27T10:57:53+00:00", "step": "check", "msg": "fatigue n_min 1.473 at node 20653 (required 1.2) PASS"}
+{"t": "2026-11-27T10:57:53+00:00", "step": "check", "msg": "SF 2.73 (required 1.5, vm_max 184.1) PASS"}
+{"t": "2026-11-27T10:58:06+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T10:58:09+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91195.8 mm3, mass 0.2563 kg"}
+{"t": "2026-11-27T10:58:10+00:00", "step": "mesh", "msg": "[coarse] 26454 nodes, 16160 C3D10 elements, 4984 boundary triangles, ROOT=435 TIP=435"}
+{"t": "2026-11-27T10:58:14+00:00", "step": "mesh", "msg": "[fine] 85539 nodes, 55837 C3D10 elements, 11652 boundary triangles, ROOT=933 TIP=933"}
+{"t": "2026-11-27T10:58:15+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T10:58:15+00:00", "step": "results", "msg": "[coarse] vm_max=181.07 root_vm=88.992"}
+{"t": "2026-11-27T10:58:39+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T10:58:39+00:00", "step": "results", "msg": "[fine] vm_max=181.92 root_vm=95.259"}
+{"t": "2026-11-27T10:58:45+00:00", "step": "check", "msg": "coarse->fine vm_max +0.47% Converged"}
+{"t": "2026-11-27T10:58:45+00:00", "step": "check", "msg": "fatigue n_min 1.480 at node 16256 (required 1.2) PASS"}
+{"t": "2026-11-27T10:58:45+00:00", "step": "check", "msg": "SF 2.76 (required 1.5, vm_max 181.9) PASS"}
+{"t": "2026-11-27T10:58:53+00:00", "step": "dfm", "msg": "cnc_3axis: 4 Hard Rule violation(s): inside_corner_r x4 -> dfm.json"}
+{"t": "2026-11-27T10:58:57+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume +0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T10:58:57+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T10:58:57+00:00", "step": "export", "msg": "native rebuilds: "}
+{"t": "2026-11-27T10:58:57+00:00", "step": "export", "msg": "export/ written: 8 files (manifest.json included)"}
+{"t": "2026-11-27T10:59:17+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T10:59:20+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91410.4 mm3, mass 0.2569 kg"}
+{"t": "2026-11-27T10:59:21+00:00", "step": "mesh", "msg": "[coarse] 32829 nodes, 20437 C3D10 elements, 5720 boundary triangles, ROOT=443 TIP=435"}
+{"t": "2026-11-27T10:59:25+00:00", "step": "mesh", "msg": "[fine] 101730 nodes, 67079 C3D10 elements, 12938 boundary triangles, ROOT=925 TIP=933"}
+{"t": "2026-11-27T10:59:27+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T10:59:28+00:00", "step": "results", "msg": "[coarse] vm_max=177.93 root_vm=88.085"}
+{"t": "2026-11-27T10:59:59+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T10:59:59+00:00", "step": "results", "msg": "[fine] vm_max=179.95 root_vm=94.547"}
+{"t": "2026-11-27T11:00:06+00:00", "step": "check", "msg": "coarse->fine vm_max +1.14% Converged"}
+{"t": "2026-11-27T11:00:06+00:00", "step": "check", "msg": "fatigue n_min 1.510 at node 16408 (required 1.2) PASS"}
+{"t": "2026-11-27T11:00:06+00:00", "step": "check", "msg": "SF 2.8 (required 1.5, vm_max 180.0) PASS"}
+{"t": "2026-11-27T11:00:10+00:00", "step": "dfm", "msg": "cnc_3axis: clean -> dfm.json"}
+{"t": "2026-11-27T11:00:14+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume +0.0000 %, bbox 0.0000 mm, match"}
+{"t": "2026-11-27T11:00:14+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T11:00:14+00:00", "step": "export", "msg": "native rebuilds: "}
+{"t": "2026-11-27T11:00:14+00:00", "step": "export", "msg": "export/ written: 8 files (manifest.json included)"}
+{"t": "2026-11-27T11:03:19+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T11:03:22+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91410.4 mm3, mass 0.2569 kg"}
+{"t": "2026-11-27T11:03:23+00:00", "step": "mesh", "msg": "[coarse] 32829 nodes, 20437 C3D10 elements, 5720 boundary triangles, ROOT=443 TIP=435"}
+{"t": "2026-11-27T11:03:28+00:00", "step": "mesh", "msg": "[fine] 101730 nodes, 67079 C3D10 elements, 12938 boundary triangles, ROOT=925 TIP=933"}
+{"t": "2026-11-27T11:03:30+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:03:30+00:00", "step": "results", "msg": "[coarse] vm_max=177.93 root_vm=88.085"}
+{"t": "2026-11-27T11:04:01+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:04:01+00:00", "step": "results", "msg": "[fine] vm_max=179.95 root_vm=94.547"}
+{"t": "2026-11-27T11:04:09+00:00", "step": "check", "msg": "coarse->fine vm_max +1.14% Converged"}
+{"t": "2026-11-27T11:04:09+00:00", "step": "check", "msg": "fatigue n_min 1.510 at node 16408 (required 1.2) PASS"}
+{"t": "2026-11-27T11:04:09+00:00", "step": "check", "msg": "SF 2.8 (required 1.5, vm_max 180.0) PASS"}
+{"t": "2026-11-27T11:27:30+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T11:27:33+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91410.4 mm3, mass 0.2569 kg"}
+{"t": "2026-11-27T11:27:34+00:00", "step": "mesh", "msg": "[coarse] 32829 nodes, 20437 C3D10 elements, 5720 boundary triangles, ROOT=443 TIP=435"}
+{"t": "2026-11-27T11:27:38+00:00", "step": "mesh", "msg": "[fine] 101730 nodes, 67079 C3D10 elements, 12938 boundary triangles, ROOT=925 TIP=933"}
+{"t": "2026-11-27T11:27:40+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:27:40+00:00", "step": "results", "msg": "[coarse] vm_max=177.93 root_vm=88.085"}
+{"t": "2026-11-27T11:28:12+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:28:12+00:00", "step": "results", "msg": "[fine] vm_max=179.95 root_vm=94.547"}
+{"t": "2026-11-27T11:28:19+00:00", "step": "check", "msg": "coarse->fine vm_max +1.14% Converged"}
+{"t": "2026-11-27T11:28:19+00:00", "step": "check", "msg": "fatigue n_min 1.510 at node 16408 (required 1.2) PASS"}
+{"t": "2026-11-27T11:28:19+00:00", "step": "check", "msg": "SF 2.8 (required 1.5, vm_max 180.0) PASS"}
+{"t": "2026-11-27T11:32:27+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-27T11:32:30+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91410.4 mm3, mass 0.2569 kg"}
+{"t": "2026-11-27T11:32:31+00:00", "step": "mesh", "msg": "[coarse] 32829 nodes, 20437 C3D10 elements, 5720 boundary triangles, ROOT=443 TIP=435"}
+{"t": "2026-11-27T11:32:36+00:00", "step": "mesh", "msg": "[fine] 101730 nodes, 67079 C3D10 elements, 12938 boundary triangles, ROOT=925 TIP=933"}
+{"t": "2026-11-27T11:32:38+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T11:32:38+00:00", "step": "results", "msg": "[coarse] vm_max=177.93 root_vm=88.085"}
+{"t": "2026-11-27T11:33:09+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T11:33:10+00:00", "step": "results", "msg": "[fine] vm_max=179.95 root_vm=94.547"}
+{"t": "2026-11-27T11:33:17+00:00", "step": "check", "msg": "coarse->fine vm_max +1.14% Converged"}
+{"t": "2026-11-27T11:33:17+00:00", "step": "check", "msg": "fatigue n_min 1.510 at node 16408 (required 1.2) PASS"}
+{"t": "2026-11-27T11:33:17+00:00", "step": "check", "msg": "SF 2.8 (required 1.5, vm_max 180.0) PASS"}
+{"t": "2026-11-28T01:35:32+00:00", "step": "setup", "msg": "read loop-f-sprocket-carrier-01"}
+{"t": "2026-11-28T01:35:38+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 91413.4 mm3, mass 0.2569 kg"}
+{"t": "2026-11-28T01:35:41+00:00", "step": "mesh", "msg": "[coarse] 32829 nodes, 20437 C3D10 elements, 5720 boundary triangles, ROOT=443 EQ_RF=443 TIP=435"}
+{"t": "2026-11-28T01:35:48+00:00", "step": "mesh", "msg": "[fine] 107493 nodes, 71187 C3D10 elements, 13328 boundary triangles, ROOT=933 EQ_RF=933 TIP=933"}
+{"t": "2026-11-28T01:35:51+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-28T01:35:51+00:00", "step": "results", "msg": "[coarse] vm_max=177.93 root_vm=88.085"}
+{"t": "2026-11-28T01:36:48+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-28T01:36:49+00:00", "step": "results", "msg": "[fine] vm_max=180.31 root_vm=94.328"}
+{"t": "2026-11-28T01:36:59+00:00", "step": "check", "msg": "coarse->fine vm_max +1.33% Converged"}
+{"t": "2026-11-28T01:36:59+00:00", "step": "check", "msg": "fatigue n_min 1.488 at node 16639 (required 1.2) PASS"}
+{"t": "2026-11-28T01:36:59+00:00", "step": "check", "msg": "SF 2.79 (required 1.5, vm_max 180.3) PASS"}

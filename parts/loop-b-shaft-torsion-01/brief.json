@@ -1,0 +1,10 @@
+{
+  "part": "loop-b-shaft-torsion-01",
+  "title": "Solid shaft in torsion (benchmark)",
+  "description": "Steel solid shaft r 10 mm, L 100 mm, fixed at x=0, remote torque T = 200 000 N mm about +x at x=100 (surface-area moment, distributing). Closed-form: tau_max = T r / J = 2 T / (pi r^3) with J = pi r^4 / 2 = 127.3 MPa at the surface, and total twist theta = T L / (G J) = 0.01655 rad with G = E / (2 nu) = 76923 MPa, from Roark 'Strength of Materials' (solid shaft in pure torsion).",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-27T00:00:00",
+  "by": "benchmark"
+}

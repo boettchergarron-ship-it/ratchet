@@ -1,0 +1,44 @@
+{
+ "process": "cnc_3axis",
+ "limits": {
+  "process": "cnc_3axis",
+  "material": "steel aisi 4130 normalized, e 205 gpa, nu 0.29, yield 460 mpa, sut 670 mpa, density 7.85 g/cc",
+  "thickness_mm": null,
+  "min_web_mm": 0.8,
+  "min_wall_mm": 0.8,
+  "min_hole_d_mm": 1.0,
+  "inside_corner_r_mm": 1.0,
+  "corner_r_depth_ratio": 0.3333333333333333,
+  "max_pocket_depth_ratio": 6,
+  "max_hole_depth_ratio": 10,
+  "min_slot_mm": 1.0,
+  "min_thread": "M2",
+  "max_thread_engagement_ratio": 3,
+  "drill_point_deg": 118,
+  "setup_dirs": [
+   [
+    1,
+    0,
+    0
+   ],
+   [
+    -1,
+    0,
+    0
+   ]
+  ]
+ },
+ "pass": true,
+ "violations": [],
+ "advisories": [
+  "Setups: aim for 1-2 workholding orientations; group features by approach direction.",
+  "Tolerances: +/-0.1 mm is standard; only mating or bearing features need tighter.",
+  "Surface finish: as-machined Ra 3.2 um is standard (Marin factor 'machined').",
+  "Deep pockets: depth over 4 x cutter diameter is slow.",
+  "Thin walls under 3 mm chatter; tall thin walls are slow.",
+  "Stock: snap dimensions to standard plate and bar sizes.",
+  "Fillets: use one inside corner radius throughout; floor-to-wall fillets need a bull-nose or ball cutter.",
+  "Machinability: 6061 and free-machining steels are cheap; stainless and titanium are slow.",
+  "Not checked: blind hole bottoms (118 deg drill point), internal threads (<= 3 d engagement, >= M2); pocket depth only where a vertical wall faces another part of the Part."
+ ]
+}

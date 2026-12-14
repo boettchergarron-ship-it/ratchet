@@ -1,0 +1,46 @@
+{
+  "analysis": "static",
+  "pass": true,
+  "converged": true,
+  "levels": {
+    "coarse": {
+      "nodes": 3820,
+      "elements": 2103,
+      "probes": {
+        "hoop_bore": 166.96533333333332,
+        "vm_max": 231.88819455432096
+      }
+    },
+    "fine": {
+      "nodes": 10184,
+      "elements": 6110,
+      "probes": {
+        "hoop_bore": 166.76854545454546,
+        "vm_max": 231.66999458663045
+      }
+    }
+  },
+  "change_pct": {
+    "hoop_bore": -0.11786151942989598
+  },
+  "checks": [
+    {
+      "probe": "hoop_bore",
+      "fea": 166.76854545454546,
+      "target": 166.67,
+      "err_pct": 0.05912609020548576,
+      "tol_pct": 5,
+      "pass": true,
+      "source": "Lame thick cylinder: sigma_theta(a) = p (b^2 + a^2)/(b^2 - a^2), Roark 8th ed. Table 13.5 case 1"
+    }
+  ],
+  "sf": null,
+  "loads": [
+    {
+      "type": "pressure",
+      "region": "BORE",
+      "faces": 196,
+      "area_mm2": 314.0650189245703
+    }
+  ]
+}

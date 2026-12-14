@@ -1,0 +1,44 @@
+{"t": "2026-11-27T08:50:51+00:00", "step": "setup", "msg": "read loop-b-3pt-bend-01"}
+{"t": "2026-11-27T08:50:54+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T08:50:55+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 MIDTOP=77"}
+{"t": "2026-11-27T08:50:57+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T08:50:57+00:00", "step": "results", "msg": "[coarse] mid_uz=-0.25189 sig_mid=73.973 vm_max=75.52"}
+{"t": "2026-11-27T08:50:57+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 MIDTOP=185"}
+{"t": "2026-11-27T08:51:04+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T08:51:04+00:00", "step": "results", "msg": "[fine] mid_uz=-0.25178 sig_mid=73.856 vm_max=74.78"}
+{"t": "2026-11-27T08:51:07+00:00", "step": "check", "msg": "coarse->fine mid_uz -0.05% sig_mid -0.16% Converged"}
+{"t": "2026-11-27T08:51:07+00:00", "step": "check", "msg": "mid_uz -0.25178 vs -0.25: +0.71% PASS"}
+{"t": "2026-11-27T08:51:07+00:00", "step": "check", "msg": "sig_mid 73.856 vs 75.0: -1.53% PASS"}
+{"t": "2026-11-27T08:54:07+00:00", "step": "setup", "msg": "read loop-b-3pt-bend-01"}
+{"t": "2026-11-27T08:54:10+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T08:54:11+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 MIDTOP=77"}
+{"t": "2026-11-27T08:54:13+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T08:54:13+00:00", "step": "results", "msg": "[coarse] mid_uz=-0.25189 sig_mid=73.973 vm_max=75.52"}
+{"t": "2026-11-27T08:54:13+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 MIDTOP=185"}
+{"t": "2026-11-27T08:54:20+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T08:54:20+00:00", "step": "results", "msg": "[fine] mid_uz=-0.25178 sig_mid=73.856 vm_max=74.78"}
+{"t": "2026-11-27T08:54:23+00:00", "step": "check", "msg": "coarse->fine mid_uz -0.05% sig_mid -0.16% Converged"}
+{"t": "2026-11-27T08:54:23+00:00", "step": "check", "msg": "mid_uz -0.25178 vs -0.25: +0.71% PASS"}
+{"t": "2026-11-27T08:54:23+00:00", "step": "check", "msg": "sig_mid 73.856 vs 75.0: -1.53% PASS"}
+{"t": "2026-11-27T09:08:26+00:00", "step": "setup", "msg": "read loop-b-3pt-bend-01"}
+{"t": "2026-11-27T09:08:28+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:08:29+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 MIDTOP=77"}
+{"t": "2026-11-27T09:08:31+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:08:31+00:00", "step": "results", "msg": "[coarse] mid_uz=-0.25189 sig_mid=73.973 vm_max=75.52"}
+{"t": "2026-11-27T09:08:31+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 MIDTOP=185"}
+{"t": "2026-11-27T09:08:39+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:08:39+00:00", "step": "results", "msg": "[fine] mid_uz=-0.25178 sig_mid=73.856 vm_max=74.78"}
+{"t": "2026-11-27T09:08:41+00:00", "step": "check", "msg": "coarse->fine mid_uz -0.05% sig_mid -0.16% Converged"}
+{"t": "2026-11-27T09:08:41+00:00", "step": "check", "msg": "mid_uz -0.25178 vs -0.25: +0.71% PASS"}
+{"t": "2026-11-27T09:08:41+00:00", "step": "check", "msg": "sig_mid 73.856 vs 75.0: -1.53% PASS"}
+{"t": "2026-11-27T09:12:30+00:00", "step": "setup", "msg": "read loop-b-3pt-bend-01"}
+{"t": "2026-11-27T09:12:33+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 40000 mm3, mass 0.314 kg"}
+{"t": "2026-11-27T09:12:34+00:00", "step": "mesh", "msg": "[coarse] 22297 nodes, 12986 C3D10 elements, 4880 boundary triangles, ROOT0=17 ROOT1=17 MIDTOP=77"}
+{"t": "2026-11-27T09:12:36+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T09:12:36+00:00", "step": "results", "msg": "[coarse] mid_uz=-0.25189 sig_mid=73.973 vm_max=75.52"}
+{"t": "2026-11-27T09:12:36+00:00", "step": "mesh", "msg": "[fine] 67155 nodes, 42665 C3D10 elements, 10474 boundary triangles, ROOT0=25 ROOT1=25 MIDTOP=185"}
+{"t": "2026-11-27T09:12:43+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T09:12:43+00:00", "step": "results", "msg": "[fine] mid_uz=-0.25178 sig_mid=73.856 vm_max=74.78"}
+{"t": "2026-11-27T09:12:46+00:00", "step": "check", "msg": "coarse->fine mid_uz -0.05% sig_mid -0.16% Converged"}
+{"t": "2026-11-27T09:12:46+00:00", "step": "check", "msg": "mid_uz -0.25178 vs -0.25: +0.71% PASS"}
+{"t": "2026-11-27T09:12:46+00:00", "step": "check", "msg": "sig_mid 73.856 vs 75.0: -1.53% PASS"}

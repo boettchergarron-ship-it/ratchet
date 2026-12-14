@@ -1,0 +1,44 @@
+{"t": "2026-11-27T12:10:24+00:00", "step": "setup", "msg": "read loop-f-clevis-tab-01"}
+{"t": "2026-11-27T12:10:28+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 100326 mm3, mass 0.7876 kg"}
+{"t": "2026-11-27T12:10:32+00:00", "step": "mesh", "msg": "[coarse] connections: tie (support); 1967 model lines"}
+{"t": "2026-11-27T12:10:33+00:00", "step": "mesh", "msg": "[coarse] 105480 nodes, 62721 C3D10 elements, 22260 boundary triangles, BORE=584 TIE=994 SUP_tie=710"}
+{"t": "2026-11-27T12:10:40+00:00", "step": "mesh", "msg": "[fine] connections: tie (support); 3243 model lines"}
+{"t": "2026-11-27T12:10:45+00:00", "step": "mesh", "msg": "[fine] 224517 nodes, 141329 C3D10 elements, 37594 boundary triangles, BORE=1006 TIE=1627 SUP_tie=1174"}
+{"t": "2026-11-27T12:11:02+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T12:11:03+00:00", "step": "results", "msg": "[coarse] vm_max=199.29 root_vm=199.29 bore_vm=108.42"}
+{"t": "2026-11-27T12:12:21+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T12:12:23+00:00", "step": "results", "msg": "[fine] vm_max=200.8 root_vm=200.8 bore_vm=110.37"}
+{"t": "2026-11-27T12:12:39+00:00", "step": "check", "msg": "coarse->fine vm_max +0.76% Converged"}
+{"t": "2026-11-27T12:12:39+00:00", "step": "check", "msg": "fatigue n_min 1.762 at node 32371 (required 1.2) PASS"}
+{"t": "2026-11-27T12:12:39+00:00", "step": "check", "msg": "SF 2.29 (required 1.5, vm_max 200.8) PASS"}
+{"t": "2026-11-27T12:12:45+00:00", "step": "dfm", "msg": "cnc_3axis: clean -> dfm.json"}
+{"t": "2026-11-27T12:12:49+00:00", "step": "export", "msg": "IR rebuild vs cad/part.step: volume +0.0026 %, bbox 0.0049 mm, match"}
+{"t": "2026-11-27T12:12:50+00:00", "step": "export", "msg": "neutral files: step ok, iges ok, brep ok, stl ok, 3mf ok (no DXF: not a 2D profile of the first sketch plane)"}
+{"t": "2026-11-27T12:12:50+00:00", "step": "export", "msg": "native rebuilds: "}
+{"t": "2026-11-27T12:12:50+00:00", "step": "export", "msg": "export/ written: 8 files (manifest.json included)"}
+{"t": "2026-11-27T12:19:07+00:00", "step": "setup", "msg": "read loop-f-clevis-tab-01"}
+{"t": "2026-11-27T12:19:10+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 100326 mm3, mass 0.7876 kg"}
+{"t": "2026-11-27T12:19:13+00:00", "step": "mesh", "msg": "[coarse] connections: tie (support); 1967 model lines"}
+{"t": "2026-11-27T12:19:15+00:00", "step": "mesh", "msg": "[coarse] 105480 nodes, 62721 C3D10 elements, 22260 boundary triangles, BORE=584 TIE=994 SUP_tie=710"}
+{"t": "2026-11-27T12:19:21+00:00", "step": "mesh", "msg": "[fine] connections: tie (support); 3243 model lines"}
+{"t": "2026-11-27T12:19:27+00:00", "step": "mesh", "msg": "[fine] 224517 nodes, 141329 C3D10 elements, 37594 boundary triangles, BORE=1006 TIE=1627 SUP_tie=1174"}
+{"t": "2026-11-27T12:19:42+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T12:19:42+00:00", "step": "results", "msg": "[coarse] vm_max=199.29 root_vm=199.29 bore_vm=108.42"}
+{"t": "2026-11-27T12:21:12+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T12:21:15+00:00", "step": "results", "msg": "[fine] vm_max=200.8 root_vm=200.8 bore_vm=110.37"}
+{"t": "2026-11-27T12:21:30+00:00", "step": "check", "msg": "coarse->fine vm_max +0.76% Converged"}
+{"t": "2026-11-27T12:21:30+00:00", "step": "check", "msg": "fatigue n_min 1.762 at node 32371 (required 1.2) PASS"}
+{"t": "2026-11-27T12:21:30+00:00", "step": "check", "msg": "SF 2.29 (required 1.5, vm_max 200.8) PASS"}
+{"t": "2026-11-27T13:16:44+00:00", "step": "setup", "msg": "read loop-f-clevis-tab-01"}
+{"t": "2026-11-27T13:16:49+00:00", "step": "cad", "msg": "cad/part.step written: 1 solid(s), volume 100326 mm3, mass 0.7876 kg"}
+{"t": "2026-11-27T13:16:52+00:00", "step": "mesh", "msg": "[coarse] connections: tie (support); 1967 model lines"}
+{"t": "2026-11-27T13:16:54+00:00", "step": "mesh", "msg": "[coarse] 105480 nodes, 62721 C3D10 elements, 22260 boundary triangles, BORE=584 TIE=994 SUP_tie=710"}
+{"t": "2026-11-27T13:17:01+00:00", "step": "mesh", "msg": "[fine] connections: tie (support); 3243 model lines"}
+{"t": "2026-11-27T13:17:06+00:00", "step": "mesh", "msg": "[fine] 224517 nodes, 141329 C3D10 elements, 37594 boundary triangles, BORE=1006 TIE=1627 SUP_tie=1174"}
+{"t": "2026-11-27T13:17:21+00:00", "step": "fea", "msg": "[coarse] ccx done"}
+{"t": "2026-11-27T13:17:22+00:00", "step": "results", "msg": "[coarse] vm_max=199.29 root_vm=199.29 bore_vm=108.42"}
+{"t": "2026-11-27T13:18:55+00:00", "step": "fea", "msg": "[fine] ccx done"}
+{"t": "2026-11-27T13:18:58+00:00", "step": "results", "msg": "[fine] vm_max=200.8 root_vm=200.8 bore_vm=110.37"}
+{"t": "2026-11-27T13:19:14+00:00", "step": "check", "msg": "coarse->fine vm_max +0.76% Converged"}
+{"t": "2026-11-27T13:19:14+00:00", "step": "check", "msg": "fatigue n_min 1.762 at node 32371 (required 1.2) PASS"}
+{"t": "2026-11-27T13:19:14+00:00", "step": "check", "msg": "SF 2.29 (required 1.5, vm_max 200.8) PASS"}

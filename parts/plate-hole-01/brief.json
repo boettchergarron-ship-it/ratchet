@@ -1,0 +1,10 @@
+{
+  "part": "plate-hole-01",
+  "title": "Plate with central hole, tension (benchmark)",
+  "description": "Plate with a central hole under 15 kN tension, checked against Heywood's Kt = 2.422 on the 100 MPa net-section stress, target 242.2 MPa at the hole edge.",
+  "material": "steel, E 200 GPa, nu 0.3",
+  "process": "benchmark",
+  "objective": "benchmark",
+  "created": "2026-11-25T19:00:00",
+  "by": "benchmark"
+}

@@ -1,0 +1,65 @@
+{
+  "analysis": "buckle",
+  "buckle": 4,
+  "material": {
+    "name": "steel",
+    "E_MPa": 200000,
+    "nu": 0.3,
+    "yield_MPa": 350
+  },
+  "mesh": {
+    "size_mm": 2.5,
+    "refine": 1.5,
+    "curvature_pts": 0
+  },
+  "regions": {
+    "ROOT": {
+      "plane": {
+        "axis": "x",
+        "at": 0
+      }
+    },
+    "TIP": {
+      "plane": {
+        "axis": "x",
+        "at": 200
+      }
+    }
+  },
+  "bcs": [
+    {
+      "region": "ROOT",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "loads": [
+    {
+      "type": "force",
+      "region": "TIP",
+      "vector": [
+        -1000,
+        0,
+        0
+      ]
+    }
+  ],
+  "probes": {},
+  "convergence": {
+    "probes": [
+      "bf1"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [
+    {
+      "probe": "bf1",
+      "target": 20.56,
+      "tol_pct": 3,
+      "source": "Euler fixed-free pi^2 E I_min/(4 L^2)/1000 N, I_min = b*h^3/12, Roark 8th ed. Table 10.1 case 1"
+    }
+  ]
+}

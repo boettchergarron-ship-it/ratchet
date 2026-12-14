@@ -1,0 +1,136 @@
+{
+  "analysis": "static",
+  "material": {
+    "name": "7075-T6",
+    "E_MPa": 71700,
+    "nu": 0.33,
+    "yield_MPa": 503,
+    "density_t_mm3": 2.81e-09
+  },
+  "mesh": {
+    "size_mm": 4.0,
+    "refine": 1.6,
+    "curvature_pts": 16
+  },
+  "regions": {
+    "ROOT": {
+      "plane": {
+        "axis": "y",
+        "at": 0
+      }
+    },
+    "TIP": {
+      "plane": {
+        "axis": "y",
+        "at": 95
+      }
+    },
+    "HOLE": {
+      "cylinder": {
+        "center": [
+          12.5,
+          80,
+          22.5
+        ],
+        "axis": "x",
+        "radius": 6.5
+      }
+    },
+    "ROOTZONE": {
+      "box": {
+        "y": [
+          0,
+          6
+        ]
+      }
+    },
+    "BODY": {
+      "box": {
+        "y": [
+          6,
+          85
+        ]
+      }
+    }
+  },
+  "bcs": [
+    {
+      "region": "ROOT",
+      "dofs": [
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "probes": {
+    "vm_max": {
+      "region": "BODY",
+      "field": "S",
+      "comp": "mises",
+      "reduce": "max",
+      "step": "push"
+    },
+    "root_vm": {
+      "region": "ROOTZONE",
+      "field": "S",
+      "comp": "mises",
+      "reduce": "max",
+      "step": "push"
+    }
+  },
+  "convergence": {
+    "probes": [
+      "vm_max"
+    ],
+    "tol_pct": 2
+  },
+  "checks": [],
+  "criteria": {
+    "stress_probe": "vm_max",
+    "sf_required": 1.5,
+    "exclude": [
+      "ROOTZONE",
+      "TIP"
+    ]
+  },
+  "fatigue": {
+    "steps": [
+      "push",
+      "rest"
+    ],
+    "Sf_MPa": 159,
+    "Sut_MPa": 572,
+    "sf_required": 1.2
+  },
+  "steps": [
+    {
+      "name": "push",
+      "loads": [
+        {
+          "type": "force",
+          "region": "TIP",
+          "vector": [
+            3000,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rest",
+      "loads": [
+        {
+          "type": "force",
+          "region": "TIP",
+          "vector": [
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "analysis": "modal", "modes": 6,
+  "material": {"name": "steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 350, "density_t_mm3": 7.85e-9},
+  "mesh": {"size_mm": 2.5, "refine": 1.5, "curvature_pts": 0},
+  "regions": {"ROOT": {"plane": {"axis": "x", "at": 0}}},
+  "bcs": [{"region": "ROOT", "dofs": [1, 2, 3]}],
+  "probes": {},
+  "convergence": {"probes": ["f1"], "tol_pct": 2},
+  "checks": [{"probe": "f1", "target": 815.4, "tol_pct": 3, "source": "Euler-Bernoulli (1.8751^2/2pi) sqrt(EI/(rho A L^4))"}]
+}
