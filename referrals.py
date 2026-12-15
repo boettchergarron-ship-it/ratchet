@@ -1,9 +1,9 @@
 """Get it made: which online manufacturers fit a part, and the files to send them. The one source for the console panel
 and the MCP tool `manufacturing_options`.
 
-Every vendor link goes through the Ratchet site (GO_BASE/<vendor id>), never straight to the vendor. The site's
-go/<id>.html page holds the real destination and any referral code, so a referral deal or a vendor can change
-without anyone updating their copy of the app. Stdlib only.
+Every vendor link goes through the Ratchet site (GO_BASE/<vendor id>?process=<slug>), never straight to the vendor. The
+site's go/<id>.html page holds the real destination and any referral code, so a referral deal or a vendor can change
+without anyone updating their copy of the app. The only data in the link is the vendor and the process slug. Stdlib only.
 Usage: python referrals.py <part_dir>   (prints the options as JSON)"""
 import json, os, sys
 from pathlib import Path
@@ -40,13 +40,19 @@ FILES = {  # file formats to send for each process, best first
     "am_sls": ("stl", "3mf", "step"), "am_metal": ("stl", "step"),
 }
 DEFAULT_PROCESS = "cnc_3axis"  # dfm.py's default when a brief names no process
+PROCESS_SLUG = {  # the short process name in the vendor link's ?process= (lowercase letters and digits only)
+    "profile_2d": "2d", "sheet_metal": "sheet", "cnc_3axis": "cnc", "turning": "turn", "mill_turn": "millturn",
+    "am_fdm": "fdm", "am_sla": "sla", "am_sls": "sls", "am_metal": "metal",
+}
 
 
-def link(vendor):
-    """The tracked link for one vendor (the Ratchet site's redirect page)."""
+def link(vendor, process):
+    """The tracked link for one vendor and the process it is listed for (the Ratchet site's redirect page)."""
     if vendor not in VENDORS:
         raise KeyError(f"unknown vendor {vendor!r}")
-    return f"{GO_BASE}/{vendor}"
+    if process not in PROCESS_SLUG:
+        raise KeyError(f"unknown process {process!r}")
+    return f"{GO_BASE}/{vendor}?process={PROCESS_SLUG[process]}"
 
 
 def process_of(pd):
@@ -81,7 +87,7 @@ def files_for(pd, process):
 def options(pd):
     """Everything the panel and the MCP tool show: process, files to send, vendors that fit, and the disclosure."""
     process = process_of(pd)
-    vendors = [{"id": v, "name": VENDORS[v]["name"], "does": VENDORS[v]["does"], "url": link(v)}
+    vendors = [{"id": v, "name": VENDORS[v]["name"], "does": VENDORS[v]["does"], "url": link(v, process)}
                for v in ORDER if process in VENDORS[v]["processes"]]
     return {"process": process, "formats": list(FILES[process]), "files": files_for(pd, process),
             "vendors": vendors, "disclosure": DISCLOSURE}

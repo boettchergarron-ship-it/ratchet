@@ -124,7 +124,7 @@ The engine runs `viz.py` after each mesh level; a viz failure is logged, never f
 
 ## Manufacturing referrals
 
-Affiliate disclosure: Ratchet earns its keep from manufacturing referrals. When the console or the MCP server lists where a part can be made, each vendor link goes through `https://ratchetdesign.com/go/<vendor>` (`referrals.py`), which redirects to the vendor and may earn a referral fee. The vendors are OSH Cut, SendCutSend, Xometry, Craftcloud, eMachineShop, JLC3DP, PCBWay and Ponoko. Every list, in the console and in the MCP tool output, shows this disclosure:
+Affiliate disclosure: Ratchet earns its keep from manufacturing referrals. When the console or the MCP server lists where a part can be made, each vendor link goes through `https://ratchetdesign.com/go/<vendor>?process=<slug>` (`referrals.py`), which redirects to the vendor and may earn a referral fee. The link carries only the vendor and the short process name (e.g. `?process=cnc`, `?process=fdm`). The site counts clicks by vendor, process and month, with no cookies and no personal data (see the [disclosures](https://ratchetdesign.com/disclosures.html)). The vendors are OSH Cut, SendCutSend, Xometry, Craftcloud, eMachineShop, JLC3DP, PCBWay and Ponoko. Every list, in the console and in the MCP tool output, shows this disclosure:
 
 > Ratchet may earn a referral fee if you order through these links. Your order, price and contract are with the manufacturer.
 
