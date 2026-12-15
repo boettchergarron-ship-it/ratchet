@@ -1,7 +1,7 @@
 """Regression checks for the round-33 e2e findings. Run: python tests/test_r33_findings.py (host).
 F1 a local mode names where it is (xyz, CAD faces) and a ready mesh.local entry; F2 a static setup whose every load is zero is refused by the
 engine's validate (every caller: MCP and console); F5 the node-limit refusal turns the thin-wall advice into the measured wall or a CAD fix;
-F6 list_parts' verdict carries the local-mode caveat; F7 get_answers names the console's undo window; F8 a negative pressure gets a note."""
+F6 list_parts' verdict carries the local-mode caveat; F7 the user answers Questions in the AI chat (the console shows them read-only); F8 a negative pressure gets a note."""
 import ast, json, os, sys, tempfile
 from pathlib import Path
 import numpy as np
@@ -27,7 +27,7 @@ def seg(text, name):
 tmp = Path(tempfile.mkdtemp(prefix="r33-"))
 import viz  # engine.mode_where uses viz.clusters
 ns = {"viz": viz, "np": np, "json": json, "path": lambda *a: os.path.join(str(tmp), *a)}
-for k in ("mode_spread", "mode_where", "mode_wheres", "plausibility", "thin_note"): exec(seg(src, k), ns)
+for k in ("mode_spread", "mode_where", "mode_wheres", "plausibility", "dfm_thinnest", "thin_note"): exec(seg(src, k), ns)
 
 # a mode carried by 3 nodes near (10, 0, 0) on CAD face 83
 used = np.arange(1, 2001); X = np.column_stack([np.linspace(0, 100, 2000), np.zeros(2000), np.zeros(2000)])
@@ -76,7 +76,7 @@ check("F6: verdict says local mode", "buckling factor 155.38 (mode 1, local mode
 check("F6: no caveat without the flag", "(mode 1)" in S.verdict_line(pd), S.verdict_line(pd))
 
 # F7, F8 (MCP)
-check("F7: get_answers names the undo window", "the console's Undo window" in msrc and "about 8 s later" in msrc)
+check("F7: Questions are answered in the AI chat, read-only in the console", "The user answers Questions in the AI chat" in msrc and "the console shows them read-only" in msrc)
 nn = {}; exec(seg(msrc, "neg_pressure_note"), nn); npn = nn["neg_pressure_note"]
 check("F8: negative pressure noted", "loads[0] (p_MPa -5) is a negative pressure" in npn({"loads": [{"type": "pressure", "region": "PR", "p_MPa": -5}]}))
 check("F8: positive pressure silent", npn({"loads": [{"type": "pressure", "region": "PR", "p_MPa": 5}]}) == "")

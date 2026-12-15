@@ -1,11 +1,10 @@
 // report.md in the reader's words, from the results record: one text for report.html and the part page's Report pane.
 // The engine's verdict prose is replaced by the record's sentences, probe keys read as words, convergence rows carry units.
-import { engineWords } from './status.js';
+import { engineWords, esc } from './status.js';
 import { overallLine, sfMissing, tidy, vmPeakName, exNames, singRegion } from './fea-model.js';
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const f2 = (v) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(2));
-const rq = (v) => (v == null || isNaN(v) ? '–' : String(+Number(v).toFixed(2))); // required SF as the part page prints it: 1.5, not 1.50
-const f1 = (v) => (v == null || isNaN(v) ? '–' : (+Number(v).toPrecision(4)).toLocaleString('en-US', { maximumFractionDigits: 20 })); // stresses: 4 significant figures, as the part page prints them
+export const f2 = (v) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(2));
+export const rq = (v) => (v == null || isNaN(v) ? '–' : String(+Number(v).toFixed(2))); // required SF as the part page prints it: 1.5, not 1.50
+export const f1 = (v) => (v == null || isNaN(v) ? '–' : (+Number(v).toPrecision(4)).toLocaleString('en-US', { maximumFractionDigits: 20 })); // stresses: 4 significant figures, as the part page prints them
 // FAIL only when the value is below the required value; null when either is missing
 const meets = (v, req) => (Number.isFinite(v) && Number.isFinite(req) ? v >= req : null);
 const word = (ok) => (ok == null ? '' : ok ? 'PASS' : 'FAIL');
@@ -25,7 +24,7 @@ export function verdict(r, untrusted, old = '', dfm = null) {
     const at = sf.at?.xyz ? ` at ${xyz(sf.at.xyz)}${sf.at.step != null ? `, load step ${sf.at.step}` : ''}` : '';
     const ok = meets(sf.value, sf.required);
     // where the peak sits, as report.md says it: in a connection region, or on a held face (the caveat was dropped)
-    const sing = sf.at?.connection ? `; likely singular: in connection/coupling ${sf.at.connection}${singRegion(sf.at) ? ` (region ${singRegion(sf.at)})` : ''}` : sf.at?.support ? `; on support region ${sf.at.support} (a peak at a held face is often a support singularity)` : '';
+    const sing = sf.at?.connection ? `; likely singular: in connection/coupling ${sf.at.connection}${singRegion(sf.at) ? ` (region ${singRegion(sf.at)})` : ''}` : sf.at?.support ? `; on support region ${sf.at.support} (a peak at a held face may be overstated)` : '';
     out.sf = `Safety factor ${f2(sf.value)} (yield ${sf.yield_MPa} / verdict stress ${f1(sf.stress_MPa)} MPa)${at}${sing}; regions excluded: ${ex}${sf.convergence_probe === false ? `; NOT mesh-checked: ${sf.probe} is not in convergence.probes, so the mesh study did not check this stress` : ''}. Required ${rq(sf.required)}: ${word(ok)}.`;
   }
   const fa = r.fatigue;
@@ -122,6 +121,15 @@ export function reportSource(b, untrusted = false, oldWord = '') {
     // figure alt texts as words: "fine-mises" is "Von Mises stress contour, fine mesh"
     // a step or mode picture ("fine-rev-umag", "fine--mode-2-umag") names its step or mode too
     .replace(/!\[(coarse|medium|fine)-+(?:([A-Za-z0-9_.-]+)-)?([A-Za-z0-9_]+)\]/g, (m, lv, mid, f) => `![${{ mises: 'Von Mises stress', sf: 'Static safety factor', fatigue_n: 'Fatigue safety factor', fdm_n: 'Print layer safety factor', umag: 'Displacement magnitude' }[f] || f.replace(/_/g, ' ')} contour, ${lv} mesh${mid ? (/^mode-\d+$/.test(mid) ? `, mode ${mid.slice(5)}` : `, step ${mid}`) : ''}]`);
+  // display names for the mesh and load lines: "Coarse mesh 2.5 mm", "Force 500 N −Z on TIP" (the part page's names), not the engine's words
+  src = src.replace(/Mesh (\S+ mm) coarse, (\S+ mm) fine/g, 'Coarse mesh $1, fine mesh $2').replace(/\bCoarse (\d+ nodes), fine (\d+ nodes)/g, 'Coarse mesh $1, fine mesh $2')
+    .replace(/^Loads: force on (.+?), vector \[([^\]]+)\] N\.?$/m, (m, who, vec) => {
+      const v = vec.split(',').map(Number);
+      if (v.length !== 3 || v.some((x) => !Number.isFinite(x)) || v.filter((x) => x !== 0).length !== 1) return m;   // one axis only: anything else keeps the engine's line
+      const i = v.findIndex((x) => x !== 0);
+      return `Loads: force ${f1(Math.abs(v[i]))} N ${v[i] > 0 ? '+' : '−'}${'XYZ'[i]} on ${who}`;
+    })
+    .replace(/^\| Equilibrium \(fine\)/m, '| Equilibrium (fine mesh)');
   src = engineWords(src, r?.sf?.exclude?.length ? vmPeakName(b.setup).replace(/^P/, 'p') : '').replace(/\| (peak|max|von|fatigue|mode|buckling|layer)/g, (m, w) => `| ${w[0].toUpperCase()}${w.slice(1)}`);
   // the check's own source (results.json) fills the Source column over the agent's prose; probe names in table cells read as words
   const srcOf = new Map((r?.checks || []).filter((c) => c.probe && c.source).map((c) => [c.probe, c.source]));

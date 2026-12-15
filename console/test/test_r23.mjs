@@ -25,6 +25,6 @@ assert.match(part, /stShort === 'done' && st\.gate === 'done' && b\.kept_prev \?
 // F11: a local or unconverged buckling factor says so in the header
 assert.match(part, /local mode, likely a mesh artefact/);
 assert.match(part, /r\?\.converged === false \? 'mesh not converged'/);
-// F15: Reopen re-reads the part before the confirm dialog
-assert.ok(part.indexOf('const still = !!fq && canReopen(fq, fb.questions || [])') < part.indexOf('if (!await ask(`Reopen the ${GLABEL[q.step] || q.step} gate?`'));
+// F15 (P5): questions are read-only in the console, so there is no Reopen dialog left to re-read the part for
+assert.doesNotMatch(part, /canReopen\(|Reopen the \$\{GLABEL/);
 console.log('test_r23 OK');

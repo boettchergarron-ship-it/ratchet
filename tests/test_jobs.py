@@ -1,6 +1,6 @@
 """jobs.py tests, run natively: pixi run python -m pytest -q tests/test_jobs.py
 A real cantilever run (needs ccx), a refused setup, stub-script chains, kept results, queue lines (oskit lock), killed engines and the rc file."""
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 import pytest
 import oskit, testkit

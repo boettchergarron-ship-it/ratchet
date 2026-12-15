@@ -3,7 +3,7 @@ Waits for the engine queue, runs engine.py (or, for a mode in contract.CHAINS, i
 result when a run is refused or fails, and writes the exit code to <part>/.mcp/rc when it ends.
 Modes: topology runs topo, recon, engine, dfm, export as one job; frame runs frame.py (no queue); faces just runs engine.py faces.
 Exit codes: 0 passed, 1 finished but a check failed, 2 tool failure, 5 setup refused."""
-import os, shutil, subprocess, sys, threading, time
+import json, os, shutil, subprocess, sys, threading, time
 from pathlib import Path
 import contract, oskit
 
@@ -11,6 +11,10 @@ HERE = Path(__file__).resolve().parent
 STAGE_TIMEOUT_S = contract.RUN_LIMIT_S  # per chain script: the run time limit (RUN_TIME_LIMIT_MIN), so a raised limit holds for topology stages too
 POST_SOLVE = ("dfm", "export")  # chain stages after the confirming solve
 CHAINS = contract.CHAINS  # the only multi-script runs: a whitelist of script names (<name>.py), never taken from a caller; jobs.py <part_dir> topology
+EXTRA = contract.EXTRA_ANALYSES  # the brief's Analyses checkboxes a full solve runs too (contract.py)
+STAGE_LABEL = {"topo": "optimising the shape", "recon": "rebuilding the part", "engine": "confirming solve", "dfm": "checking manufacturability", "export": "exporting the files", "frame": "solving the frame"}  # P1 labels of the chain stages
+STAGE_PHASE = {"topo": "optimize", "recon": "optimize", "engine": "solve", "dfm": "dfm", "export": "export", "frame": "solve"}  # P1 phase of each chain stage
+ENGINE_SHARE = 90  # a full solve's engine run takes 0 to ENGINE_SHARE of the job's progress; the ticked extra analyses take the rest
 
 
 def run_stage(cmd, env=None, timeout=None):
@@ -27,10 +31,13 @@ def run_chain(pd, mode, env=None, mark=lambda s: None):
     """Runs the scripts of CHAINS[mode] on pd and stops at the first non-zero exit (that stage's rc: 1 = finished but a check failed, 2 / 5 = no result);
     an exit 1 of the confirming solve or a post-solve stage does not stop DFM and export, and the job returns the first exit 1 and its stage.
     recon's 6 and 7 (refused layout) count as 5, an unexpected code as 2. Returns (rc, stage)."""
-    first = None
-    for s in CHAINS[mode]:
+    first, stages = None, CHAINS[mode]
+    for i, s in enumerate(stages):
         mark(s); print(f"[jobs] stage {s}", flush=True)
-        r = run_stage([sys.executable, str(HERE / f"{s}.py"), str(pd)], env=env)
+        lo, hi = 100 * i // len(stages), 100 * (i + 1) // len(stages)  # this stage's share of the job's progress (P1)
+        contract.write_progress(pd, lo, f"Step {i + 1} of {len(stages)}: {STAGE_LABEL.get(s, s)}", STAGE_PHASE.get(s, "solve"), i + 1, len(stages))
+        senv = dict(os.environ if env is None else env, RATCHET_PROGRESS_SPAN=f"{pd}|{lo},{hi},{i + 1},{len(stages)}") if s == "engine" else env  # the engine reports inside its share; the other stages report their start only
+        r = run_stage([sys.executable, str(HERE / f"{s}.py"), str(pd)], env=senv)
         rc = 5 if r in (6, 7) else r if r in (0, 1, 2, 5) else 2
         if rc == 2 and s in POST_SOLVE:  # the confirming solve finished: a DFM or export tool failure (both can be redone: check_dfm, export_part) does not throw the result away
             print(f"[jobs] stage {s} failed (tool failure) after the confirming solve: the optimised part and its results are kept; job ends exit 1", flush=True)
@@ -66,11 +73,14 @@ def main(argv):
     try:
         if chained and args[0] != "frame": set_aside_pics(pd)  # the pictures of the last run must not be returned as this run's; a local engine run sets them aside itself once it leaves the queue
         watch_cancel(pd)
-        lock_ = wait_turn(lambda msg, **kw: console.append_log(pd, msg, "queue", **kw)) if args[:1] != ["frame"] else None  # held for the whole job; queued, not running, until the engine queue is free
+        queue_lock_file = wait_turn(lambda msg, **kw: console.append_log(pd, msg, "queue", **kw)) if args[:1] != ["frame"] else None  # the open lock file: keep this name bound so the lock stays held until the job ends (it is never read); queued, not running, until the engine queue is free
+        contract.write_progress(pd, 0, "Starting the run", "mesh", reset=True)  # P1: a new job starts at 0 (the queue wait does not count)
         keep_static(pd, args)  # before the optimise run overwrites results.json
         if chained:
             rc, stage = run_chain(pd, args[0], mark=lambda s: mark_stage(pd, s)); mark_stage(pd, stage)  # inherits stdout, stderr and the environment
-        else: rc = subprocess.call([sys.executable, str(HERE / "engine.py"), str(pd), *args])  # inherits stdout and stderr
+        else:  # inherits stdout and stderr; its progress share is the whole job (or the engine's part of a full solve)
+            rc = subprocess.call([sys.executable, str(HERE / "engine.py"), str(pd), *args], env=dict(os.environ, RATCHET_PROGRESS_SPAN=f"{pd}|0,{ENGINE_SHARE if not args else 100},1,1"))
+        if not args and rc in (0, 1): extra_analyses(pd, lambda msg: console.append_log(pd, msg))  # a full solve also runs the ticked Analyses (after the main result, which it leaves alone)
     except BaseException as e:  # the run never completed: a tool failure
         print(f"[jobs] run failed: {e!r}", flush=True); rc = 2
     if rc not in (0, 1, 2, 5):  # a killed engine (OOM: -9 or 137, a signal) or a code the engine never uses: no result, so a tool failure like exit 2 (run_chain does the same)
@@ -83,8 +93,47 @@ def main(argv):
     solved_setup(pd, rc)
     keep_static(pd, args, rc)
     if not (rc in (2, 5) and keep_prev(pd)): shutil.rmtree(pd / ".mcp" / "prev-pics", ignore_errors=True)
+    if rc in (0, 1): contract.write_progress(pd, 100, "Done", "done")  # P1: the last write of a job
+    else: contract.write_progress(pd, None, "Run failed", "failed")
     (pd / ".mcp").mkdir(exist_ok=True); (pd / ".mcp" / "rc").write_text(str(rc), encoding="utf-8")  # the server reads this when the process is gone
     sys.exit(rc)
+
+
+def extra_setup(S, name):
+    """The solved setup.json as a vibration or buckling run of the same part (its own analyses/<name>/ folder). Static-only parts (steps, probes, criteria,
+    fatigue, fdm) are left out; a shell has no such analysis, so None."""
+    if S.get("shell"): return None
+    key, n = EXTRA[name]
+    d = {k: v for k, v in S.items() if k not in ("analysis", "optimize", "steps", "probes", "convergence", "checks", "criteria", "fatigue", "fdm", "modes", "buckle", "loads")}  # convergence and checks name probes, which are left out
+    d.update(analysis=name, criteria={}, loads=S.get("loads", []) if name == "buckle" else [], **{key: n})
+    return d
+
+
+def extra_analyses(pd, note):
+    """Runs each ticked vibration or buckling checkbox (brief.analyses) on the part after a full solve: staged into analyses/<name>/ (the console shows its
+    results.json beside the main result), with the setup from extra_setup. A failed extra run is noted and leaves the main result as it is."""
+    try:
+        ticked = [a for a in dict.fromkeys(json.loads((pd / "brief.json").read_text(encoding="utf-8")).get("analyses") or []) if a in EXTRA]
+        for name in EXTRA:  # an unticked extra analysis the console ran is no longer part of the part: its marked folder goes on this solve (one the AI made over MCP has no marker and stays)
+            if name not in ticked and (pd / "analyses" / name / contract.EXTRA_MARK).is_file(): shutil.rmtree(pd / "analyses" / name, ignore_errors=True)
+        if not ticked: return
+        from size import stage, run_engine
+        S = json.loads((pd / "setup.json").read_text(encoding="utf-8"))
+        for i, name in enumerate(ticked):
+            lo, hi = ENGINE_SHARE + (100 - ENGINE_SHARE) * i // len(ticked), ENGINE_SHARE + (100 - ENGINE_SHARE) * (i + 1) // len(ticked)  # this analysis's share of the job's progress (P1)
+            d = extra_setup(S, name)
+            if d is None: note(f"Extra analysis {name} skipped: the setup is a shell, which has no {name} analysis"); continue
+            sp = pd / ".mcp" / f"analysis-{name}.json"; sp.parent.mkdir(parents=True, exist_ok=True)
+            sp.write_text(json.dumps(d, indent=1), encoding="utf-8")
+            stage(str(pd), str(pd / "analyses" / name), f".mcp/analysis-{name}.json", None)  # setup, brief, cad sources and inputs, as the optimize confirm does
+            (pd / "analyses" / name / contract.EXTRA_MARK).write_text(f"{name}: run because brief.analyses ticks it\n", encoding="utf-8")  # marks the folder as one jobs.py ran for a ticked checkbox
+            contract.write_progress(pd, lo, f"Running the {name} analysis", "extra", i + 1, len(ticked))
+            os.environ["RATCHET_PROGRESS_SPAN"] = f"{pd}|{lo},{hi},{i + 1},{len(ticked)}"  # the engine run inherits it (engine.py pops it)
+            try: rc = run_engine(str(pd / "analyses" / name))
+            finally: os.environ.pop("RATCHET_PROGRESS_SPAN", None)
+            if rc in (0, 1): note(f"Extra analysis {name} solved: its results are in analyses/{name}/")
+            else: note(f"Extra analysis {name} did not solve (exit {rc}): see analyses/{name}/fea/ log; the main result is unchanged")
+    except Exception as e: note(f"Extra analyses stopped: {e!r}; the main result is unchanged")
 
 
 def solved_setup(pd, rc):

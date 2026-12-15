@@ -35,7 +35,3 @@ for (const comp of Object.keys({ mises: 1, umag: 1, s1: 1, s3: 1, sxx: 1, uz: 1 
   }
 }
 
-// F5: both Reopen buttons come through one selector
-assert.equal(typeof M.REOPEN_SEL, 'string');
-const sel = M.REOPEN_SEL.split(',').map((s) => s.trim());
-assert.deepEqual(sel.sort(), ['[data-reopen-now]', '[data-reopen-row]'].sort(), 'the row and the open-card Reopen both match');

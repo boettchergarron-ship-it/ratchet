@@ -6,7 +6,6 @@ import email
 import errno
 import email.policy
 import hashlib
-import html
 import io
 import json
 import math
@@ -187,6 +186,94 @@ def latest_version():
     return latest
 
 
+UPDATE_EXIT = 75  # the console exits with this code after an update that ratchet.py can restart (ratchet.py RESTART_EXIT)
+UPDATE_LOCK = threading.Lock()  # one update at a time
+
+
+def git(*args):
+    """One git command in this checkout: (returncode, stdout, stderr). update_now() uses only this; tests replace it."""
+    try:
+        p = subprocess.run(["git", *args], cwd=APP_DIR, capture_output=True, text=True, timeout=300,
+                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", repr(e)
+    return p.returncode, p.stdout, p.stderr
+
+
+def last_line(text):
+    """git's last stderr line, the one that says what failed."""
+    return next((x.strip() for x in reversed((text or "").splitlines()) if x.strip()), "git failed")
+
+
+def newer_than(version, latest):
+    """True when latest is a strictly newer dotted version than version (the rule of console/static/version.js isNewer)."""
+    def parts(v):
+        try:
+            return tuple(int(x) for x in str(v).strip().removeprefix("v").split("-")[0].split("+")[0].split("."))
+        except ValueError:
+            return None
+    a, b = parts(version), parts(latest)
+    if not a or not b:
+        return False
+    n = max(len(a), len(b))
+    return a + (0,) * (n - len(a)) < b + (0,) * (n - len(b))
+
+
+def job_running():
+    """True while a console solve or an MCP run is going (its process is alive): a restart would stop it."""
+    if any(_alive(SOLVES, k) for k in list(SOLVES)):
+        return True
+    import psutil
+    for pd in part_dirs():
+        j = rj(pd / ".mcp" / "job.json") or {}
+        if isinstance(j, dict) and j.get("pid") and not (pd / ".mcp" / "rc").exists() and not j.get("stopped") and not j.get("lost") \
+                and psutil.pid_exists(int(j["pid"])):
+            return True
+    return False
+
+
+def schedule_restart_exit():
+    """Exit with UPDATE_EXIT about 1 s from now, so the reply reaches the browser first."""
+    threading.Timer(1.0, os._exit, [UPDATE_EXIT]).start()
+
+
+def update_now():
+    """POST /api/update: move this checkout to the newest release tag. Returns (code, body)."""
+    if not UPDATE_LOCK.acquire(blocking=False):
+        return 409, {"error": "An update is already running."}
+    try:
+        if job_running():
+            return 409, {"error": "A solve or AI run is going. Let it finish or stop it, then update."}
+        code, out, _ = git("rev-parse", "--is-inside-work-tree")
+        if code != 0 or out.strip() != "true":
+            return 409, {"error": "This Ratchet folder is not a git checkout, so it cannot update itself. Pull the newest release by hand, then restart Ratchet."}
+        code, out, err = git("status", "--porcelain", "--untracked-files=no")
+        if code != 0:
+            return 502, {"error": last_line(err)}
+        if out.strip():
+            return 409, {"error": "You have changed Ratchet's files. Commit or stash those changes, then update."}
+        latest = latest_version()
+        if not latest or not newer_than(contract.version(), latest):
+            return 409, {"error": "No newer version is available."}
+        tag = f"v{latest}"
+        code, _, err = git("fetch", "--tags", "origin")
+        if code != 0:
+            return 502, {"error": last_line(err)}
+        code, out, err = git("diff", "--name-only", "HEAD", tag, "--", "pixi.lock")
+        if code != 0:
+            return 502, {"error": last_line(err)}
+        lock_changed = bool(out.strip())
+        code, _, err = git("checkout", "--quiet", tag)
+        if code != 0:
+            return 502, {"error": last_line(err)}
+        auto = bool(os.environ.get("RATCHET_LAUNCHER")) and not lock_changed  # ratchet.py starts the servers again; a new pixi.lock needs pixi run start
+        if auto:
+            schedule_restart_exit()
+        return 200, {"updated": True, "version": latest, "restart": "auto" if auto else "manual"}
+    finally:
+        UPDATE_LOCK.release()
+
+
 def part_dirs():
     if not PARTS.is_dir():
         return []
@@ -295,7 +382,24 @@ def queue_info():
     q = {"limit_min": RUN_LIMIT_MIN}
     try: t = float(Path(str(oskit.lock_path()) + ".run").read_text().strip())
     except (OSError, ValueError): return q
-    return {**q, "head_min": max(0, int((time.time() - t) // 60))}
+    holder = queue_holder(t)
+    return {**q, "head_min": max(0, int((time.time() - t) // 60)), **({"part": holder} if holder else {})}
+
+
+def queue_holder(t):
+    """The console part whose run holds the queue, named from the lock's start time t: the latest console solve that started at or
+    before t and is not itself waiting in the queue (a heuristic: the lock file holds no part). None when no part matches."""
+    best = None
+    for pd in (PARTS.iterdir() if PARTS.is_dir() else []):
+        s = rj(pd / ".console" / "solve.json")
+        if not isinstance(s, dict) or s.get("state") != "running" or not s.get("at"):
+            continue
+        try: st = datetime.fromisoformat(s["at"]).timestamp()
+        except (ValueError, TypeError): continue
+        out = read_file(pd / ".console" / "solve.out", "replace") or ""
+        if st <= t + 5 and out.rfind(contract.QUEUE_WAIT) <= out.rfind(contract.QUEUE_TURN) and (best is None or st > best[0]):
+            best = (st, pd.name)
+    return best[1] if best else None
 
 
 def queue_words(q, ahead=None):
@@ -484,6 +588,9 @@ def verdict_summary(pd):
         if sf_missing(R): dv["sf_missing"] = True  # list_parts and START_HERE read "SF NOT COMPUTED", not PASS
         return dv
     if R.get("mesh_note") and R.get("pass") is not False: dv["mesh_note"] = R["mesh_note"]  # a PASS with no convergence probes says so (engine sets mesh_note: one rule)
+    if R.get("converged") is False:
+        dv["unproven"] = True  # the SF is not reliable: every surface reads "Not proven yet", never Pass or Fail
+        dv["unproven_stop"] = (R.get("mesh_passes") or {}).get("stop")  # why the engine's own refinement ended: picks the first line (status.js notProven)
     return {"sf": sf["value"], "sf_req": sf.get("required"), "sf_pass": sf.get("pass"), **dv}
 
 
@@ -572,7 +679,8 @@ def solve_summary(pd, st, brief):
         # estimate_s: the same figure as the part page's solve timer (solve_with_estimate), so the home row and the page agree
         if s.get("queued"):  # waiting for another part's run (the engine lock): the row says Queued, as job_status does
             return {"state": "queued", "updated": s.get("at") or upd}
-        return {"state": "running", "solving": s.get("mode") or "full", "updated": s.get("at") or upd, "estimate_s": solve_estimate(pd)}
+        est = solve_estimate(s)
+        return {"state": "running", "solving": s.get("mode") or "full", "updated": s.get("at") or upd, **({"estimate_s": est} if est else {})}
     end = s.get("end") or ""
     fresh = bool(end) and str(end) > str(upd)
     out = {"updated": end} if fresh else {}
@@ -612,6 +720,26 @@ def solve_tol(pd):
     return t if isinstance(t, (int, float)) and not isinstance(t, bool) and t > 0 else 2
 
 
+NOT_PROVEN_BY = {None: "Not proven yet: refine the mesh", "pass_cap": "Not proven yet: refine the mesh", "node_limit": "Not proven yet: node limit reached",
+                 "singular": "Not proven yet: singular peak", "stalled": "Not proven yet: result still changing"}  # the same four strings as console/static/status.js notProven(stop)
+
+
+def not_proven(R):
+    """First line of a result on an unconverged mesh (results.mesh_passes.stop picks the words), then the engine's own stop_reason; '' when proven or unknown."""
+    if not isinstance(R, dict) or R.get("converged") is not False: return ""
+    mp = R.get("mesh_passes") if isinstance(R.get("mesh_passes"), dict) else {}
+    line = NOT_PROVEN_BY.get(mp.get("stop"), NOT_PROVEN_BY[None])
+    return line + (f"\n{mp['stop_reason']}" if isinstance(mp.get("stop_reason"), str) and mp["stop_reason"] else "")
+
+
+def mesh_passes_line(R):
+    """One plain line for the engine's own refinement: passes run and the element size of each, or '' when the run did one pass."""
+    mp = (R or {}).get("mesh_passes") if isinstance((R or {}).get("mesh_passes"), dict) else {}
+    ps = [q for q in mp.get("passes") or [] if isinstance(q, dict) and isinstance(q.get("fine_mm"), (int, float))]
+    if len(ps) < 2: return ""
+    return f"Mesh refined by the engine: {len(ps)} passes, element size " + ", then ".join(f"{q['fine_mm']:.3g} mm" for q in ps) + (" (proven)" if mp.get("proven") else "")
+
+
 def check_fail_msg(R, tol_pct=2):
     """'Solved, but a check failed: ...' naming every check a finished result failed: a safety factor below the required one, a mesh that
     did not converge (with its coarse-to-fine change against tol_pct), fatigue, print layers, analytical checks, plausibility flags. '' for a pass."""
@@ -626,7 +754,7 @@ def check_fail_msg(R, tol_pct=2):
         x = R.get(key) or {}
         if x.get("pass") is False: w.append(f"{nm} safety factor {x['n_min']:.3g} is below the required {x.get('required')}" if _sf_value(x.get("n_min")) else f"{nm} check failed")
     w += [x for x in result_fail_why(R).split(", ") if x not in ("mesh not converged", "fatigue", "engine FAIL")]
-    return "Solved, but a check failed: " + ("; ".join(w) or "the engine judged the result FAIL")
+    return (not_proven(R).replace("\n", ". ") + ". " if R.get("converged") is False else "") + "Solved, but a check failed: " + ("; ".join(w) or "the engine judged the result FAIL")
 
 
 def solve_state(pd):
@@ -669,8 +797,8 @@ def resolve_blocked(pd, s):
     """A mesher failure repeats on the same inputs. When the last solve failed in the mesher and the log shows no geometry
     (STEP upload) or mesh-setting change since, a re-solve would only fail again: refuse it. A save of other setup
     fields (loads, supports, criteria) does not change the mesh, so it does not unlock."""
-    if s.get("state") != "failed" or "[mesh]" not in (s.get("msg") or ""):
-        return None
+    if s.get("state") != "failed" or "[mesh]" not in (s.get("msg") or "") or (s.get("msg") or "").startswith(ENGINE_BUG):
+        return None  # an engine crash is our bug, not the geometry: it never gets the geometry or mesh wording
     reason = s["msg"].split("[mesh]", 1)[1].split("|")[0].strip()
     geo = GEOM_DEFECT.search(reason)  # bad geometry: only a new STEP can fix it, so a mesh-setting change does not unlock
     try:  # log order, not timestamps: everything after the last recorded mesher failure
@@ -738,36 +866,12 @@ def engine_name():
     return Path(os.environ.get("SOLVE_ENGINE") or APP_DIR / "jobs.py").name
 
 
-def solve_estimate(pd):
-    """Seconds a console solve takes with the engine this server runs. The latest finished console solve in log.jsonl made by
-    that same engine (start and finish lines paired in order, zero-length pairs skipped; an untagged start is jobs.py). Else, for
-    jobs.py, the last solve.json. None when there is no data."""
-    eng = engine_name()
-    durs, start = [], None
-    for raw in (read_file(pd / "log.jsonl", "replace") or "").splitlines():
-        try:
-            row = json.loads(raw)
-            t = datetime.fromisoformat(row.get("t", ""))
-        except (ValueError, TypeError):
-            continue
-        m = row.get("msg", "")
-        if m.startswith("solve started from the console"):
-            start = (t, m.rsplit(", engine ", 1)[1] if ", engine " in m else "jobs.py")
-        elif start and (m == "solve finished" or m.startswith(("Solver or mesher", "Solved, but", "Run refused", "The solver", "The run finished"))):
-            if start[1] == eng and (t - start[0]).total_seconds() > 0:
-                durs.append((t - start[0]).total_seconds())
-            start = None
-    if durs:
-        # the latest run: a median over mixed coarse and full runs was off by 15x (227 s for a 15 s solve)
-        return round(durs[-1], 1)
-    if eng != "jobs.py":
-        return None
-    s = rj(pd / ".console" / "solve.json")
-    try:
-        d = datetime.fromisoformat(s["end"]) - datetime.fromisoformat(s["at"])
-        return round(d.total_seconds(), 1) if d.total_seconds() > 0 else None
-    except (KeyError, TypeError, ValueError):
-        return None
+def solve_estimate(s):
+    """Seconds this part's last finished console solve of the same kind (s["mode"]: Quick look or Full check) took, from the
+    solve record's took[mode] (queue wait left out). None when the part has no such run: no generic or averaged figure."""
+    took = s.get("took") if isinstance(s, dict) else None
+    n = took.get(s.get("mode") or "full") if isinstance(took, dict) else None
+    return n if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0 else None
 
 
 def ui_setup(pd):
@@ -795,7 +899,8 @@ def solve_with_estimate(pd):
     s = agent_failed_run(pd, solve_state(pd))
     if not isinstance(s, dict):
         return s
-    return {**s, "estimate_s": solve_estimate(pd)}
+    est = solve_estimate(s)
+    return {**s, **({"estimate_s": est} if est else {})}
 
 
 def load_vec(L):
@@ -900,8 +1005,55 @@ def geom_newer(pd, prev=False):
     return max(f.stat().st_mtime for f in src) > rf.stat().st_mtime + 1.0
 
 
+def shown_analysis(folder, brief):
+    """False for a console-run extra analysis (marked contract.EXTRA_MARK) whose checkbox is no longer ticked: it is hidden until the next solve removes it. Any other analyses/<name>/ folder, AI-made over MCP included, is shown."""
+    if folder.name not in contract.EXTRA_ANALYSES or not (folder / contract.EXTRA_MARK).is_file(): return True
+    return folder.name in ((brief or {}).get("analyses") or [])
+
+
+def job_live(pd):
+    """"queued" or "running" while the part's job is in the engine queue or solving (an MCP job or a console solve), else None."""
+    mj = mcp_job(pd)
+    if mj and mj[0] in ("queued", "running"): return mj[0]
+    s = solve_state(pd)
+    if isinstance(s, dict) and s.get("state") == "running": return "queued" if s.get("queued") else "running"
+    return None
+
+
+def progress_of(pd):
+    """P4 "progress": the part's .mcp/progress.json (P1) plus elapsed_s while its job is queued or running, else None.
+    Queued: a 0 percent line, "Queued: N job(s) ahead" (N = other parts' runs in the engine now). Running before the engine's first write: 0 percent."""
+    live = job_live(pd)
+    if not live: return None
+    job = rj(pd / ".mcp" / "job.json") or {}
+    started = job.get("started") if isinstance(job.get("started"), (int, float)) else None
+    if started is None:  # a console solve has no job.json: its clock is solve.json's "at", never "now" (that read 0 s on every poll)
+        try: started = datetime.fromisoformat((solve_state(pd) or {}).get("at")).timestamp()
+        except (TypeError, ValueError): started = time.time()
+    if live == "queued":
+        ahead = sum(1 for d in (PARTS.iterdir() if PARTS.is_dir() else []) if d != pd and d.is_dir() and mcp_job(d) and mcp_job(d)[0] == "running")
+        p = {"pct": 0, "label": f"Queued: {ahead} job(s) ahead" if ahead else "Queued: waiting for the engine", "phase": "queued", "step": 0, "steps": 0, "started": started, "updated": started}
+    else:
+        p = rj(pd / ".mcp" / "progress.json")
+        # a progress file left by the previous run (finished, or older than this job) is not this run's progress
+        if isinstance(p, dict) and (p.get("phase") == "done" or (isinstance(p.get("updated"), (int, float)) and isinstance(job.get("started"), (int, float)) and p["updated"] < job["started"] - 1)):
+            p = None
+        if not isinstance(p, dict):
+            p = {"pct": 0, "label": "Starting the run", "phase": "mesh", "step": 0, "steps": 0, "started": started, "updated": started}
+        started = p.get("started") if isinstance(p.get("started"), (int, float)) else started
+    return {**p, "elapsed_s": max(0, round(time.time() - started))}
+
+
+def agent_of(pd):
+    """P4 "agent": the AI's .mcp/agent.json (P2) plus age_s and working (age_s <= 90), else None."""
+    a = rj(pd / ".mcp" / "agent.json")
+    if not isinstance(a, dict) or not isinstance(a.get("at"), (int, float)): return None
+    age = max(0.0, time.time() - a["at"])
+    return {**a, "age_s": round(age), "working": age <= 90}
+
+
 def bundle(pd):
-    pics = sorted(({"name": p.name, "mtime": p.stat().st_mtime} for p in (pd / "pics").glob("*.png")),
+    pics =sorted(({"name": p.name, "mtime": p.stat().st_mtime} for p in (pd / "pics").glob("*.png")),
                   key=lambda x: -x["mtime"])
     rep = pd / "report.md"
     # a results.json from another setup (a donor's, a stale run) is never shown as this part's, nor its report, pictures or contours
@@ -914,6 +1066,7 @@ def bundle(pd):
         pics += sorted(({"name": p.name, "mtime": p.stat().st_mtime} for p in (pd / ".mcp" / "prev-pics").glob("*.png") if p.name not in have), key=lambda x: -x["mtime"])
     brief = rj(pd / "brief.json", {})
     b = {"part": pd.name, "brief": brief, "status": job_status(pd, rj(pd / "status.json", {})),
+            "progress": progress_of(pd), "agent": agent_of(pd),  # P4: the job's progress while it runs, the AI's last tool call
             # the library keys the brief's and the setup's material names stand for (the MCP maps "steel" to A36 the same way)
             "material_keys": material_keys(brief, rj(pd / "setup.json")),
             "questions": get_questions(pd),
@@ -928,7 +1081,8 @@ def bundle(pd):
             "consistency": consistency(res),
             "coarse": rj(pd / "fea" / "coarse" / "level.json"),
             "size": rj(pd / "optimize" / "size.json"), "topo": rj(pd / "fea" / "topo" / "topo.json"),
-            "analyses": {f.parent.name: rj(f) for f in sorted(pd.glob("analyses/*/results.json"))},
+            # a console-run extra analysis whose checkbox is unticked is hidden until the next solve removes it (shown_analysis)
+            "analyses": {f.parent.name: rj(f) for f in sorted(pd.glob("analyses/*/results.json")) if shown_analysis(f.parent, brief)},
             "faces": rj(pd / "cad" / "faces.json") or [],
             "setup": rj(pd / "setup.json"), "setup_ui": ui_setup(pd), "solve": solve_with_estimate(pd),
             # the last MCP run refused the setup now in setup.json (not solved): the results shown are from the setup before it
@@ -943,7 +1097,7 @@ def bundle(pd):
             "pics": pics, "viz": [t for t in ("fine", "coarse", "topo", "cad") if (pd / "viz" / f"{t}.json").is_file()],
             "extra_viz": [{"id": f"analyses/{a.name}/viz/{t}", "dir": f"analyses/{a.name}/viz/", "tag": t,
                            "label": f"{a.name.capitalize()} ({t})"}
-                          for a in sorted(p for p in (pd / "analyses").glob("*") if p.is_dir())
+                          for a in sorted(p for p in (pd / "analyses").glob("*") if p.is_dir() and shown_analysis(p, brief))
                           for t in ("fine", "coarse", "topo", "cad") if (a / "viz" / f"{t}.json").is_file()],
             "setup_stale": (pd / ".console" / "setup-unsolved.json").is_file(),
             # the geometry sources are newer than the shown results: they belong to an earlier geometry revision (status.js revStale)
@@ -1119,6 +1273,16 @@ def free_part_id(part):
     return f"{part[:28].rstrip('-')}-{secrets.token_hex(4)}"
 
 
+def box_step(data, size):
+    """The sample bar stretched to size mm (the same edit as part.js boxStep): every CARTESIAN_POINT scales per axis."""
+    text = data.decode("utf-8", errors="replace")
+    line = {m[1]: m[2] for m in re.finditer(r"(#\d+) = SURFACE_CURVE\('',(#\d+)", text)}
+    text = re.sub(r"(EDGE_CURVE\('',#\d+,#\d+,)(#\d+)", lambda m: m[1] + line.get(m[2], m[2]), text)
+    text = re.sub(r"(CARTESIAN_POINT\('',\()([^,()]+),([^,()]+),([^,()]+)\)",
+                  lambda m: m[1] + ",".join(f"{float(v) * size[i] / s:.6f}" for i, (v, s) in enumerate(zip(m.groups()[1:4], (200, 20, 10)))) + ")", text)
+    return text.encode()
+
+
 def create_part(fields, files):
     errors = {}
     part = fields.get("part", "")
@@ -1173,6 +1337,20 @@ def create_part(fields, files):
             saved[name].append((safe_name(fn), data))
     if len(saved["mounting_interface"]) > 1:
         errors["mounting_interface"] = "Only one Mounting Interface file."
+    # the part model: "block" = "L,W,T" in mm (Block by size), else the uploaded part_model STEP file
+    block_size = None
+    if (fields.get("block") or "").strip():
+        try:
+            block_size = [float(v) for v in fields["block"].split(",")]
+        except ValueError:
+            block_size = []
+        if not (len(block_size) == 3 and all(0.5 <= v <= 2000 for v in block_size)):
+            block_size = None
+            errors["part_model"] = "A block needs a length, width and thickness from 0.5 to 2000 mm."
+    model_bytes = next((d for n, _, d in files if n == "part_model" and d), None)
+    if model_bytes is not None and block_size is None and "part_model" not in errors:
+        if bad := step_error(model_bytes):
+            errors["part_model"] = bad[1][0].upper() + bad[1][1:] + "."
     if errors:
         return 400, {"errors": errors}
     with LOCK:
@@ -1227,6 +1405,12 @@ def create_part(fields, files):
             brief["mating_parts"] = [put(n, d) for n, d in saved["mating_parts"]]
         brief.update(created=now(), by="user")
         wj(pd / "brief.json", brief)
+    if block_size is not None or model_bytes is not None:
+        # the same path as a STEP dropped in the console: the block is the sample bar stretched to the sizes
+        data = box_step((APP_DIR / "console" / "static" / "sample-block.step").read_bytes(), block_size) if block_size else model_bytes
+        status, _ = upload_step(part, data, ",".join(repr(v) for v in block_size) if block_size else "")
+        if status >= 400:
+            log("part model not stored", part, status)
     log("part created", part)
     return 201, {"part": part}
 
@@ -1402,12 +1586,12 @@ def export_step(part):
                 res = {"state": "done" if ok else "failed", "at": rec["at"], "end": now(),
                        "msg": "" if ok else build_error(pd, r.returncode, tail)}
                 if not ok:
-                    append_log(pd, f"build failed (exit {r.returncode}): {tail}", "export")  # the detail stays in the log
+                    append_log(pd, f"build failed (exit {r.returncode}): {tail}", "cad")  # the detail stays in the log
             except (OSError, subprocess.TimeoutExpired) as e:
                 res = {"state": "failed", "at": rec["at"], "end": now(), "msg": "The STEP build could not run; try again."}
                 log("STEP build could not run", part, repr(e))
             wj(pd / ".console" / "step-export.json", res)
-            append_log(pd, "STEP built from cad/part.py" if res["state"] == "done" else res["msg"], "export")
+            append_log(pd, "STEP built from cad/part.py" if res["state"] == "done" else res["msg"], "cad")
         t = threading.Thread(target=work, daemon=True)
         STEP_JOBS[part] = t
         t.start()
@@ -1437,6 +1621,22 @@ def save_step(pd, data, name=""):
     os.replace(pd / "inputs" / "part.new", pd / "inputs" / (f"{name}.step" if name else "part.step"))
     if not name:
         (pd / "cad" / "part.py").write_text(STEP_STUB)
+
+
+def upload_mating(part, name, data):
+    """STEP picked for a mating part: saved as inputs/<name>.step. A STEP the setup already uses is never overwritten."""
+    pd = PARTS / part
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name) or name == "part":
+        return 400, {"error": "A mating part name uses letters, digits, - and _ (40 characters at most)."}
+    setup = rj(pd / "setup.json")
+    mps = setup.get("mating_parts") if isinstance(setup, dict) else None
+    if any(isinstance(m, dict) and m.get("name") == name for m in mps or []):
+        return 409, {"error": f"A mating part named {name} is already in the setup."}
+    if bad := step_error(data):
+        return bad[0], {"error": bad[1][0].upper() + bad[1][1:] + "."}
+    save_step(pd, data, name)
+    append_log(pd, f"Mating STEP uploaded in the console: {name} ({len(data)} bytes)", "cad")
+    return 200, {"ok": True, "name": name}
 
 
 def can_upload_step(pd):
@@ -1495,7 +1695,7 @@ def upload_step(part, data, block=""):
             return 409, {"error": "A solve is running for this part. Stop it first."}
         set_aside_sample(pd)
     save_step(pd, data)
-    append_log(pd, f"STEP uploaded in the console ({len(data)} bytes)", "export")
+    append_log(pd, f"STEP uploaded in the console ({len(data)} bytes)", "cad")
     if data == (APP_DIR / "console" / "static" / "sample-block.step").read_bytes():
         return use_sample(pd)
     return use_block(pd, size) if size else export_step(part)
@@ -1539,6 +1739,48 @@ def _alive(d, k):
 
 
 INCOMPLETE_ONLY = {"no bcs (rigid body motion)", "buckle needs loads"}  # engine check errors that mean "not finished", not "wrong"
+
+
+def save_brief(part, body):
+    """Edit the brief's process, required safety factor and extra analyses from Part details; other brief keys stay."""
+    f = PARTS / part / "brief.json"
+    brief = rj(f) if f.is_file() else None
+    if not isinstance(brief, dict):
+        return 404, {"error": "this part has no brief"}
+    errors = {}
+    if "process" in body:
+        proc = body["process"]
+        if not isinstance(proc, str) or len(proc) > 20000:
+            errors["process"] = "Too long."
+        elif proc.strip():
+            brief["process"] = proc.strip()
+        else:
+            brief.pop("process", None)
+    if "sf_required" in body:
+        v = body["sf_required"]
+        if v in (None, ""):
+            brief.pop("sf_required", None)
+        else:
+            try:
+                sf = float(v)
+                if not (sf >= 1 and math.isfinite(sf)):
+                    raise ValueError
+                brief["sf_required"] = sf
+            except (TypeError, ValueError):
+                errors["sf_required"] = "Must be a number of at least 1."
+    if "analyses" in body:
+        an = body["analyses"]
+        if not isinstance(an, list) or not all(a in ("fatigue", "modal", "buckle") for a in an):
+            errors["analyses"] = "Choose from fatigue, modal and buckle."
+        elif an:
+            brief["analyses"] = list(dict.fromkeys(an))
+        else:
+            brief.pop("analyses", None)
+    if errors:
+        return 422, {"error": " ".join(errors.values()), "errors": errors}
+    with LOCK:
+        wj(f, brief)
+    return 200, {"ok": True, "process": brief.get("process", ""), "sf_required": brief.get("sf_required"), "analyses": brief.get("analyses", [])}
 
 
 def save_setup(part, body):
@@ -1721,11 +1963,14 @@ def start_solve(part, body):
             append_log(pd, end_line or res["msg"] or "solve finished", "console")
     with LOCK:
         if not (pd / "setup.json").is_file():
+            append_log(pd, "Solve not started: this part has no saved setup yet", "console")
             return 409, {"error": "This part has no saved setup yet. Save a setup first."}
         if _alive(SOLVES, part):
+            append_log(pd, "Solve not started: a solve is already running for this part", "console")
             return 409, {"error": "A solve is already running for this part."}
         prior = rj(sj, {}) or {}
         if why := resolve_blocked(pd, prior):
+            append_log(pd, f"Solve not started: {why}", "console")
             return 409, {"error": why}
         (pd / ".console").mkdir(exist_ok=True)
         # took: seconds of the last finished solve per mode, the time estimate for the next one
@@ -1749,10 +1994,10 @@ def start_solve(part, body):
 
 
 def material_library():
-    """The materials.py library as a list for the console picker: key (the name a setup resolves), the numbers, and the Z strength of printed ones."""
+    """The materials.py library as a list for the console picker: key (the name a setup resolves), family (the longest alias: "Aluminum 6061-T6", "Structural Steel (A36)"; the key when none), the numbers, and the Z strength of printed ones."""
     if str(APP_DIR) not in sys.path: sys.path.append(str(APP_DIR))
     import materials
-    return [{"key": k, "name": v["name"], "E_MPa": v["E_MPa"], "nu": v["nu"], "yield_MPa": v["yield_MPa"], "Sut_MPa": v["Sut_MPa"],
+    return [{"key": k, "name": v["name"], "family": max((*v.get("aliases", ()), k), key=len), "E_MPa": v["E_MPa"], "nu": v["nu"], "yield_MPa": v["yield_MPa"], "Sut_MPa": v["Sut_MPa"],
              "density_t_mm3": v["density_t_mm3"], "z_strength_MPa": v.get("z_strength_MPa"), "verified": v["verified"]}
             for k, v in materials.MATERIALS.items()]
 
@@ -1810,6 +2055,16 @@ def stop_solve(part, body):
     return 200, {"stopped": True}
 
 
+def solve_refused(part, body):
+    """A Solve the page refused before sending it (no 3D model, a gap in the setup, a running solve): the reason goes to the Activity log
+    so a click that starts nothing is never silent. The reason is the page's own text, cut to one line."""
+    why = body.get("reason") if isinstance(body, dict) else None
+    if not isinstance(why, str) or not why.strip():
+        return 400, {"error": "reason is required"}
+    append_log(PARTS / part, f"Solve not started: {' '.join(why.split())[:300]}", "console")
+    return 200, {"logged": True}
+
+
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     server_version = "LoopConsole/1"
@@ -1855,7 +2110,8 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/version":  # this build, and the newest published one (null when offline)
                 return self.send(200, {"version": contract.version(), "latest": latest_version()})
             if path == "/api/ai":  # what the pages hand to the user's own AI: the local MCP address and when that AI last called
-                return self.send(200, {"url": MCP_URL, "last_request": ai_last_request()})
+                manifest = str(APP_DIR / "pixi.toml")  # the real app folder, so the desktop command needs no placeholder
+                return self.send(200, {"url": MCP_URL, "last_request": ai_last_request(), "stdio_cmd": f'pixi run --manifest-path "{manifest}" mcp-stdio'})
             if m := re.fullmatch(r"/api/parts/([^/]+)", path):
                 pd = self.part(m.group(1))
                 with read_memo(): return pd and self.send(200, {**bundle(pd), "archived": (pd / ".console" / "archived").exists()})
@@ -1880,6 +2136,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, (STATIC / "404.html").read_bytes(), TYPES[".html"])
             return self.send(404, {"error": "not found"})
         # POST
+        if path == "/api/update":  # the update banner's button: moves this checkout to the newest release (update_now)
+            return self.send(*update_now())
         if path == "/api/parts":
             try:
                 n = int(self.headers.get("Content-Length") or 0)
@@ -1910,10 +2168,6 @@ class H(BaseHTTPRequestHandler):
         if m := re.fullmatch(r"/api/parts/([^/]+)/notes/([^/]+)/withdraw", path):
             pd = self.part(m.group(1))
             return pd and self.send(*withdraw_note(pd.name, m.group(2)))
-        if m := re.fullmatch(r"/api/parts/([^/]+)/answers/([^/]+)/reopen", path):
-            pd = self.part(m.group(1))
-            body = self.json_body() if pd else None
-            return body is not None and self.send(*reopen_answer(pd.name, m.group(2)))
         if m := re.fullmatch(r"/api/parts/([^/]+)/archive", path):
             pd = self.part(m.group(1))
             body = self.json_body() if pd else None
@@ -1930,12 +2184,26 @@ class H(BaseHTTPRequestHandler):
             if not 0 < n <= MAX_UPLOAD:
                 return self.send(413, {"error": "Choose a STEP file of 50 MB or less."})
             return self.send(*upload_step(pd.name, self.rfile.read(n), parse_qs(u.query).get("block", [""])[0]))
-        if m :=re.fullmatch(r"/api/parts/([^/]+)/(setup|solve|solve/stop)", path):
+        if m := re.fullmatch(r"/api/parts/([^/]+)/mating/([^/]+)", path):  # raw STEP bytes of one mating part
+            pd = self.part(m.group(1))
+            if not pd:
+                return
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= MAX_UPLOAD:
+                return self.send(413, {"error": "Choose a STEP file of 50 MB or less."})
+            return self.send(*upload_mating(pd.name, unquote(m.group(2)), self.rfile.read(n)))
+        if m := re.fullmatch(r"/api/parts/([^/]+)/brief", path):
             pd = self.part(m.group(1))
             body = self.json_body() if pd else None
             if body is None:
                 return
-            return self.send(*{"setup": save_setup, "solve": start_solve, "solve/stop": stop_solve}[m.group(2)](pd.name, body))
+            return self.send(*save_brief(pd.name, body))
+        if m :=re.fullmatch(r"/api/parts/([^/]+)/(setup|solve|solve/stop|solve/refused)", path):
+            pd = self.part(m.group(1))
+            body = self.json_body() if pd else None
+            if body is None:
+                return
+            return self.send(*{"setup": save_setup, "solve": start_solve, "solve/stop": stop_solve, "solve/refused": solve_refused}[m.group(2)](pd.name, body))
         return self.send(404, {"error": "not found"})
 
     def part(self, name):
@@ -2007,9 +2275,13 @@ class H(BaseHTTPRequestHandler):
                 pass
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128   # a page load asks for many files at once; the default backlog of 5 refuses some
+
+
 def main():
-    srv = ThreadingHTTPServer((HOST, PORT), H)
-    srv.daemon_threads = True
+    srv = Server((HOST, PORT), H)
     log(f"Ratchet Console on http://{HOST}:{PORT}  parts={PARTS}")
     try:
         srv.serve_forever()

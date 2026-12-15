@@ -8,6 +8,14 @@ export const UNDO_MS = 8000;
 const UNDO_S = UNDO_MS / 1000;
 // static markup that quotes the window (<span data-undo-s>) reads the same constant
 document.querySelectorAll("[data-undo-s]").forEach((n) => { n.textContent = String(UNDO_S); });
+// the one Copy feedback: the button reads "Copied" for 2 s, then its own label comes back (every Copy button uses this)
+export function copied(btn) {
+  if (!btn) return;
+  if (!btn._copiedT) btn.dataset.label = btn.textContent; // the label is kept from the first click of a 2 s run
+  clearTimeout(btn._copiedT);
+  btn.textContent = "Copied";
+  btn._copiedT = setTimeout(() => { btn.textContent = btn.dataset.label; btn._copiedT = 0; }, 2000);
+}
 // a toast with an Undo (or any action) holds UNDO_MS, the same window as the held sends; plain notices 3 s
 export function toast(msg, { kind = "info", action = null, ms = action ? UNDO_MS : 3000 } = {}) {
   if (!region) {
@@ -121,7 +129,8 @@ function openPalette() {
       o.append(el("span", "kb-pal-label", it.label));
       if (it.hint) o.append(el("span", "kb-pal-hint", it.hint));
       o.onclick = () => run(it);
-      o.onmousemove = () => { if (sel !== i) { sel = i; draw(); } };
+      // hover only moves the highlight: a full redraw here would replace the option under the pointer before the click lands
+      o.onmousemove = () => { if (sel !== i) { sel = i; [...list.children].forEach((c, j) => c.setAttribute("aria-selected", String(j === i))); input.setAttribute("aria-activedescendant", `kb-opt-${i}`); } };
       list.append(o);
     });
     input.setAttribute("aria-activedescendant", shown.length ? `kb-opt-${sel}` : "");
@@ -146,6 +155,7 @@ export function palette(itemsFn) {
   palFn = itemsFn;
   if (!palBound) {
     palBound = true;
+    document.getElementById('palbtn')?.addEventListener('click', openPalette);
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
     });
@@ -158,25 +168,36 @@ const LOOPHELP = `<form method="dialog">
     <div class="lh-head"><h2 id="h-loophelp">How the loop works</h2><button type="submit" class="sm">Close</button></div>
     <input type="search" id="lh-find" placeholder="Search help" aria-label="Search help" autocomplete="off" spellcheck="false">
     <p class="muted" id="lh-empty" role="status" hidden>No help matches. Clear the search to read all of Help.</p>
+    <section class="lh-start" aria-labelledby="lh-start-h"><h3 id="lh-start-h">Start here without an AI</h3>
+      <ol>
+        <li><b>Add supports and loads</b> Set how the part is held and what pushes or pulls on it, in the Setup tab.</li>
+        <li><b>Solve</b> Quick look gives a first answer; Full check gives the final numbers. Both start from the Solve buttons.</li>
+        <li><b>Read the results</b> Results shows the safety factor and the pictures. No 3D model yet? Upload STEP file first.</li>
+      </ol>
+    </section>
+    <details class="lh-sec"><summary><h3>With an AI agent (optional)</h3></summary>
     <p class="muted">The agent runs each step on its own and stops at the four gates (marked) for your sign-off. Approve sends it on; Request changes sends it back with your reason. Every answer has an ${UNDO_S} s undo window.</p>
     <ol class="lh-steps" id="lh-gates">
       <li><b>Brief</b> Requirements you entered: material, process, loads, required safety factor (SF).</li>
       <li><b>Concepts</b> <span class="gate-tag">gate</span> Pick one of the sketched options. Each comes with a hand calc: a quick textbook estimate of stress and SF made before any CAD exists.</li>
       <li><b>CAD</b> The agent models the chosen concept in SOLIDWORKS.</li>
       <li><b>CAD review</b> <span class="gate-tag">gate</span> Check the geometry is right to analyse. When the web view shows only the previous revision, check it in your CAD (SOLIDWORKS, or the STEP file under Files once your AI has exported one).</li>
-      <li><b>FEA inputs</b> <span class="gate-tag">gate</span> Approve the loads, fixtures, mesh and material the analysis will use. Edit them in the FEA inputs tab.</li>
+      <li><b>FEA inputs</b> <span class="gate-tag">gate</span> Approve the loads, fixtures, mesh and material the analysis will use. Edit them in the Setup tab.</li>
       <li><b>Analysis</b> A rough FEA screens the part, then a fine FEA confirms it (fine solves usually take 10 to 20 min). Fatigue uses the Goodman criterion: alternating plus mean stress against the fatigue strength Sf (Marin-corrected, at the design life).</li>
       <li><b>Optimize</b> The agent removes mass while the SF stays above the required value.</li>
       <li><b>Report</b> <span class="gate-tag">gate</span> Sign off the final numbers and the report.</li>
-      <li><b>Done</b> Files and report stay under Download and the Files tab.</li>
+      <li><b>Done</b> Files and report stay under Download all files (.zip) and the Files tab.</li>
     </ol>
+    </details>
+    <details class="lh-sec"><summary><h3>Solving, verdicts and units</h3></summary>
     <p class="muted" id="lh-cost">A Solve runs on this PC and costs nothing. <b>Stop job</b> stops the running solve; the previous result is kept. While your AI is working, the same button reads <b>Ask AI to stop</b> and sends it a stop request it reads before its next step.</p>
-    <p class="muted" id="lh-stalled"><b>Stalled</b> means the job is still marked running but the agent has sent no update for 45 minutes or more, usually because a tool call (CAD or solver) hung. Check the Feed first. If it stays silent, ask your AI to continue the job.</p>
+    <p class="muted" id="lh-stalled"><b>Stalled</b> means the job is still marked running but the agent has sent no update for 45 minutes or more, usually because a tool call (CAD or solver) hung. Check the Activity log first. If it stays silent, ask your AI to continue the job.</p>
     <p class="muted" id="lh-verdicts"><b>Below SF</b> means the run is trusted and its safety factor is under the required value: change the design. <b>Re-run needed</b> (results marked <b>untrusted</b>) means the run contradicts itself, for example its two stress values disagree, so it gives no verdict and is not counted under Below SF: ask your AI to re-run before changing the design.</p>
     <p class="muted" id="lh-stale"><b>Out of date</b> (<b>previous setup</b>) means the results on screen were solved with an earlier setup: you saved new loads, supports or a new material since. The numbers stay visible, greyed, until a solve of the saved setup finishes; the mass already uses the saved material. <b>Previous revision</b> means the geometry changed since the results were made.</p>
     <p class="muted" id="lh-units"><b>Units</b> (header select): mm · MPa · N or inch units for every number on the part page (legend, probes, mass, sizes, material). The report page always stays in mm · MPa · N, because it is the deliverable, and says so under its title.</p>
-    <p class="muted" id="lh-archive"><b>Archive</b> (part page, More menu) hides a part from the parts list and the counts; its files stay. The <b>Archived</b> chip on the parts list shows archived parts, each with an Unarchive button.</p>
-    <h3 id="lh-viewer">Viewer tools (ribbon)</h3>
+    <p class="muted" id="lh-archive"><b>Archive</b> (the Archive button on each parts list row) hides a part from the parts list and the counts; its files stay. The <b>Archived</b> chip on the parts list shows archived parts, each with an Unarchive button.</p>
+    </details>
+    <details class="lh-sec" id="lh-viewer"><summary><h3>Viewer tools (ribbon)</h3></summary>
     <dl class="lh-dl">
       <dt>Viewer</dt><dd><b>View</b> picks the model shown: CAD geometry, coarse or fine mesh, topology result. <b>Color by</b> picks the result field (stress, displacement, SF).</dd>
       <dt>Section</dt><dd>Cuts the part with an x, y or z plane. The slider moves the plane; the arrow button flips which side is kept.</dd>
@@ -184,9 +205,12 @@ const LOOPHELP = `<form method="dialog">
       <dt>Contours</dt><dd><b>Banded (10)</b> splits the colour scale into 10 flat bands, so each colour is one value range, like an Ansys contour plot; off gives a smooth gradient. <b>Highlight SF &lt; req</b> paints every region whose safety factor is below the brief's required SF, so weak spots stand out. <b>Legend range</b> clamps the colour scale; Auto resets it.</dd>
       <dt>Inspect</dt><dd><b>Probe</b> reads the result value where you click. <b>Measure</b> gives the distance between two clicks. <b>Face</b> picks a face for a note, load or fixture. <b>FEA inputs</b> opens the load and fixture editor.</dd>
     </dl>
+    </details>
+    <details class="lh-sec"><summary><h3>Legend, 3D view and keyboard</h3></summary>
     <p class="muted" id="lh-legend"><b>Legend strip on the 3D view:</b> the verdict stress is the one the safety factor uses; the legend and the contour can show other values. The strip is titled by its cause; open it for the numbers. <b>Legend vs verdict</b>: the legend top is the 98th percentile, so a few peak nodes do not wash out the colours; the contour max uses surface corner nodes, the verdict all nodes, so they differ slightly. <b>Why the verdict differs</b> appears only when the numbers disagree (a contour peak off the verdict, or an untrusted run). <b>Safety factor legends</b> (Static SF, Fatigue SF): the bottom is the critical end and is never clipped. When the legend bottom reads higher than the verdict SF, the strip says so: the colours show surface corner nodes, while the verdict also counts midside and interior nodes. <b>Excluded region</b>: the contour peak sits in a region the setup excludes from the verdict (often a support or point load), and the verdict is taken outside it. <b>Contour vs verdict</b>: the contour peak outside excluded regions differs from the verdict by more than 5%, so the two may come from different solves; ask your AI to re-run.</p>
-    <p class="muted" id="lh-mouse"><b>3D view:</b> Alt+left-drag (trackpad) or middle-drag rotates, Ctrl+middle-drag pans, scroll zooms toward the cursor, <kbd>F</kbd> fits, left-click selects a face.</p>
+    <p class="muted" id="lh-mouse"><b>3D view:</b> middle-drag (or left-drag on a trackpad) rotates, Ctrl+middle-drag or right-drag pans, scroll zooms toward the cursor, <kbd>F</kbd> fits, left-click selects a face.</p>
     <p class="muted"><b>Keyboard:</b> press <kbd>?</kbd> for all shortcuts, <kbd>Ctrl</kbd>+<kbd>K</kbd> for the command palette.</p>
+    </details>
     <div class="opts"><button type="button" id="lh-keys">Keyboard shortcuts</button></div>
   </form>`;
 // help topics, also listed in the Ctrl+K palette (group Help) so a question like "what does Banded do" finds an answer
@@ -202,21 +226,30 @@ export const HELP_TOPICS = [
   ['lh-legend', 'Help: legend strip', 'Legend vs verdict, Excluded region, Contour vs verdict'],
   ['lh-mouse', 'Help: mouse and keyboard in 3D', 'Rotate, pan, zoom, fit, pick a face'],
 ];
-// Help search: a paragraph, a step or a term with its definition is hidden when it does not match; a heading stays with its terms
+// Help search: the steps, paragraphs and terms that match stay; a folded section opens while it holds a match
 function filterHelp(d, text) {
   const q = text.trim().toLowerCase(), hit = (n) => !q || n.textContent.toLowerCase().includes(q);
-  for (const u of d.querySelectorAll('form > p.muted, .lh-steps > li')) u.hidden = !hit(u);
-  for (const h of d.querySelectorAll('form > h3')) {
-    const dl = h.nextElementSibling;
-    let any = hit(h);
-    for (const dt of dl.querySelectorAll('dt')) {
-      const dd = dt.nextElementSibling, show = hit(h) || hit(dt) || hit(dd);
+  let shown = false;
+  for (const s of d.querySelectorAll('.lh-start, .lh-sec')) {
+    const all = hit(s.querySelector('h3'));
+    let any = all;
+    for (const u of s.querySelectorAll('li, p.muted')) { u.hidden = !all && !hit(u); any ||= !u.hidden; }
+    for (const dt of s.querySelectorAll('dt')) {
+      const dd = dt.nextElementSibling, show = all || hit(dt) || hit(dd);
       dt.hidden = dd.hidden = !show; any ||= show;
     }
-    h.hidden = dl.hidden = !any;
+    s.hidden = !any; shown ||= any;
+    if (s.tagName === 'DETAILS') s.open = !!q && any;
   }
-  const shown = d.querySelectorAll('form > p.muted:not([hidden]):not(#lh-empty), .lh-steps > li:not([hidden]), form > h3:not([hidden])').length;
-  d.querySelector('#lh-empty').hidden = !q || shown > 0;
+  d.querySelector('#lh-empty').hidden = !q || shown;   // outside the sections, so it never counts itself
+}
+// a topic link unfolds its section before scrolling to it
+function jumpTo(d, id) {
+  const t = d.querySelector('#' + id);
+  if (!t) return;
+  const s = t.closest('details');
+  if (s) s.open = true;
+  t.scrollIntoView({ block: 'start' });
 }
 export function loopHelp(topic) {
   let d = document.getElementById('loophelp');
@@ -230,7 +263,7 @@ export function loopHelp(topic) {
     find.addEventListener('input', () => filterHelp(d, find.value));
     // a topic list under the search: one click jumps to a section of the long dialog
     find.insertAdjacentHTML('afterend', `<nav class="lh-toc" aria-label="Help topics">${HELP_TOPICS.map(([id, label]) => `<a href="#${id}" data-lh="${id}">${label.replace(/^Help: (.)/, (m, c) => c.toUpperCase())}</a>`).join('')}</nav>`);
-    d.querySelector('.lh-toc').addEventListener('click', (e) => { const a = e.target.closest('[data-lh]'); if (!a) return; e.preventDefault(); if (find.value) { find.value = ''; filterHelp(d, ''); } d.querySelector('#' + a.dataset.lh)?.scrollIntoView({ block: 'start' }); });
+    d.querySelector('.lh-toc').addEventListener('click', (e) => { const a = e.target.closest('[data-lh]'); if (!a) return; e.preventDefault(); if (find.value) { find.value = ''; filterHelp(d, ''); } jumpTo(d, a.dataset.lh); });
     // Enter in this field would submit the dialog form and close Help
     find.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   }
@@ -238,6 +271,5 @@ export function loopHelp(topic) {
   const find = d.querySelector('#lh-find');
   if (find.value) { find.value = ''; filterHelp(d, ''); }
   d.showModal();
-  const t = typeof topic === 'string' && d.querySelector('#' + topic);
-  if (t) t.scrollIntoView({ block: 'start' });
+  if (typeof topic === 'string') jumpTo(d, topic);
 }

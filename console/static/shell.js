@@ -93,3 +93,64 @@ setInterval(() => {
   const t = focusHome(); lastF = null;
   t?.focus({ preventScroll: true });
 }, 100);
+
+// Outline dropdowns (Loop steps, Questions, Notes): the caret shows or hides its own kids.
+document.getElementById('otree')?.addEventListener('click', (e) => {
+  const c = e.target.closest('[data-ot-caret]'); if (!c) return;
+  const open = c.getAttribute('aria-expanded') !== 'true';
+  c.setAttribute('aria-expanded', String(open));
+  document.getElementById(c.getAttribute('aria-controls')).hidden = !open;
+});
+
+// Questions and Notes dropdowns: one row per item (state after the title); a row opens that item in its tab.
+(() => {
+  const otree = document.getElementById('otree'), qlist = document.getElementById('qlist'), nlist = document.getElementById('nlist');
+  const kids = { q: document.getElementById('ok-q'), n: document.getElementById('ok-notes') };
+  if (!otree || !qlist || !nlist || !kids.q || !kids.n) return;
+  const short = (s) => { s = (s || '').replace(/\s+/g, ' ').trim(); return s.length > 60 ? s.slice(0, 59) + '…' : s; };
+  const rows = {
+    q: () => [...qlist.querySelectorAll('[data-qid]')].map((el) => ({
+      key: 'q:' + el.dataset.qid, label: short(el.querySelector('.qsum-main, .qtitle')?.textContent) || 'Question',
+      state: el.querySelector('.qsum-ans') ? 'answered' : 'open',
+    })),
+    n: () => [...nlist.querySelectorAll('.note')].map((el, i) => {
+      const body = el.cloneNode(true);
+      body.querySelectorAll('.notehead, .note-reply, button, details, .pane-empty').forEach((x) => x.remove());
+      return { key: 'n:' + i, label: short(body.textContent) || 'Note', state: el.querySelector('.badge')?.textContent.trim() || '' };
+    }),
+  };
+  const build = (k) => {
+    const box = kids[k], items = rows[k]();
+    const sig = JSON.stringify(items);
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.querySelectorAll(':scope > .ot-row').forEach((r) => r.remove());
+    for (const it of items) {
+      const row = document.createElement('div'); row.className = 'tn-row ot-row';
+      const gap = document.createElement('span'); gap.className = 'tn-gap';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'tn ot-item'; b.dataset.otItem = it.key;
+      b.append(it.label);
+      if (it.state) { const st = document.createElement('span'); st.className = 'ot-state'; st.textContent = ' ' + it.state; b.append(st); }
+      row.append(gap, b); box.append(row);
+    }
+    const hint = box.querySelector(':scope > p.hint'); if (hint) hint.style.display = items.length ? 'none' : '';   // the hint shows only while there are no rows
+  };
+  const refresh = () => { build('q'); build('n'); };
+  otree.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ot-item]'); if (!b) return;
+    const kind = b.dataset.otItem[0], id = b.dataset.otItem.slice(2);
+    const tab = document.getElementById(kind === 'q' ? 't-l-q' : 't-l-notes');
+    if (tab && tab.getAttribute('aria-selected') !== 'true') tab.click();
+    let el;
+    if (kind === 'q') { el = qlist.querySelector('[data-qid="' + CSS.escape(id) + '"]'); if (el?.tagName === 'DETAILS') el.open = true; }
+    else el = nlist.querySelectorAll('.note')[+id];
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest' });
+    const target = el.tagName === 'DETAILS' ? el.querySelector('summary') : el;
+    if (!target.hasAttribute('tabindex') && target === el) el.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  });
+  new MutationObserver(refresh).observe(qlist, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+  new MutationObserver(refresh).observe(nlist, { childList: true, subtree: true });
+  refresh();
+})();

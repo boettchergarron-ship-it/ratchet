@@ -69,7 +69,8 @@
 <header class="top">
   <a href="/" class="back" aria-label="All parts"><svg class="brand" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="10" r="5"/><circle cx="12.5" cy="10" r="5"/></svg><span>All parts</span><b class="bk-s" aria-hidden="true">‹ All parts</b></a>
   <h1 id="title">Loading…</h1>
-  <div class="top-id"><span class="pid mono" id="pid"></span><span id="statebadge" class="badge"></span><button type="button" class="linkbtn" id="setupgap" data-go-setup title="Solve is blocked until the setup is complete: open Static Structural" hidden>setup incomplete</button><span id="archbadge" class="badge b-arch" title="Archived: hidden from the parts list and the counts. Files, results and questions are kept. Unarchive to bring it back." hidden>Archived · off the parts list</span><button type="button" class="sm" id="unarchbtn" hidden>Unarchive</button><span id="solvebar" class="solvebar" role="progressbar" aria-label="FEA solve progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></span><span id="solvelabel" class="solvelabel mono" hidden></span><ol class="ltrack" id="hdtrack" aria-label="Loop stage"></ol><button type="button" id="verdictchip" class="badge" data-goto="t-r-results" title="Show Results. The verdict covers static stress, mesh convergence (coarse vs fine mesh), fatigue and the manufacturability (DFM) must-pass rules">Results</button><span id="samplechip" class="badge b-waiting hide" title="This part's 3D model is the sample bar (200 × 20 × 10 mm), not your own geometry. Results do not describe your design.">Sample bar, not your design</span><button type="button" id="swapstep" class="sm hide" data-step-upload>Replace with your STEP file</button><span id="dfmchip" class="badge b-waiting hide" title="Manufacturability (DFM) rules for the chosen process"></span><span id="draftbar" class="draftbar" role="status" data-focus-home="#featree [aria-current=&quot;true&quot;], #featree button.tn[tabindex=&quot;0&quot;]" hidden><span id="draftl">Unsaved setup edits</span><button type="button" class="sm primary" id="draftsave" aria-label="Save setup">Save</button><button type="button" class="sm" id="draftdiscard" aria-label="Discard setup edits">Discard</button></span></div>
+  <div class="top-id"><span class="pid mono" id="pid"></span><span id="statebadge" class="badge"></span><button type="button" class="linkbtn" id="setupgap" data-go-setup title="Solve is blocked until the setup is complete: open Static Structural" hidden>Setup incomplete</button><span id="archbadge" class="badge b-arch" title="Archived: hidden from the parts list and the counts. Files, results and questions are kept. Unarchive to bring it back." hidden>Archived · off the parts list</span><button type="button" class="sm" id="unarchbtn" hidden>Unarchive</button><span id="solvebar" class="solvebar" role="progressbar" aria-label="FEA solve progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span></span></span><span id="solvelabel" class="solvelabel mono" hidden></span><ol class="ltrack" id="hdtrack" aria-label="Loop stage"></ol><button type="button" id="verdictchip" class="badge" data-goto="t-r-results" title="Show Results. The verdict covers static stress, mesh convergence (coarse vs fine mesh), fatigue and the manufacturability (DFM) must-pass rules">Results</button><button type="button" id="getmade" class="sm hide" title="Vendors that can make this part, and the files to send">Get it made</button><span id="samplechip" class="badge b-waiting hide" title="This part's 3D model is the sample bar (200 × 20 × 10 mm), not your own geometry. Results do not describe your design.">Sample bar, not your design</span><button type="button" id="swapstep" class="sm hide" data-step-upload>Replace with your STEP file</button><span id="dfmchip" class="badge b-waiting hide" title="Manufacturability (DFM) rules for the chosen process"></span></div>
+  <a class="linkbtn" href="/#ai" title="Set up the AI connection and copy the prompt that continues your parts">Connect an AI</a>
   <div class="jobs" id="jobs">
     <button type="button" class="badge jobs-btn" id="jobsbtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="jobspop" title="Activity log: what has been done on this part"><span>Activity log</span></button>
     <div class="jobs-pop" id="jobspop" role="dialog" aria-label="Activity log" hidden>
@@ -97,19 +98,22 @@
   </select>
   <button type="button" class="btn danger sm" id="stopbtn" aria-label="Stop job" hidden><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="11" height="11" rx="1.5"/></svg><span>Stop job</span></button>
   <button type="button" class="btn sm" id="helpbtn" aria-label="Help: how the loop works, stalled runs, 3D controls and shortcuts" title="How the loop works, Stalled, 3D controls, keyboard shortcuts"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7.8 7.8a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .7-1 1.4M10 14v.1"/></svg><span>Help</span></button>
+  <button type="button" id="dl" class="btn"></button>
   <div class="more" id="more">
     <button type="button" class="top-ico" id="morebtn" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="moremenu"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="10" r="1"/><circle cx="10" cy="10" r="1"/><circle cx="15.5" cy="10" r="1"/></svg><span class="more-l">More</span></button>
     <div class="menu" id="moremenu" role="menu" aria-label="More actions" hidden>
       <button type="button" role="menuitem" id="m-help" class="moremenu-mob" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M7.8 7.8a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .7-1 1.4M10 14v.1"/></svg><span>Help</span></button>
-      <button type="button" role="menuitem" id="m-dl" class="moremenu-mob" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M6 9l4 4 4-4M4 16.5h12"/></svg><span>Download deliverable (.zip)</span></button>
-      <button type="button" role="menuitem" data-go="report" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5h-10.5zM12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span>Open report</span></button>
+      <button type="button" role="menuitem" id="m-dl" class="moremenu-mob" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M6 9l4 4 4-4M4 16.5h12"/></svg><span>Download all files (.zip)</span></button>
+  <button type="button" role="menuitem" data-go="report" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5h-10.5zM12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span>Open report</span></button>
+      <button type="button" role="menuitem" data-go="note" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h12v10H9l-4 3.5v-3.5H4zM7.5 7.5h5M7.5 10h3"/></svg><span>Add a note</span></button>
+      <button type="button" role="menuitem" id="m-ai" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="9" height="9" rx="1.5"/><path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7"/></svg><span>Copy AI prompt</span></button>
       <button type="button" role="menuitem" id="copylink" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M11.5 8.5a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/></svg><span>Copy link</span></button>
       <button type="button" role="menuitem" id="archivebtn" tabindex="-1" hidden><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="4" rx="1"/><path d="M4 7.5v8a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-8M8 11h4"/></svg><span id="archivel">Archive part…</span></button>
     </div>
   </div>
-  <button type="button" id="dl" class="btn"></button>
   <p class="mobkpi" id="mobkpi" hidden></p>
 </header>
+<div class="workbar" id="workbar" data-mode="" hidden><p class="wb-row"><span class="wb-msg" id="wbmsg" role="status"></span> <span class="wb-time mono" id="wbtime"></span></p><div class="wb-track" aria-hidden="true"><span></span></div></div>
 <button type="button" class="mobfail" id="mobfail" data-goto="t-r-results" hidden></button>
 <div class="banner hide" id="banner" role="status"><b id="bannercount">Waiting on you</b> <span id="bannertext"></span> <a href="#questions" aria-label="Answer now"><span class="ba-long">Answer now</span><span class="ba-short">Answer</span></a></div>
 <p class="err" id="loaderr" role="alert"></p>
@@ -123,12 +127,21 @@
     </div>
     <nav class="otree" id="otree" aria-label="Outline">
       <details open><summary tabindex="-1"><span class="tn"><svg class="ti ti-proj" aria-hidden="true"><use href="#i-proj"/></svg><span>Project</span></span></summary>
-        <div class="steps-group"><button type="button" class="tn" data-tab="t-l-model" aria-current="true"><svg class="ti ti-steps" aria-hidden="true"><use href="#i-steps"/></svg><span>Loop steps</span></button>
-          <ol class="gates stepper" id="gatemap" aria-describedby="gatewhy"></ol>
-          <p class="hint" id="gatewhy" hidden></p>
+        <div class="tn-group" id="og-steps"><div class="tn-row"><button type="button" class="tn-caret" data-ot-caret aria-expanded="true" aria-controls="ok-steps" aria-label="Show or hide Loop steps"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="tn" data-tab="t-l-model" aria-current="true"><svg class="ti ti-steps" aria-hidden="true"><use href="#i-steps"/></svg><span>Loop steps</span></button></div>
+          <div class="tn-kids steps-group" id="ok-steps" role="group">
+            <details class="ailoop"><summary>AI loop (optional)</summary>
+            <ol class="gates stepper" id="gatemap" role="group" aria-describedby="gatewhy"></ol>
+            <p class="hint" id="gatewhy" hidden></p>
+            </details>
+          </div>
         </div>
-        <button type="button" class="tn" data-tab="t-l-q" tabindex="-1"><svg class="ti ti-q" aria-hidden="true"><use href="#i-q"/></svg><span>Questions</span><span class="tabcount" id="qcount" hidden></span></button>
-        <button type="button" class="tn" data-tab="t-l-notes" tabindex="-1"><svg class="ti ti-notes" aria-hidden="true"><use href="#i-notes"/></svg><span>Notes</span><span class="tabcount" id="ncount" hidden></span></button>
+        <div class="tn-group" id="og-q"><div class="tn-row"><button type="button" class="tn-caret" data-ot-caret aria-expanded="true" aria-controls="ok-q" aria-label="Show or hide Questions"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="tn" data-tab="t-l-q" tabindex="-1"><svg class="ti ti-q" aria-hidden="true"><use href="#i-q"/></svg><span>Questions</span><span class="tabcount" id="qcount" hidden></span></button></div>
+          <div class="tn-kids" id="ok-q" role="group"><p class="hint">Answer and add questions in the Questions tab.</p></div>
+        </div>
+        <div class="tn-group" id="og-notes"><div class="tn-row"><button type="button" class="tn-caret" data-ot-caret aria-expanded="true" aria-controls="ok-notes" aria-label="Show or hide Notes"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 7 5l-3.5 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="tn" data-tab="t-l-notes" tabindex="-1"><svg class="ti ti-notes" aria-hidden="true"><use href="#i-notes"/></svg><span>Notes</span><span class="tabcount" id="ncount" hidden></span></button></div>
+          <div class="tn-kids" id="ok-notes" role="group"><p class="hint">Keep project notes in the Notes tab.</p></div>
+        </div>
+        <div class="tst-legend" aria-label="Status marks"><span><b class="tst tst-ok" aria-hidden="true"></b>Complete</span><span><b class="tst tst-warn" aria-hidden="true"></b>Needs your input</span><span><b class="tst tst-error" aria-hidden="true"></b>Error</span><span><b class="tst tst-stale" aria-hidden="true"></b>Out of date</span><span><b class="tst tst-preset" aria-hidden="true"></b>Default value, not saved yet</span></div>
         <div id="featree"></div>
         <p class="treehint" id="treehint" hidden>↑↓ move · ←→ close/open · Enter opens Details</p>
       </details>
@@ -177,30 +190,6 @@
       <h2 id="h-q">Questions</h2>
       <div id="qlist"><span class="empty loading">Loading questions…</span></div>
       <p class="ok" id="qok" role="status"></p>
-      <details class="topo-note" id="toponote">
-        <summary>Add rotating / topology constraint… <span class="muted">(optional: only for a topology optimisation run; skip it for a plain static check)</span></summary>
-        <form id="topoform" novalidate>
-          <div class="fm-row"><label for="tn-kind">Constraint type</label>
-            <select id="tn-kind" name="kind" aria-label="Constraint type">
-              <option value="cyclic">Rotating part (cyclic symmetry)</option>
-              <option value="keep">Preserved geometry (keep solid)</option>
-              <option value="extrude">2D through-cutout (extrude)</option>
-              <option value="mirror">Mirror symmetry</option>
-            </select></div>
-          <div class="grid2" id="tn-axis-row">
-            <div class="fm-row"><label for="tn-axis">Axis</label>
-              <select id="tn-axis" name="axis" aria-label="Axis"><option value="">Choose axis…</option><option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option></select></div>
-            <div class="fm-row" id="tn-n-wrap"><label for="tn-n">Repeat count (N)</label>
-              <input id="tn-n" name="n" type="number" min="2" max="64" step="1" value="4" inputmode="numeric"></div>
-          </div>
-          <div class="fm-row hide" id="tn-keep-wrap"><label for="tn-keep">Regions to keep solid <span class="req" aria-hidden="true">*</span></label>
-            <input id="tn-keep" name="keep" placeholder="e.g. Hub ring r ≤ 60.8 mm, rim &amp; all 53 teeth r ≥ 96.3 mm"></div>
-          <div class="fm-row"><label for="tn-note">Extra detail <span class="muted">(optional)</span></label>
-            <input id="tn-note" name="note" placeholder="e.g. Sweep chain load across 90° sector; keep 7.2 mm plate"></div>
-          <p class="err" id="tn-err" role="alert"></p>
-          <button class="sm primary" type="submit" id="tn-go">Save constraint note</button>
-        </form>
-      </details>
       <p class="ok" id="nok" role="status"></p>
     </section>
       </div>
@@ -210,7 +199,7 @@
       <div id="nlist"></div>
       <form id="noteform" novalidate>
         <div class="field"><label for="ntext">New note</label><textarea id="ntext" required aria-required="true" aria-describedby="nhint nerr"></textarea><p class="hint" id="nhint">Your AI reads the note when it connects to this part; its reply appears under the note.</p></div>
-        <div class="check"><input type="checkbox" id="nanchor" disabled><label for="nanchor" id="nanchorlabel">Anchor to picked face (pick a face in the 3D view first)</label></div>
+        <div class="check"><input type="checkbox" id="nanchor" disabled><label for="nanchor" id="nanchorlabel">Anchor to the picked face (click a face on the model to enable)</label></div>
         <p class="err" id="nerr" role="alert"></p>
         <button class="primary" type="submit" id="nsubmit">Send note</button> <button type="button" id="ncancel">Cancel</button>
       </form>
@@ -223,6 +212,30 @@
         <div class="vs-head"><h2 id="h-vsetup">FEA inputs</h2></div>
         <p class="hint" id="vs-intro">Review the change list, then send (<span data-undo-s>8</span> s undo); the agent reruns what it affects. Face loads and fixtures: click the face.</p>
         <form id="setupform" novalidate></form>
+        <details class="topo-note" id="toponote">
+          <summary>Add rotating / topology constraint… <span class="muted">(optional: only for a topology optimisation run; skip it for a plain static check)</span></summary>
+          <form id="topoform" novalidate>
+            <div class="fm-row"><label for="tn-kind">Constraint type</label>
+              <select id="tn-kind" name="kind" aria-label="Constraint type">
+                <option value="cyclic">Rotating part (cyclic symmetry)</option>
+                <option value="keep">Preserved geometry (keep solid)</option>
+                <option value="extrude">2D through-cutout (extrude)</option>
+                <option value="mirror">Mirror symmetry</option>
+              </select></div>
+            <div class="grid2" id="tn-axis-row">
+              <div class="fm-row"><label for="tn-axis">Axis</label>
+                <select id="tn-axis" name="axis" aria-label="Axis"><option value="">Choose axis…</option><option value="x">X axis</option><option value="y">Y axis</option><option value="z">Z axis</option></select></div>
+              <div class="fm-row" id="tn-n-wrap"><label for="tn-n">Repeat count (N)</label>
+                <input id="tn-n" name="n" type="number" min="2" max="64" step="1" value="4" inputmode="numeric"></div>
+            </div>
+            <div class="fm-row hide" id="tn-keep-wrap"><label for="tn-keep">Regions to keep solid <span class="req" aria-hidden="true">*</span></label>
+              <input id="tn-keep" name="keep" placeholder="e.g. Hub ring r ≤ 60.8 mm, rim &amp; all 53 teeth r ≥ 96.3 mm"></div>
+            <div class="fm-row"><label for="tn-note">Extra detail <span class="muted">(optional)</span></label>
+              <input id="tn-note" name="note" placeholder="e.g. Sweep chain load across 90° sector; keep 7.2 mm plate"></div>
+            <p class="err" id="tn-err" role="alert"></p>
+            <button class="sm primary" type="submit" id="tn-go">Save constraint note</button>
+          </form>
+        </details>
       </div>
       </div>
       <div class="tpanel" role="tabpanel" id="p-l-fea" aria-labelledby="t-l-fea" hidden><button type="button" class="linkbtn backtree" id="backtree">Back to outline</button><div id="feadetails"></div></div>
@@ -234,7 +247,7 @@
   <div class="ribbon-tabs">
     <span class="rb-filewrap" id="filewrap"><button type="button" class="tabbtn rb-file" id="filebtn" aria-haspopup="menu" aria-expanded="false" aria-controls="filemenu">File</button><div class="menu filemenu" id="filemenu" role="menu" aria-label="File" hidden>
       <button type="button" role="menuitem" data-go="report" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5h7l3.5 3.5v11.5h-10.5zM12 2.5V6h3.5M7.5 10h5M7.5 13h5"/></svg><span>Open report</span></button>
-      <button type="button" role="menuitem" data-go="dl" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M6 9l4 4 4-4M4 16.5h12"/></svg><span>Download deliverable (.zip)</span></button>
+      <button type="button" role="menuitem" data-go="dl" tabindex="-1" title="Holds: the report (report.md), results.json, the pictures, the setup, the part model (STEP), your notes and the question record, and START_HERE.txt"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v10M6 9l4 4 4-4M4 16.5h12"/></svg><span>Download all files (.zip)</span></button>
       <button type="button" role="menuitem" data-go="img" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.5"/><circle cx="10" cy="10" r="3"/></svg><span>Save 3D view as image</span></button>
       <button type="button" role="menuitem" data-go="home" tabindex="-1"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5 6.5 10l5.5 5.5"/></svg><span>Back to all parts</span></button>
     </div></span><div class="ribbon-tabs-list" role="tablist" aria-label="Command groups"><button type="button" role="tab" class="tabbtn" id="t-rb-setup" aria-controls="p-rb-setup" aria-selected="false" tabindex="-1">Setup</button><button type="button" role="tab" class="tabbtn" id="t-rb-results" aria-controls="p-rb-results" aria-selected="true">Viewer</button><button type="button" role="tab" class="tabbtn" id="t-rb-section" aria-controls="p-rb-section" aria-selected="false" tabindex="-1">Section</button><button type="button" role="tab" class="tabbtn" id="t-rb-display" aria-controls="p-rb-display" aria-selected="false" tabindex="-1">Display</button><button type="button" role="tab" class="tabbtn" id="t-rb-inspect" aria-controls="p-rb-inspect" aria-selected="false" tabindex="-1">Inspect</button></div>
@@ -252,7 +265,7 @@
       <button type="button" class="rb" data-insert="remote_disp" title="Insert Remote Displ."><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="14" r="1.8"/><rect x="11" y="3" width="6" height="6"/><path d="M6.5 12.5 11 8M4 3v6M4 3l-1.5 2M4 3l1.5 2"/></svg><span>Remote Displ.</span></button>
     </div><div class="rcap">Supports</div></div>
     <div class="rgroup"><div class="rrow">
-      <button type="button" class="rb" data-insert="force" title="Insert Force"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16 16 4M16 4h-5M16 4v5"/></svg><span>Force</span></button>
+      <button type="button" class="rb" data-insert="force" title="Insert Force: a push or pull of a set size, for example 500 N"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16 16 4M16 4h-5M16 4v5"/></svg><span>Force</span></button>
       <button type="button" class="rb" data-insert="pressure" title="Insert Pressure"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16h14M5 4v9M5 13l-1.5-2.5M5 13l1.5-2.5M10 4v9M10 13l-1.5-2.5M10 13l1.5-2.5M15 4v9M15 13l-1.5-2.5M15 13l1.5-2.5"/></svg><span>Pressure</span></button>
       <button type="button" class="rb" data-insert="bearing" title="Insert Bearing"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="M10 10v8M10 18l-2-2.5M10 18l2-2.5"/></svg><span>Bearing</span></button>
       <button type="button" class="rb" data-insert="remote_force" title="Insert Remote Force"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="15" r="1.8"/><path d="M6.5 13.5 15 5M15 5h-5M15 5v5"/><rect x="12" y="12" width="5" height="5"/></svg><span>Remote Force</span></button>
@@ -276,16 +289,16 @@
     </div><div class="rcap">Mesh</div></div>
     <div class="rgroup"><div class="rrow">
       <button type="button" class="rb" data-insert="probe" title="Insert Probe"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l5 13 2-5.5L15.5 8.5z"/><path d="M11 12l5 5"/></svg><span>Probe</span></button>
-      <button type="button" class="rb" data-insert="step" title="Insert Load Step"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16h4v-4h4V8h4V4h2"/></svg><span>Load Step</span></button>
+      <button type="button" class="rb" data-insert="step" title="Insert Load case"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16h4v-4h4V8h4V4h2"/></svg><span>Load case</span></button>
     </div><div class="rcap">Solution</div></div>
     <div class="rgroup" id="fea-solve"><div class="rrow">
-      <button type="button" class="rb rb-solve" id="fea-solve-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v13l10-6.5z"/></svg><span>Full solve · final check…</span></button>
-      <button type="button" class="rb" id="fea-coarse-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5v13l8-6.5zM15 5v10"/></svg><span>Quick solve · first look only…</span></button>
+      <button type="button" class="rb rb-solve" id="fea-solve-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5v13l10-6.5z"/></svg><span>Full check</span></button>
+      <button type="button" class="rb" id="fea-coarse-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3.5v13l8-6.5zM15 5v10"/></svg><span>Quick look</span></button>
       <button type="button" class="rb" id="fea-stop-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="10" height="10"/></svg><span>Stop</span></button>
-      <button type="button" class="rb" id="fea-save-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5h10l3 3v10h-13zM6.5 3.5v4h6v-4M6.5 16.5v-5h7v5"/></svg><span>Save setup</span></button>
-      <button type="button" class="rb" id="fea-revert-btn"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a6 6 0 1 1 1.5 5M4 4v5h5"/></svg><span>Discard edits</span></button>
+      <button type="button" class="rb" id="fea-undo-btn" title="Undo: restore the previous saved setup (Ctrl+Z)"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a6 6 0 1 1 1.5 5M4 4v5h5"/></svg><span>Undo</span></button>
       <button type="button" class="rb hide" id="fea-swap-btn" data-step-upload data-step-swap title="The model is the sample bar. Upload your own part’s STEP file to get a result for it."><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V3.5M6 7.5l4-4 4 4M3.5 13v3.5h13V13"/></svg><span>Replace with your STEP file</span></button>
       <button type="button" class="rb hide" id="fea-block-btn" data-step-block title="The model is the sample bar. No STEP file? Replace it with a rectangular block of your own size."><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h10v9H3zM3 7l4-3h10l-4 3M17 4v9l-4 3"/></svg><span>Make a block by size</span></button>
+      <button type="button" class="rb hide" id="fea-reviewcad" title="Jump to the CAD review question: approve or request changes there"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5z"/><path d="M3.5 6.25L10 10l6.5-3.75M10 10v7.5"/></svg><span>Review CAD</span></button>
       <span class="fea-solvestat" id="fea-solvestat" role="status"></span>
     </div><div class="rcap">Solve</div></div>
   </div>
@@ -293,7 +306,7 @@
     <div class="rgroup"><div class="rrow">
       <div class="rfield"><label for="view">View</label><select id="view" aria-label="View (mesh level or CAD)" disabled><option>Loading…</option></select></div>
       <div class="rfield hide" id="vstepwrap"><label for="vstep">Step / Mode</label><select id="vstep" aria-label="Step / Mode"></select></div>
-      <div class="rfield"><label for="field">Color by</label><select id="field" aria-label="Color by (result field)" disabled><option>–</option></select></div>
+      <div class="rfield"><label for="field">Color by</label><select id="field" aria-label="Color by (result field)" disabled><option>–</option></select> <output id="fieldmax" class="fieldmax" for="field"></output></div>
     </div><div class="rcap">Result</div></div>
   </div>
   <div class="rpanel" role="tabpanel" id="p-rb-section" aria-labelledby="t-rb-section" hidden>
@@ -309,6 +322,7 @@
       <button type="button" class="rb toggle" id="vpins" aria-pressed="false" disabled><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17s5-4.6 5-8.4a5 5 0 0 0-10 0C5 12.4 10 17 10 17z"/><circle cx="10" cy="8.5" r="1.8"/></svg><span>Min/Max</span></button>
       <button type="button" class="rb toggle" id="vbcs" aria-pressed="true" disabled><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9M6.5 9l3.5 4 3.5-4M4 16.5h12M5.5 16.5l-1.5 2M9 16.5l-1.5 2M12.5 16.5 11 18.5M16 16.5l-1.5 2"/></svg><span>BCs</span></button>
       <button type="button" class="rb toggle rb-rev" id="vconn" aria-pressed="true" title="Connections (bonded, contact, bolt, pin): click to cycle solid, ghost, hide" disabled><span>Connections: Solid</span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="6" height="6" rx="1"/><rect x="11.5" y="7" width="6" height="6" rx="1"/><path d="M8.5 10h3"/></svg></button>
+      <button type="button" class="rb toggle rb-rev" id="vfast" aria-pressed="true" title="Fasteners: draw bolts and pins as steel solids in the 3D view (saved in this browser)" disabled><span>Fasteners: Shown</span><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="14" height="3" rx="1"/><path d="M8 6v8M12 6v8M8 14h4M6.5 14l1.5 3h4l1.5-3"/></svg></button>
     </div><div class="rcap">Show</div></div>
     <div class="rgroup"><div class="rrow">
       <button type="button" class="rb toggle" id="vdisp-btn" aria-pressed="false" aria-expanded="false" title="Contour, legend and body display options" disabled><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 8h14M3 12.5h14M8 3v14"/></svg><span>Contours</span></button>
@@ -332,7 +346,7 @@
   <div class="rb-more" id="rbmore"><button type="button" class="tabbtn" id="rbmorebtn" aria-haspopup="menu" aria-expanded="false" aria-controls="rbmenu">Tools<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></button><div class="menu" id="rbmenu" role="menu" aria-label="Viewer tools" hidden></div></div>
 </nav>
     <div class="vstage" data-toast-anchor>
-<p class="vstale hide" id="viewstale" role="status" title="Previous revision shown: no web view of the new geometry yet"></p>
+<p class="vstale hide" id="viewstale" role="status" title="Older shape shown for reference: the 3D model of the new revision is not ready yet (the Model row reads Waiting for geometry)"></p>
 <p class="vstale hide" id="viewmismatch"><button type="button" class="vs-tog" aria-expanded="false" aria-controls="vs-long"><b>Earlier run</b></button><span class="vs-long" id="vs-long"></span> <button type="button" class="linkbtn vs-help" id="vs-help">What do these mean?</button></p>
       <div class="cadph" id="cadph" role="note" aria-labelledby="h-cadph"><svg width="32" height="32" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5l6.5 3.75v7.5L10 17.5l-6.5-3.75v-7.5z"/><path d="M3.5 6.25L10 10l6.5-3.75M10 10v7.5"/></svg>
         <h2 id="h-cadph">No web 3D view of this revision</h2>
@@ -362,8 +376,8 @@
   </section>
   <aside class="pane pane-r" id="rpane" data-title="Details" aria-label="Results">
     <div class="pane-grip" id="rgrip" role="separator" aria-orientation="vertical" aria-label="Resize right pane" aria-valuemin="240" aria-valuemax="560" tabindex="0"></div>
-    <div class="ptabs" role="tablist" aria-label="Results">
-      <button type="button" role="tab" class="tabbtn" id="t-r-results" aria-controls="p-r-results" aria-selected="true"><svg class="tabico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13V8M8 13V3M13 13V6"/></svg>Results</button>
+    <div class="ptabs">
+      <div class="ptabs-list" role="tablist" aria-label="Results"><button type="button" role="tab" class="tabbtn" id="t-r-results" aria-controls="p-r-results" aria-selected="true"><svg class="tabico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13V8M8 13V3M13 13V6"/></svg>Results</button></div>
       <button type="button" class="pcollapse" id="rcollapse" aria-expanded="true" aria-controls="rbody" title="Collapse panel" aria-label="Collapse results panel"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5"/></svg></button>
     </div>
     <div class="pbody" id="rbody">
@@ -382,6 +396,7 @@
     <button type="button" class="bptog" id="bptog" aria-expanded="false" aria-controls="bbody" title="Show or hide the Files pane (exports, pictures, Get it made)"><svg class="bptog-ico" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5"/></svg><span>Files</span></button>
     <div class="ptabs" role="tablist" aria-label="Messages and files">
       <button type="button" role="tab" class="tabbtn" id="t-r-files" aria-controls="p-r-files" aria-selected="true">Files</button>
+      <button type="button" role="tab" class="tabbtn" id="t-r-notes" aria-controls="p-r-notes" aria-selected="false">Notes</button>
     </div>
     <div class="pbody" id="bbody">
       <div class="tpanel" role="tabpanel" id="p-r-files" aria-labelledby="t-r-files">
@@ -396,6 +411,13 @@
       <div class="pics" id="picgrid"><span class="empty">None yet.</span></div>
     </section>
       </div>
+      <div class="tpanel" role="tabpanel" id="p-r-notes" aria-labelledby="t-r-notes" hidden>
+        <section class="card" aria-labelledby="h-rnotes">
+          <h2 id="h-rnotes">Notes</h2>
+          <p class="hint">Notes you send your AI about this part. Its replies appear under each note in the Notes tab on the left.</p>
+          <button type="button" class="sm primary" id="rnotes-add" data-goto="t-l-notes" data-focus="ntext">Add note</button>
+        </section>
+      </div>
     </div>
   </section>
 </main>
@@ -403,7 +425,7 @@
   <p class="vmeta" id="vmeta"></p>
   <span class="spacer"></span>
   <span class="sb-upd" id="sb-upd"></span>
-  <p id="viewhint" hidden>Middle-drag (or Alt+left-drag on a trackpad) to rotate, Ctrl+middle-drag to pan, scroll or Shift+middle-drag to zoom toward the cursor, middle double-click or F zooms to fit, left-click selects a face, Ctrl+click or Shift+click adds a face to the selection, click empty space or press Escape to deselect. Keys: arrows rotate 15 degrees, Shift+arrows 90 degrees, plus and minus zoom, Home resets the view.</p>
+  <p id="viewhint" hidden>Middle-drag (or left-drag on a trackpad) to rotate, Ctrl+middle-drag or right-drag to pan, scroll or Shift+middle-drag to zoom toward the cursor, middle double-click or F zooms to fit, left-click selects a face, Ctrl+click or Shift+click adds a face to the selection, click empty space or press Escape to deselect. Keys: arrows rotate 15 degrees, Shift+arrows 90 degrees, plus and minus zoom, Home resets the view.</p>
   <span class="live" id="live"></span>
 </footer>
 <dialog id="stopdlg" aria-labelledby="h-stop">
@@ -421,13 +443,6 @@
     <h2 id="h-ask"></h2>
     <p class="muted" id="asktxt"></p>
     <div class="opts"><button type="button" id="askno">Keep editing</button><button type="submit" id="askalt" value="alt" hidden></button><button type="submit" id="askalt2" value="alt2" hidden></button><button type="submit" class="danger" id="askyes"></button></div>
-  </form>
-</dialog>
-<dialog id="leavedlg" role="alertdialog" aria-labelledby="h-leave" aria-describedby="leave-txt">
-  <form method="dialog" novalidate>
-    <h2 id="h-leave">Leave this part?</h2>
-    <p class="muted" id="leave-txt"></p>
-    <div class="opts"><button type="submit" value="stay" id="leave-stay">Stay</button><button type="submit" value="discard" id="leave-discard">Discard</button><button type="submit" value="save" class="primary" id="leave-save">Save</button></div>
   </form>
 </dialog>
 <dialog id="lightbox" aria-label="Picture, full size"><img id="lbimg" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><p class="caption" id="lbcap"></p><form method="dialog"><button>Close</button></form></dialog>

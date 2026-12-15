@@ -3,7 +3,7 @@ Usage: python pics.py <part_dir> [tag]   (the engine runs it after the fine leve
 Every printed number comes from the viz JSON `extremes` block (viz.py is the single source). Prints the written file names, one per line. Vertices in `excluded` (criteria.exclude zones, Accepted Singularities, mating bodies) are grey and
 left out of the stress and SF colour range; the deflection picture greys only `excluded_umag` (mating bodies), so its min sits at the support. When `mesh_vertices`/`mesh_edges` are present, draws the smooth CAD part with the FEA
 mesh overlaid as an occluded wireframe."""
-import glob, io, json, os, sys, time, traceback
+import glob, io, json, os, sys, time, traceback, textwrap
 import numpy as np
 import matplotlib
 import viz  # clusters: one rule for the local-mode spot (engine.mode_where, the zoom panel)
@@ -206,6 +206,9 @@ def labels(vz, field):
     e = vz["extremes"][field]
     lo, mx = e["min"]["value"], e["max"]["value"]
     hi = mx if mx > lo else lo + 1e-9  # the full range (SF fields capped at 10 by viz.py): the same colour range as the console legend (was clipped at 3 x min)
+    if low_bad and mx >= 10.0 and field in vz.get("fields", {}):  # the cap of 10 stretched the bar so most of a part sat at the dark end (a solid block): fit the colours to the values under the cap; capped nodes keep the top colour
+        under = np.asarray(vz["fields"][field], float); under = under[np.isfinite(under) & (under < 10.0)]
+        if under.size and under.max() > lo: hi = float(under.max())
     clip = ""
     st = e["max"].get("step")
     step = f", step {st}" if st else ""
@@ -295,7 +298,10 @@ def surface_point(vz, p):
     if not len(T): return None
     tol = 1e-4 * max(float(np.ptp(V, axis=0).max()), 1e-9)
     if float(np.linalg.norm(V - p, axis=1).min()) <= tol: return None  # a surface node
-    P = V[T]; c = P.mean(1); near = np.argsort(np.linalg.norm(c - p, axis=1))[:32]
+    P = V[T]; c = P.mean(1); dc = np.linalg.norm(c - p, axis=1); rad = np.linalg.norm(P - c[:, None, :], axis=2).max(1)
+    # every triangle that can hold the closest point: the nearest centroid's own closest distance bounds the search, so a fine or a coarse mesh needs no fixed count
+    bound = float(np.linalg.norm(_closest_on_tri(p, *P[int(np.argmin(dc))]) - p))
+    near = np.flatnonzero(dc - rad <= bound)
     best = None
     for i in near:
         q = _closest_on_tri(p, *P[i]); dd = float(np.linalg.norm(q - p))
@@ -359,7 +365,7 @@ def render(vz, field, out, sh):
     else: norm = Normalize(lab["lo"], lab["hi"] if lab["hi"] > lab["lo"] else lab["lo"] + 1, clip=True)
     tri_f = f[T].mean(1)
     tri_ex = ex[T].any(1) | ~np.isfinite(tri_f)  # any triangle touching an excluded node is grey: no coloured sliver inside an excluded zone
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6.4), dpi=100)
+    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8), dpi=150)  # sized for the report's ~850 px column: 12 pt text reads at about 14 px there
     pk = governing_mark(vz, field, f)  # / the governing point (mode peak, SF minimum, stress maximum) is circled in both views
     V = np.asarray(vz["vertices"], float).reshape(-1, 3)
     hid = [_hidden(V, T, v[3], v[5], pk["xyz"], sh.get("fid")) for v in views] if pk else []
@@ -372,8 +378,9 @@ def render(vz, field, out, sh):
             if not _hidden(V, T, v_[3], v_[5], pk["xyz"], sh.get("fid")): swap = (v_, el_); break
         if swap: views = [views[0], swap[0]]; hid = [hid[0], False]
     side = "" if not swap else "seen from below" if swap[1] < 0 else "seen from another side"
+    cals = []  # (callout, its view), checked once the colour bar has taken its room
     for vi, (ax, (xy, order, facing, po, segs, basis)) in enumerate(zip(axes, views)):
-        if swap and vi == 1: ax.set_title(side, fontsize=10)
+        if swap and vi == 1: ax.set_title(side, fontsize=12)
         c = plt.get_cmap(cmap)(norm(np.where(tri_ex, lab["lo"], tri_f))); c[tri_ex] = GREY
         c[:, :3] *= (0.45 + 0.55 * facing)[:, None]  # Lambert shading, two-sided
         ax.add_collection(PolyCollection(xy[po], facecolors=c[po], edgecolors="none", antialiaseds=False))
@@ -391,8 +398,10 @@ def render(vz, field, out, sh):
             q = xy[po].reshape(-1, 2); rt, up = px > q[:, 0].mean(), py > q[:, 1].mean()  # the label points into the part's middle, so it never runs off the view
             # the view label is short (value only, plus whether this view hides it), so the two views' labels never run into each other;
             # the node and where it lies are said once, in the title
-            ax.annotate(pk["word"].split(" (")[0] + ("\n(hidden in this view)" if h else ""), (px, py), xytext=(-12 if rt else 12, -12 if up else 12), textcoords="offset points",
-                        ha="right" if rt else "left", va="top" if up else "bottom", color="#e8175d", fontsize=10, weight="bold", zorder=6)
+            cal = ax.annotate(pk["word"].split(" (")[0] + ("\n(hidden in this view)" if h else ""), (px, py), xytext=(-20 if rt else 20, -20 if up else 20), textcoords="offset points",
+                        ha="right" if rt else "left", va="top" if up else "bottom", color="#e8175d", fontsize=12, weight="bold", zorder=6,
+                        bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#e8175d", lw=0.8, alpha=0.92))  # white box: the callout reads on dark purple and never merges with the marker
+            cals.append((cal, ax))
         ax.autoscale_view(); ax.set_aspect("equal"); ax.axis("off")
         if mate.any():  # frame on PART: long mating parts would shrink it to a blob; the faint mates are clipped to the frame
             q = xy[po].reshape(-1, 2); (x0, y0), (x1, y1) = q.min(0), q.max(0); g = 0.08 * max(x1 - x0, y1 - y0)
@@ -404,13 +413,19 @@ def render(vz, field, out, sh):
         q_ = views[1][0][views[1][3]].reshape(-1, 2); g_ = max(float(np.ptp(X_)), float(np.ptp(Y_)), 0.04 * float(np.ptp(q_, axis=0).max()))
         cx_, cy_ = (X_.min() + X_.max()) / 2, (Y_.min() + Y_.max()) / 2
         axes[1].set_xlim(cx_ - 1.5 * g_, cx_ + 1.5 * g_); axes[1].set_ylim(cy_ - 1.5 * g_, cy_ + 1.5 * g_)
-        axes[1].set_title((side + "; " if side else "") + "zoomed in on the peak (local mode)", fontsize=10)
+        axes[1].set_title((side + "; " if side else "") + "zoomed in on the peak (local mode)", fontsize=12)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
     cb = fig.colorbar(sm, ax=axes, shrink=0.8, label=title)
+    cb.ax.tick_params(labelsize=12); cb.ax.yaxis.label.set_size(12)  # the bar's ticks and title read at the page's size
     if lab["single"] is not None: cb.set_ticks([lab["lo"]]); cb.set_ticklabels([lab["single"]])  # the one value, as text: no matplotlib offset
+    for cal, ax in cals:  # a callout that would run past its view (under the colour bar, or off the figure) flips to the other side of its marker
+        fig.canvas.draw(); bb_, ab_ = cal.get_window_extent(), ax.get_window_extent()
+        if bb_.x1 > ab_.x1 or bb_.x0 < ab_.x0:
+            dx_, dy_ = cal.xyann; cal.xyann = (-dx_, dy_); cal.set_ha("left" if cal.get_ha() == "right" else "right")
     if pk and not vz.get("mode"): lab["suptitle"] += f"\n{pk['word'].split(' ')[0].capitalize()} circled" + (f" ({pk['where']})" if pk.get("where") else "") + ("; it is on the far side in both views (hidden by the part)" if hid and all(hid) else f"; {side.replace('seen from', 'seen in the view from')} (right)" if swap else "")
-    fig.suptitle(lab["suptitle"] + (f"\nPeak circled{'; LOCAL MODE: only ' + str(pk['n']) + ' of ' + str(pk['of']) + ' ' + pk.get('unit', 'surface points') + ' move over 10% of the peak (often a mesh artefact)' if pk['local'] else ''}" if pk and vz.get("mode") else ""), fontsize=11)
-    fig.savefig(out); plt.close(fig)
+    head = lab["suptitle"] + (f"\nPeak circled{'; LOCAL MODE: only ' + str(pk['n']) + ' of ' + str(pk['of']) + ' ' + pk.get('unit', 'surface points') + ' move over 10% of the peak (often a mesh artefact)' if pk['local'] else ''}" if pk and vz.get("mode") else "")
+    fig.suptitle("\n".join(textwrap.fill(x, 80) for x in head.split("\n")), fontsize=13, y=0.98, va="bottom")  # grows upward, clear of the view titles
+    fig.savefig(out, bbox_inches="tight", pad_inches=0.15); plt.close(fig)  # cropped to the drawing: no large empty margins
 
 
 def _init(vz, d, tag):  # a spawned worker (no fork on Windows) gets the context by argument; shared() holds closures, so each worker recomputes it

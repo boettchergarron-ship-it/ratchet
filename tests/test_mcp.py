@@ -21,7 +21,7 @@ import mcp_server as ms
 
 REMOVED_TOOLS = {"account_status"}
 TOOLS = {"get_notes", "reply_to_note", "get_workflow", "get_setup", "create_upload", "import_step", "inspect_part", "submit_job", "cancel_job", "job_status", "job_results", "list_parts", "status", "manufacturing_options",
-         "ask_question", "get_answers", "set_status", "add_mating_part", "optimize_topology", "check_dfm", "export_part", "list_materials", "solve_frame"}
+         "ask_question", "record_answer", "show_concepts", "get_answers", "set_status", "add_mating_part", "optimize_topology", "check_dfm", "export_part", "list_materials", "solve_frame"}
 
 
 @pytest.fixture(scope="module")
@@ -419,13 +419,14 @@ def test_queue_then_cancel_then_real_run(server, box_step):
     e, t2, _ = call("export_part", part_id=pid, targets=["neutral"]); assert not e and "export folder" in t2
     e, t2, _ = call("manufacturing_options", part_id=pid); o = json.loads(t2); assert o["files"] and all(Path(f).is_file() for f in o["files"])
 
-    # Questions: the AI asks, the console writes the answer file, the AI reads it back
+    # Questions: the AI asks, the user answers in the chat, the AI records it with record_answer and reads it back
     status = lambda: json.loads((pd / "status.json").read_text())
     e, t2, _ = call("ask_question", part_id=pid, text="Which material?", options=["steel"]); assert e and "options" in t2
     e, t2, _ = call("ask_question", part_id=pid, text="Which material?", options=["a", "b"], gate="nope"); assert e and "gate" in t2
     e, t2, _ = call("ask_question", part_id=pid, text="Which material?", options=["6061-T6", "steel", "change"], gate="setup", recommended="6061-T6", why="light")
     q1 = json.loads((pd / "questions" / "q-001.json").read_text())
-    assert not e and "q-001" in t2 and q1["step"] == "setup" and q1["blocking"] and f"{ms.CONSOLE_URL}/part.html?p={pid}" in t2
+    assert not e and "q-001" in t2 and q1["step"] == "setup" and q1["blocking"] and "record_answer" in t2 and "Recommended: 6061-T6" in t2
+    assert f"{ms.CONSOLE_URL}/part.html?p={pid}" not in t2  # P5: answered in the AI chat, no console link
     assert "founder" not in t2 and "access code" not in t2
     assert status()["state"] == "waiting" and status()["waiting_on"] == ["q-001"]
     e, t2, _ = call("list_parts"); assert "gate: setup" in t2 and "waiting on: q-001" in t2
@@ -447,10 +448,65 @@ def test_queue_then_cancel_then_real_run(server, box_step):
     assert ns["n-001"]["status"] == "applied" and ns["n-001"]["reply"] == "switched to 6061-T6" and ns["n-002"]["status"] == "rejected"
     assert json.loads((pd / "notes" / "status.json").read_text())["n-001"]["status"] == "applied"
     assert json.loads(call("get_answers", part_id=pid)[1])["pending_notes"] == 0
-    (pd / "answers").mkdir(exist_ok=True); (pd / "answers" / "q-001.json").write_text(json.dumps({"id": "q-001", "answer": "steel", "by": "user", "at": "t"}))
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="nope"); assert e and "steel" in t2, t2  # choice must be one of the options
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="change"); assert e and "reason" in t2, t2  # change needs a reason
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-009", choice="steel"); assert e, t2
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="steel"); assert not e and "q-001 recorded as steel" in t2 and "get_answers" in t2, t2
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="6061-T6"); assert e and "already" in t2, t2  # a recorded answer is not overwritten
+    assert json.loads((pd / "answers" / "q-001.json").read_text())["answer"] == "steel" and json.loads((pd / "answers" / "q-001.json").read_text())["by"] == "user"
     e, t2, _ = call("get_answers", part_id=pid); a = json.loads(t2)
     assert a["questions"][0]["answer"]["answer"] == "steel" and not a["open_blocking"] and status()["state"] == "running"
+    # the user changes their mind in the chat: replace=true reopens the newest answer and records the new one
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="change", replace=True); assert e and "reason" in t2, t2  # validated before the reopen
+    assert json.loads((pd / "answers" / "q-001.json").read_text())["answer"] == "steel"
+    e, t2, _ = call("record_answer", part_id=pid, question_id="q-001", choice="6061-T6", replace=True); assert not e and "q-001 recorded as 6061-T6" in t2, t2
+    assert json.loads((pd / "answers" / "q-001.json").read_text())["answer"] == "6061-T6"
+    e, t2, _ = call("get_answers", part_id=pid); a = json.loads(t2); assert a["questions"][0]["answer"]["answer"] == "6061-T6" and not a["open_blocking"]
     e, t2, _ = call("set_status", part_id=pid, gate="report", msg="writing up"); assert not e and status()["gate"] == "report" and status()["msg"] == "writing up"
+
+
+SVG_OK = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"><rect width="100" height="60" fill="#c00"/></svg>'
+SVG_BAD = ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="60" onload="x()">'
+           '<script>alert(1)</script><foreignObject><div>evil</div></foreignObject><image href="http://evil.example/a.png"/>'
+           '<a href="http://evil.example/"><rect width="10" height="10" fill="#00c"/></a><use xlink:href="#g1"/>'
+           '<rect width="5" height="5" fill="url(http://evil.example/p)" style="fill:url(#ok)"/></svg>')
+
+
+def test_sanitize_svg_drops_unsafe_parts():
+    s = ms.sanitize_svg(SVG_BAD)
+    for bad in ("script", "foreignObject", "<image", "evil", "onload", "http://evil", "url(http"): assert bad not in s, bad
+    assert "#g1" in s and "url(#ok)" in s  # in-file references stay
+    assert ms.sanitize_svg(SVG_OK) == SVG_OK
+    for junk, why in (("", "required"), ("<html/>", "<svg>"), ("<svg><!ENTITY x 'y'></svg>", "entities"), ("<svg>" + "x" * (200 * 1024) + "</svg>", "200 KB"), ("<svg><rect></svg>", "parse")):
+        with pytest.raises(Exception, match=re.escape(why)): ms.sanitize_svg(junk)
+
+
+def test_show_concepts_pictures_files_and_agent_line(server, box_step):
+    _, t, _ = call("import_step", path=str(box_step), name="concepts"); pid = re.search(r"part_id: (\S+)", t).group(1); pd = PARTS / pid
+    e, t, n = call("show_concepts", part_id=pid, concepts=[{"name": "Plate A", "summary": "flat plate", "svg": SVG_OK}, {"name": "Ribbed", "summary": "with ribs", "svg": SVG_BAD}])
+    assert not e and n == 2, t
+    assert (pd / "concepts" / "plate-a.svg").read_text() == SVG_OK and (pd / "concepts" / "ribbed.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert str((pd / "concepts" / "plate-a.png").resolve()) in t and 'gate="concepts"' in t and "![" in t
+    for bad, why in (([{"name": "A", "summary": "", "svg": SVG_OK}, {"name": "a", "summary": "", "svg": SVG_OK}], "different name"),
+                     ([{"name": "B", "summary": "", "svg": "<svg><rect></svg>"}], "does not parse"),([{"name": "C", "summary": "", "svg": "<html/>"}], "<svg>"),
+                     ([{"name": "!!", "summary": "", "svg": SVG_OK}], "letter or digit"), ([{"name": "D", "summary": "", "svg": SVG_OK}] * 9, "1 to 8")):
+        e, t2, _ = call("show_concepts", part_id=pid, concepts=bad); assert e and why in t2, (why, t2)
+    e, t2, _ = call("get_answers", part_id=pid); assert not e
+    agent = json.loads((pd / ".mcp" / "agent.json").read_text())
+    assert agent["tool"] == "get_answers" and agent["msg"] and isinstance(agent["at"], (int, float))
+    e, _, _ = call("set_status", part_id=pid, gate="concepts", msg="showing sketches"); assert not e
+    assert json.loads((pd / ".mcp" / "agent.json").read_text())["msg"] == "showing sketches"
+
+
+def test_job_status_shows_progress(server, box_step):
+    _, t, _ = call("import_step", path=str(box_step), name="progress"); pid = re.search(r"part_id: (\S+)", t).group(1); pd = PARTS / pid
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    try:
+        (pd / ".mcp").mkdir(exist_ok=True)
+        (pd / ".mcp" / "job.json").write_text(json.dumps({"pid": sleeper.pid, "started": time.time()}))
+        (pd / ".mcp" / "progress.json").write_text(json.dumps({"pct": 45, "label": "meshing 45 %", "phase": "mesh", "step": 1, "steps": 3}))
+        _, st, _ = call("job_status", part_id=pid); assert st.startswith("state: running") and "progress: 45% (mesh): meshing 45 %" in st, st
+    finally: sleeper.kill(); sleeper.wait()
 
 
 def test_frame_rejections_and_real_solve(server):

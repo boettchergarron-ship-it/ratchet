@@ -8,7 +8,7 @@ const sf = { value: 13.828, required: 1.5, pass: true, probe: 'vm_max', stress_M
 
 // F5: the formatted report keeps the support-singularity caveat report.md gives
 const v = verdict({ analysis: 'static', pass: true, sf });
-assert.match(v.sf, /on support region Face 6 \(a peak at a held face is often a support singularity\)/, v.sf);
+assert.match(v.sf, /on support region Face 6 \(a peak at a held face may be overstated\)/, v.sf);
 assert.match(verdict({ analysis: 'static', pass: true, sf: { ...sf, at: { ...sf.at, support: null, connection: 'BOLT' } } }).sf, /likely singular: in connection\/coupling BOLT/);
 assert.match(verdict({ analysis: 'static', pass: true, sf: { ...sf, at: { ...sf.at, support: null, connection: 'M8', connection_region: 'NUT_SEAT' } } }).sf, /coupling M8 \(region NUT_SEAT\)/);  // r24 F2
 

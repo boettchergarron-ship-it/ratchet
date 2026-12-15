@@ -26,7 +26,7 @@
   <p class="muted">Ratchet Console · 404</p>
   <h1>This page doesn't exist</h1>
   <p id="why">Nothing is served at <code id="path"></code>.</p>
-  <p id="rep" hidden>Reports open inside the part page (select Solution in the Outline) and ship in the part's deliverable .zip.</p>
+  <p id="rep" hidden>Reports open inside the part page (select Solution in the Outline) and ship in the part's "Download all files (.zip)".</p>
   <div class="acts" id="acts"><a class="btn" href="/">All parts</a></div>
 </main>
 <script>
@@ -36,7 +36,7 @@
   if (id && /^[\w.-]+$/.test(id)) {
     const e = encodeURIComponent(id), acts = document.getElementById('acts');
     document.getElementById('rep').hidden = !/report/i.test(location.pathname);
-    acts.insertAdjacentHTML('afterbegin', `<a class="btn primary" href="part.html?part=${e}${/report/i.test(location.pathname) ? '#results' : ''}">Open part ${id.replace(/[<>&"]/g, '')}</a><a class="btn" href="/api/parts/${e}/deliverable.zip">Download deliverable .zip</a>`);
+    acts.insertAdjacentHTML('afterbegin', `<a class="btn primary" href="part.html?part=${e}${/report/i.test(location.pathname) ? '#results' : ''}">Open part ${id.replace(/[<>&"]/g, '')}</a><a class="btn" href="/api/parts/${e}/deliverable.zip">Download all files (.zip)</a>`);
   }
 </script>
 </body>

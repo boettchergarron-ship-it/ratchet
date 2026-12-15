@@ -92,21 +92,33 @@ let r = M.insert(M.defaultSetup({}), 'force', { faces: [3, 4] });
 assert.equal(r.nodeId, 'load/0');
 assert.deepEqual(r.setup.loads[0].region, { faces: [3, 4] });
 // clean apart from the value still to type (r14 F8: a new Force starts at 0, not a made-up 100 N)
-assert.deepEqual(msgs(r.setup, 'load/0').map((v) => v.msg), ['Load is zero: enter its value']);
+assert.deepEqual(msgs(r.setup, 'load/0').map((v) => v.msg), ['Load is zero: enter a value in any X, Y or Z box (a minus sign reverses the direction). For several load cases, use Analysis Settings > Add load case']);
 assert.equal(msgs(M.setProp(r.setup, 'load/0', 'vector', [0, 0, -100]), 'load/0').length, 0);
 r = M.insert(M.defaultSetup({}), 'force');
 assert.ok(msgs(r.setup, r.nodeId).some((v) => v.msg.startsWith('No geometry selected') && v.level === 'error'));
-assert.equal(M.buildTree(r.setup, {})[0].children.at(-1).children.find((n) => n.id === 'load/0').state, 'warn');
+const loadsGrp = M.buildTree(r.setup, {})[0].children.at(-1).children.find((n) => n.id === 'settings').children.find((n) => n.id === 'loads');   // Loads is a dropdown under Analysis Settings
+assert.equal(loadsGrp.children.find((n) => n.id === 'load/0').state, 'warn');
+assert.equal(loadsGrp.state, 'warn');
+assert.ok(M.buildTree(M.defaultSetup({}), {})[0].children.at(-1).children.find((n) => n.id === 'settings').children.find((n) => n.id === 'supports').children.length === 0);
+{
+  // Materials: one row per body, "<body> · <material>"; a row selects its body's material
+  const cs2 = load('conn-bolt-01');
+  const mat = M.buildTree(cs2, {}).flatMap(function f(n) { return [n, ...(n.children || []).flatMap(f)]; }).find((n) => n.id === 'material');
+  assert.ok(mat.children.some((n) => n.id === 'material/part' && / · /.test(n.label)), JSON.stringify(mat.children));
+  for (const m of cs2.mating_parts || []) assert.ok(mat.children.some((n) => n.label === `${m.name} · ${m.material?.name || 'not set'}`), m.name);
+  assert.equal(M.details(cs2, 'material/part').title, 'Material');   // the row opens the Materials details
+  assert.equal(M.details(cs2, 'material/mp/0').title, cs2.mating_parts[0].name);   // a mating row opens that part's details
+}
 
 // steps: with no loads yet, the first Load Step makes ONE step; with loads they move into Step 1 and a second is added
 r = M.insert(M.defaultSetup({}), 'step');
-assert.deepEqual(r.setup.steps.map((x) => x.name), ['Step 1']);
+assert.deepEqual(r.setup.steps.map((x) => x.name), ['Load case 1']);
 assert.equal(r.nodeId, 'step/0');
 assert.equal(M.insert(r.setup, 'step').nodeId, 'step/1');
 let s =M.insert(M.defaultSetup({}), 'force', { faces: [1] }).setup;
 r = M.insert(s, 'step');
 assert.equal(r.nodeId, 'step/1');
-assert.deepEqual(r.setup.steps.map((x) => x.name), ['Step 1', 'Step 2']);
+assert.deepEqual(r.setup.steps.map((x) => x.name), ['Load case 1', 'Load case 2']);
 assert.equal(r.setup.steps[0].loads.length, 1);
 assert.ok(!('loads' in r.setup));
 r = M.insert(r.setup, 'pressure', { faces: [2], nodeId: 'step/0' });
@@ -114,7 +126,7 @@ assert.equal(r.nodeId, 'step/0/load/1');
 r = M.insert(r.setup, 'pressure', { faces: [2] });
 assert.equal(r.nodeId, 'step/1/load/0');
 r = M.insert(r.setup, 'step');
-assert.equal(r.setup.steps[2].name, 'Step 3');
+assert.equal(r.setup.steps[2].name, 'Load case 3');
 r = M.remove(r.setup, 'step/2');
 assert.equal(r.setup.steps.length, 2);
 const dup = M.duplicate(r.setup, 'step/0/load/0');
@@ -302,9 +314,10 @@ assert.deepEqual(Object.keys(M.normalize({ analysis: 'static' }).probes), ['vm_m
   assert.ok(!(stepOpts(b) || []).includes('preload'));
   b = M.insert(b, 'bolt').setup;
   assert.ok((stepOpts(b) || []).includes('preload'));
-  // blank stiffness never reaches the engine
+  // a contact's stiffness: null (auto) is kept as loaded, so a save does not drop the field
   let c = M.insert(M.defaultSetup({}), 'contact').setup;
-  assert.ok(!('stiffness' in M.toEngine(c).connections[0]));
+  assert.equal(M.toEngine(c).connections[0].stiffness, null);
+  assert.ok('stiffness' in M.toEngine(c).connections[0]);
   // remove then add the Safety Factor definition
   let e = M.defaultSetup({ props: { bbox: [[0, 0, 0], [10, 10, 10]] }, brief: { material: '6061-T6', sf_required: 2 } });
   assert.ok(M.details(e, 'criteria').actions.some((a) => a.id === 'delete'));
@@ -431,7 +444,8 @@ console.log('ok');
   assert.equal(M.details(s, 'bc/0', {}).actions[0].label, 'Suppress');
   const back = M.setSuppressed(off, 'bc/0', false).setup;
   assert.equal('suppressed' in back.bcs[0], false);
-  assert.equal(M.toEngine(back).bcs.length, 1);
+  assert.equal(M.toEngine(back).bcs.length, 0);   // still waiting for its face: the engine would reject it, so it is not sent
+  assert.equal(M.toEngine({ ...back, bcs: [{ ...back.bcs[0], region: { faces: [1] } }] }).bcs.length, 1);
   const noLoad = M.setSuppressed(s, 'load/0', true).setup;
   assert.match(M.noLoadWhy(noLoad), /No load defined/);
   assert.equal(M.toEngine(noLoad).loads.length, 0);
@@ -582,7 +596,7 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
   assert.deepEqual(M.validate(fs), []);
   const t = M.buildTree(fs, { results: fr, frame: true }), flat = (ns) => ns.flatMap((n) => [n, ...flat(n.children || [])]), all = flat(t);
   assert.ok(!all.some((n) => n.state === 'error' || n.state === 'warn' || n.state === 'nogeo'), JSON.stringify(all.filter((n) => n.state !== 'ok' && n.state !== 'solved')));
-  assert.ok(all.some((n) => n.id === 'buckling' && n.state === 'solved') && all.some((n) => n.label === 'Frame · 4 nodes, 3 members') && all.filter((n) => n.icon === 'fixed').length === 2);
+  assert.ok(all.some((n) => n.id === 'buckling' && n.state === 'solved') && all.some((n) => n.label === 'Frame · 4 nodes, 3 members') && all.filter((n) => n.id.startsWith('frame/support/')).length === 2);
   assert.ok(!all.some((n) => /^(geometry|mesh)$/.test(n.id)), 'a frame has no Geometry or Mesh node');
   const da = M.details(fs, 'analysis', { results: fr, frame: true });
   assert.equal(da.title, 'Frame (beam elements)');
@@ -620,7 +634,22 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
 { // r10 F3: the Overall line names every failed check (layer check, mesh), not only DFM
   const r = { analysis: 'static', pass: false, converged: false, sf: { value: 2.8457, required: 2, pass: true }, fdm: { n_min: 1.3966, required: 1.5, pass: false } };
   assert.deepEqual(M.failReasons(r, { pass: false, violations: [{}, {}], process: 'am_fdm' }), ['layer SF 1.4 below 1.5 (across print layers)', 'mesh not converged', 'DFM: 2 Hard Rule violations for am_fdm']);
-  assert.equal(M.overallLine(r, false, '', null), 'Overall: **FAIL** (layer SF 1.4 below 1.5 (across print layers); mesh not converged)');
+  assert.equal(M.overallLine(r, false, '', null), 'Overall: **Not proven yet: refine the mesh** (layer SF 1.4 below 1.5 (across print layers); mesh not converged)');
+  // Q1/Q2: the first line follows the engine's stop (status.js notProven), the engine's stop_reason is the next line, unchanged
+  const mp = (stop, stop_reason) => ({ ...r, mesh_passes: { run: 3, max: 3, proven: false, stop, stop_reason } });
+  const first = (x) => M.overallLine(x, false, '', null).split('\n');
+  assert.equal(first(mp('node_limit', 'the next pass would need 32,346 nodes'))[0], 'Overall: **Not proven yet: node limit reached** (layer SF 1.4 below 1.5 (across print layers); mesh not converged)');
+  assert.equal(first(mp('node_limit', 'the next pass would need 32,346 nodes'))[1], 'the next pass would need 32,346 nodes');
+  assert.match(first(mp('singular', 'peak keeps growing'))[0], /^Overall: \*\*Not proven yet: singular peak\*\*/);
+  assert.match(first(mp('stalled', 'x'))[0], /^Overall: \*\*Not proven yet: result still changing\*\*/);
+  assert.match(first(mp('pass_cap', 'x'))[0], /^Overall: \*\*Not proven yet: refine the mesh\*\*/);
+  assert.equal(first(mp(null, null)).length, 1);
+  // the advice no longer tells the user to refine by hand what the Full check already did
+  assert.match(M.refineAdvice(mp('singular', 'x')), /will not settle this peak/);
+  assert.doesNotMatch(M.refineAdvice(mp('singular', 'x')), /smaller Element size/);
+  assert.match(M.refineAdvice(mp('pass_cap', 'x')), /already refined the mesh by itself \(3 of 3 passes\)/);
+  assert.match(M.refineAdvice(mp('node_limit', 'x')), /Face Sizing/);
+  assert.match(M.refineAdvice({ converged: false }), /a smaller Element size/);   // no engine passes (an older result): the default advice stays
   assert.equal(M.overallLine({ analysis: 'static', pass: true, sf: { value: 3, required: 2, pass: true } }, false), 'Overall: **PASS**');
   console.log('overall line fail reasons: PASS');
 }
@@ -655,7 +684,7 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
   const s = load('cantilever-01'), reg = Object.keys(s.regions || {})[0];
   s.loads = [...(s.loads || []), { type: 'distributed', region: reg ?? null, vector: [0, 0, -100] }];
   const flatL = (tr) => tr.flatMap((n) => [n.label, ...flatL(n.children || [])]);
-  assert.ok(flatL(M.buildTree(s, {})).includes('Distributed force'), JSON.stringify(flatL(M.buildTree(s, {}))));
+  assert.ok(flatL(M.buildTree(s, {})).includes('Force'), JSON.stringify(flatL(M.buildTree(s, {}))));
   assert.ok(flatL(M.buildTree(load('conn-bolt-01'), {})).includes('Force (rigid)'));
   console.log('distributed force label: PASS');
 }
@@ -757,11 +786,11 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
 { // r16 F6: near the account's node limit the convergence advice says to refine locally, not "a smaller mesh.size_mm"
   const near = { converged: false, mesh: { max_nodes: 500000 }, levels: { coarse: { nodes: 190635 }, fine: { nodes: 409146 } } };
   assert.match(M.refineAdvice(near), /limit of 500,000 nodes/);
-  assert.match(M.refineAdvice(near), /mesh\.local/);
-  assert.match(M.failAdvice(near), /mesh\.local/);
-  assert.doesNotMatch(M.failAdvice(near), /a smaller mesh\.size_mm/);
+  assert.match(M.refineAdvice(near), /Face Sizing entries/);
+  assert.match(M.failAdvice(near), /Face Sizing entries/);
+  assert.doesNotMatch(M.failAdvice(near), /refine the mesh \(a smaller Element size/);
   const far = { converged: false, mesh: { max_nodes: 500000 }, levels: { coarse: { nodes: 20000 }, fine: { nodes: 60000 } } };
-  assert.match(M.refineAdvice(far), /a smaller mesh\.size_mm/);
+  assert.match(M.refineAdvice(far), /a smaller Element size/);
   console.log('r16 F6 refine advice within the node limit: PASS');
 }
 

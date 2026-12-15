@@ -37,7 +37,7 @@ const find = (nodes, id) => { for (const n of nodes) { if (n.id === id) return n
   const lim = M.nodeLimit({ state: 'failed', by: 'agent', rc: 5, code: 'node_limit', limit: { level: 'fine', nodes: 873886, cap: 500000, size_mm: 2.5 } });
   assert.match(lim.why, /over the node limit of 500,000/);
   assert.equal(lim.size, 2.5);
-  assert.match(lim.next, new RegExp(`mesh\\.size_mm ${lim.size} mm\\)`));
+  assert.match(lim.next, new RegExp(`Element size ${lim.size} mm\\)`));
 }
 // F4: a DFM fail fails the Analysis step (no optimisation) and Done; after an optimisation it belongs to Optimize
 {

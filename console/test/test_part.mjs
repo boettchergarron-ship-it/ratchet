@@ -63,15 +63,20 @@ const sp = src.split('\n').find((l) => l.startsWith('const startPrompt = '));
 assert.ok(sp, 'startPrompt definition found');
 const startPrompt = new Function('P', `${sp.replace(/;\s*(\/\/.*)?$/, '')}; return startPrompt();`)('abc-123');
 assert.equal(startPrompt, 'Use the Ratchet connector. Call get_workflow, then call create_upload(part_id=abc-123) and run the design loop for this part.');
-assert.match(src, /startNow \? startPrompt\(\) :/, 'hand-off box shows startPrompt when the part is new');
+assert.match(src, /aiPromptNow = [^\n]*\? startPrompt\(\) : continuePrompt\(\)/, 'hand-off box and More > Copy AI prompt show startPrompt when the part is new');
 
-// Rocker 14: an answered row is titled with its Question text; the reopenable newest row is class answered, not locked
+// Rocker 14: an answered row is titled with its Question text; every answered row is class locked (questions are read-only, P5)
 const qt = src.split('\n').find((l) => l.startsWith('const qTitle = '));
 assert.ok(qt, 'qTitle definition found');
 const qTitle = new Function('GLABEL', 'sent', `${qt.replace(/;\s*(\/\/.*)?$/, '')}; return qTitle;`)({}, (s) => s);
 assert.equal(qTitle({ text: 'Which faces hold the part?', step: 'setup' }), 'Which faces hold the part?'); // the heading keeps the question mark, as the body does (r4 F18)
-assert.match(src, /n\.className = 'q ' \+ \(q\.answer \? \(ro \? 'answered' : 'locked'\) : 'open'\);/, 'reopenable row is class answered');
+assert.match(src, /n\.className = 'q ' \+ \(q\.answer \? 'locked' : 'open'\);/, 'answered row is class locked');
+// P5: the console shows questions read-only: no Reopen, no reason box, no Send change
+assert.doesNotMatch(src, /data-reopen|data-send-change|Reopen this gate/, 'no Reopen or change form in the console');
+assert.match(src, /Answer in your AI chat/, 'the card points to the AI chat');
 assert.match(src, /qTitles\[q\.id\] = qTitle\(q\);/, 'row titles come from the Question text');
+assert.match(src, /function addFastener\(T, fg, c, ends, cs, i\)/, 'bolts and pins get steel fastener solids');
+assert.match(src, /localStorage\.getItem\('loop-fasteners'\) !== '0'/, 'Show fasteners defaults on and is saved in localStorage');
 
 // Brake 16: an answered Question changed by an applied Note names the Note as n-001 (the id as stored)
 assert.match(src, /Changed by Note \$\{esc\(by\[by\.length - 1\]\.id\)\}/, 'changed-by line shows the Note id as stored');
@@ -79,7 +84,7 @@ assert.match(src, /Changed by Note \$\{esc\(by\[by\.length - 1\]\.id\)\}/, 'chan
 // Brake 14: an answer held in the undo window is sent on navigation (pagehide resolves the hold; the send uses keepalive)
 assert.match(src, /window\.addEventListener\('pagehide', onHide\)/, 'hold listens for pagehide');
 assert.match(src, /const onHide = \(\) => done\(false\);/, 'pagehide ends the hold so the send runs');
-assert.match(src, /await api\(url, \{ method: 'POST'.*keepalive: true \}\);/, 'answer send uses keepalive');
+assert.doesNotMatch(src, /answer.*keepalive: true/, 'no console answer send: questions are answered in the AI chat');
 assert.match(src, /window\.addEventListener\('beforeunload', \(e\) => \{ if \(!leaving && unsentWork\(\)\)/, 'unsent work warns before unload');
 
 // Brake 10: the legend cap at desktop widths leaves room for the stale strip (top up to 44px) and a 12px bottom gap
@@ -120,17 +125,11 @@ assert.match(repSrc, /c\.trim\(\) === 'None'/, 'report table None cells read unl
 // round 9 F7: the report summary carries the lowest natural frequency, named f1 (lower case) as the table names it
 assert.match(repSrc, /rows\.push\(\['Lowest frequency', `\$\{f2\(mv\)\} Hz \(\$\{mk\}\)`\]\)/, 'report summary lowest frequency card');
 
-// r13 F4: one pressure label per load, not one per wetted face
-assert.match(src, /let pShown = false;/, 'pressure label flag per load');
-assert.match(src, /ld\.type === 'pressure' && Number\.isFinite\(pv\) && !pShown\) \{ label = /, 'pressure label only while no label is shown');
-// r13 F5: the 409 text reaches the user even when the card was re-rendered; the toast comes before the null-safe .err write
-{
-  const catchAt = src.indexOf("await api(`/api/parts/${encodeURIComponent(P)}/answers/${q.id}/reopen`");
-  assert.ok(catchAt > 0, 'reopen request found');
-  const block = src.slice(catchAt, src.indexOf('tick(); } // r7 F4', catchAt));
-  assert.match(block, /toast\(er\.message, \{ kind: 'error', ms: 9000 \}\);\s*const ep = n\.querySelector\('\.err'\); if \(ep\) ep\.textContent = er\.message;/, 'reopen error: toast first, null-safe .err');
-  assert.ok(!/n\.querySelector\('\.err'\)\.textContent/.test(src), 'no unguarded .err write left');
-}
+// no text in the 3D BC glyphs: no magnitude label sprite on a pressure or a force
+assert.doesNotMatch(src, /makeLoadLabel|pShown|fillText\(text/, 'no BC text label sprites');
+// P5: questions are read-only in the console, so no reopen request is sent (the old r13 F5 reopen error path is gone)
+assert.doesNotMatch(src, /answers\/\$\{q\.id\}\/reopen/, 'no reopen request in the console');
+assert.ok(!/n\.querySelector\('\.err'\)\.textContent/.test(src), 'no unguarded .err write left');
 // r13 F9: a viz file without faces data waits instead of throwing in splitByFace
 assert.match(src, /if \(!Array\.isArray\(data\?\.vertices\) \|\| !data\.vertices\.length \|\| !Array\.isArray\(data\?\.triangles\)/, 'ensureViewer guards missing faces data before buildMesh');
 assert.match(src, /vizKey = null; vizTag = null;\s*\n\s*vmsg\('The 3D view has no face data yet/, 'missing faces data resets the viewer key so a retry reloads');
@@ -153,19 +152,8 @@ assert.match(src, /const isSfF = \(f\) => f === 'sf' \|\| f === 'fatigue_n' \|\|
 // r13 F18: at the report gate the next step is Done, not "Next gate: Report"
 assert.match(src, /nxt && nxt === GATES\[cur\]\s*\n\s*\? ' Next: Done, once you sign this gate off\.'/, 'report gate says next is Done');
 
-// r12 F12: one reopen rule on every surface, the exact sentence; F8: before an answer the same rule reads as a future rule
-{
-  const rr = src.split('\n').find((l) => l.startsWith('const REOPEN_RULE = '));
-  assert.ok(rr, 'REOPEN_RULE line found');
-  const REOPEN_RULE = new Function('REOPEN_UNTIL', `${rr.replace(/;\s*(\/\/.*)?$/, '')}; return REOPEN_RULE;`)('until the agent asks its next question or moves past the next gate');
-  assert.equal(REOPEN_RULE, 'You can reopen your newest answer until the agent asks its next question or moves past the next gate.');
-  assert.ok(!/Only the answer to the newest question/.test(src), 'old reopen sentence gone');
-  const rf = src.split('\n').find((l) => l.startsWith('const reopenFuture = '));
-  const reopenFuture = new Function('REOPEN_UNTIL', 'REOPEN_RULE', `${rf.replace(/;\s*(\/\/.*)?$/, '')}; return reopenFuture;`)(
-    'until the agent asks its next question or moves past the next gate', REOPEN_RULE);
-  assert.equal(reopenFuture(), 'Once you answer, you can reopen your newest answer until the agent asks its next question or moves past the next gate.');
-  assert.match(src, /esc\(reopenFuture\(\)\)\}<\/span>/, 'unanswered card shows the future rule');
-}
+// P5: the reopen rule is gone from every surface (questions are read-only in the console)
+assert.doesNotMatch(src, /REOPEN_RULE|reopenFuture|REOPEN_UNTIL|reopenUntil/, 'no reopen rule text or helpers left');
 // r12 F6: Optimize never reads Passed when its confirming solve or DFM check failed; Analysis keeps its own verdict
 // F6: after an optimise run the Analysis step reads the static verdict kept in static_results, Optimize reads results
 {
@@ -201,19 +189,19 @@ assert.match(src, /uy: \['Displacement uy', 'len'\]/, 'uy legend');
 
 console.log('test_part.mjs: all assertions passed');
 
-// F2: canReopen picks the newest answer by answer time ('at'), not question order
-{
-  const s = src.slice(src.indexOf('function canReopen'), src.indexOf('// how long the newest answer stays reopenable'));
-  const mk = (st) => new Function('lastSetup', 'lastSt', 'GATES', 'newestAnswerId', 'seqOf', `${s}; return canReopen;`)(null, st, ['brief', 'setup', 'cad', 'analysis', 'report', 'done'], newestAnswerId, seqOf);
-  const can = mk({ gate: 'setup' });
-  const qs = [1, 2, 3, 4].map((i) => ({ id: `q-00${i}`, step: 'setup', answer: { at: `2026-12-11T15:21:${{ 1: 5, 3: 7, 4: 9, 2: 10 }[i] < 10 ? '0' : ''}${{ 1: 5, 3: 7, 4: 9, 2: 10 }[i]}` } }));
-  assert.equal(can(qs[1], qs), true, 'q-002 answered last: reopenable');
-  assert.equal(can(qs[3], qs), false, 'q-004 asked last but answered earlier: locked');
-  assert.equal(can(qs[0], qs), false);
-}
+// P5: canReopen is removed; the newest-answer helper stays exported from fea-model.js for other readers
+assert.doesNotMatch(src, /canReopen/, 'no canReopen left in the part page');
 // F4: the convergence table fills the lowest bf column from level.buckle.factor; F7/F18/F16/F8 wired
 assert.match(src, /x === 'lowest_bf' \? l\.buckle\?\.factor/);
 assert.match(src, /r\.converged === false \? ' · mesh not converged'/);
 assert.equal((src.match(/tension and shear across the layers/g) || []).length, 0, 'one Layer SF card');
 assert.match(src, /fatigue n \$\{fmtSf\(r\.fatigue\.n_min\)\}/);
 assert.match(src, /bg \? 'Buckling factor' : 'Safety factor'/);
+// item 2: where the server refuses a STEP upload (AI-written cad/part.py), the empty card explains instead of offering an upload
+assert.match(src, /const cadOwned = window\.__canStep === false && !frame;/, 'empty card detects an AI-owned CAD (upload refused)');
+assert.match(src, /so an uploaded STEP file would be rebuilt over: each run regenerates the model from that script\. To change the shape, ask your AI to edit cad\/part\.py/, 'AI-owned CAD card says to edit cad/part.py');
+assert.match(src, /cadOwned \? ownNote : 'Next: upload your STEP file/, 'sl branch swaps the upload hint for the AI-owned note');
+// Q3: one button adds the connection's region to criteria.exclude (saved setup and its console copy) and starts the same kind of run
+assert.match(src, /Exclude this zone and re-evaluate/, 'singular-peak banner has the one exclude button');
+assert.match(src, /exclude: \[\.\.\.\(s\.criteria\?\.exclude \|\| \[\]\), sing\.raw\]/, 'the button adds connection_region to criteria.exclude');
+assert.match(src, /bnd\.solve\?\.mode === 'coarse' \? 'coarse' : 'full'/, 'the new run is the same kind as the last one');

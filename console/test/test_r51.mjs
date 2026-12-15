@@ -75,8 +75,8 @@ assert.equal(M.viewLabel('stress', 'Stress', false), 'Stress');
 // item 11: the node-limit next line names the size range from the limit fields, at two different sizes
 {
   const at = (size, lo) => M.nodeLimit({ code: 'node_limit', limit: { level: 'fine', nodes: 900000, cap: 500000, size_mm: size, lo_mm: lo } }).next;
-  assert.match(at(2.5, 1), /mesh\.size_mm 2\.5 mm; any size from 1 to 2\.5 mm will likely run/);
-  assert.match(at(4, 1.5), /mesh\.size_mm 4 mm; any size from 1\.5 to 4 mm will likely run/);
+  assert.match(at(2.5, 1), /Element size 2\.5 mm; any size from 1 to 2\.5 mm will likely run/);
+  assert.match(at(4, 1.5), /Element size 4 mm; any size from 1\.5 to 4 mm will likely run/);
   assert.doesNotMatch(at(4, undefined), /any size from/, 'no lo_mm, no range');
 }
 console.log('test_r51: all assertions passed');

@@ -1,21 +1,19 @@
-import { toast, shortcuts, palette, loopHelp, HELP_TOPICS } from './kb.js';
-import { stall, logLine, QTITLE, changeStatus } from './status.js';
+import { toast, shortcuts, palette, loopHelp, HELP_TOPICS, copied } from './kb.js';
+import { notProven as notProvenLine, stall, logLine, QTITLE, changeStatus } from './status.js';
 import { stageOf, nodeLimit, solveErrWord } from './fea-model.js';
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { $, esc } from './status.js';
 
 // the picker lists the materials.py library (GET /api/materials, the list list_materials serves), shown in GPa, MPa and g/cm^3
 // lib: the materials.py key a chip inserts (the same key the MCP and the setup resolve); Z: the layer strength of a printed material
 const MATERIALS = [];
 const setMaterials = (list) => {
   MATERIALS.length = 0;
-  MATERIALS.push(...list.map((m) => ({ name: m.key, lib: m.key, E: +(m.E_MPa / 1000).toPrecision(4), Sy: m.yield_MPa, rho: m.density_t_mm3 * 1e9, Z: m.z_strength_MPa ?? null })));
+  MATERIALS.push(...list.map((m) => ({ name: m.key, family: m.family || m.key, lib: m.key, E: +(m.E_MPa / 1000).toPrecision(4), Sy: m.yield_MPa, rho: m.density_t_mm3 * 1e9, Z: m.z_strength_MPa ?? null })));
 };
 
 const unitSel = $('units');
 const matInput = $('material');
 const matProps = $('mat-props');
-const matPresets = $('mat-presets');
 
 const renderMatProps = () => {
   if (!matInput || !matProps) return;
@@ -40,22 +38,16 @@ const renderMatProps = () => {
   }
 };
 
-if (matPresets && matInput) {
-  matPresets.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-mat]');
-    if (!b) return;
-    matInput.value = b.dataset.mat;
-    matInput.dispatchEvent(new Event('input', { bubbles: true }));
-    renderMatProps();
-  });
-  matInput.addEventListener('input', renderMatProps);
-  // the list comes from the server's library; the chips and the datalist are drawn once it lands
+if (matInput) {
+  matInput.addEventListener('change', renderMatProps);
+  // the list comes from the server's library; the dropdown's options are drawn once it lands (type a letter to jump to a material)
   fetch('/api/materials', { headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : [])).then((list) => {
     setMaterials(Array.isArray(list) ? list : []);
-    const dl = $('mat-list'); if (dl) dl.innerHTML = MATERIALS.map((m) => `<option value="${esc(m.lib)}"></option>`).join('');
-    matPresets.innerHTML = MATERIALS.map((m) => `<button type="button" class="preset-chip" data-mat="${esc(m.lib)}" title="${esc(m.lib)}">${esc(m.name)}</button>`).join('');
+    const keep = matInput.value;
+    matInput.innerHTML = MATERIALS.map((m) => `<option value="${esc(m.lib)}">${esc(m.family.charAt(0).toUpperCase() + m.family.slice(1))}</option>`).join('');
+    if (MATERIALS.some((m) => m.lib === keep)) matInput.value = keep;
     renderMatProps();
-  }).catch(() => { /* offline: the picker stays empty; the material name can still be typed */ });
+  }).catch(() => { /* offline: the dropdown keeps its default material */ });
 }
 
 const PROCESSES = [
@@ -96,7 +88,7 @@ if (unitSel) {
 
 // structured load rows (force in the selected unit, direction), folded into load_cases on submit
 function forceUnit() { return !unitSel || unitSel.value === 'si' ? 'N' : 'lbf'; }
-// no preselected direction: a silent -Z was unexpected, so the user picks it
+// every row starts on "Pick direction": a direction is never chosen for the user
 // "Set later" is for a part with no model yet, whose axes the user cannot see; the brief then says the direction is open
 const LC_DIRS = [['', 'Pick direction'], ['?', 'Set later (no model yet)'], ['-Z', '−Z (down)'], ['+Z', '+Z (up)'], ['-X', '−X'], ['+X', '+X'], ['-Y', '−Y'], ['+Y', '+Y']];
 function addLoadRow() {
@@ -179,7 +171,8 @@ const stageHtml = (p, waiting) => {
 // the stage a part sits under in the pipeline and the gate filter: Done holds every Complete part (a "Done at X" part too),
 // and no finished part sits under a stage's current-stage dot. A part at the Done gate that is not Complete (Below SF, unverified,
 // re-run needed) still sits at Done: every part is in exactly one node, so the nodes add up to All
-const inGate = (p, g) => (g === 'done' ? matchF.complete(p) || (p.gate || 'brief') === 'done' : (p.gate || 'brief') === g && !matchF.complete(p));
+// one meaning of Done everywhere: the Done chip's count (matchF.complete), so the pipeline's Done number and the chip agree
+const inGate = (p, g) => (g === 'done' ? matchF.complete(p) : (p.gate || 'brief') === g && !matchF.complete(p));
 const pipeHtml = (parts) => GATES.map((g) => {
   const at = parts.filter((p) => inGate(p, g));
   // the Done node's count includes its unverified runs (Done · unverified, at the Done gate); the label says how many
@@ -188,7 +181,8 @@ const pipeHtml = (parts) => GATES.map((g) => {
   const run = at.some((p) => isMine(p) && p.state === 'running');
   const stl = at.filter((p) => isStalled(p)).length;
   const cls = wait ? ' is-wait' : stl ? ' is-stall' : run ? ' is-run' : g === 'done' && (at.length || unv) ? ' is-fin' : at.length ? ' is-on' : ' is-zero';
-  const inner = `<span class="pn-c">${at.length}${unv ? ` <span class="pn-unv">incl. ${unv} unverified</span>` : ''}</span><span class="pn-node"><span class="pn-dot"></span></span><span class="pn-l">${esc(gateLabel(g))}</span>${stl && !wait ? `<span class="pn-stall">${stl} stalled</span>` : ''}<span class="sr-only"> ${at.length === 1 ? '1 part' : `${at.length} parts`}${unv ? `, ${unv} unverified` : ''}${stl ? `, ${stl} stalled` : ''}</span>`;
+  // an empty stage shows no number and reads "empty", so six "0 parts" do not shout as loud as a stage that holds parts
+  const inner = `<span class="pn-c">${at.length || unv ? at.length : '&nbsp;'}${unv ? ` <span class="pn-unv">incl. ${unv} unverified</span>` : ''}</span><span class="pn-node"><span class="pn-dot"></span></span><span class="pn-l">${esc(gateLabel(g))}</span>${stl && !wait ? `<span class="pn-stall">${stl} stalled</span>` : ''}<span class="sr-only">${!at.length && !unv ? '' : at.length === 1 ? ' 1 part' : ` ${at.length} parts`}${unv ? `, ${unv} unverified` : ''}${stl ? `, ${stl} stalled` : ''}</span>`;
   return `<li class="pn${cls}">${at.length || unv ? `<button type="button" class="pn-b" data-g="${g}" aria-pressed="false">${inner}</button>` : `<div class="pn-b">${inner}</div>`}</li>`;
 }).join('');
 // the reason a solve failed, read from each failed part's solve record (the list itself carries no message); set in loadParts
@@ -219,6 +213,8 @@ const rowHtml = (p) => {
   const bt = isAns(p) && p.change_gate ? changeStatus(p.change_gate, gateLabel(p.change_gate))
     : p.state === 'queued' ? stateLabel('queued')
     : p.needs_rerun && p.state !== 'running' ? (p.rerun_requested ? 'Re-run requested' : 'Re-run needed')
+    // an unconverged mesh: the SF is not reliable, so the row never reads Pass or Fail beside it (server verdict_summary sets unproven)
+    : p.unproven && p.state !== 'running' && !isAgentNext(p) ? notProvenLine(p.unproven_stop)
     // a finished run below its required SF fails like a DFM or mesh failure, whatever its state: isBelow is the chip's test
     : p.sf_pass === false && (p.state === 'failed' || isBelow(p)) ? `Below SF (${Number(p.sf).toFixed(2)}${p.sf_req != null ? ` of ${p.sf_req}` : ''}${p.res_pass === false && p.res_why ? `; ${p.res_why}` : ''}${p.dfm_pass === false ? `; DFM${p.dfm_n ? `: ${p.dfm_n} ${p.dfm_n === 1 ? 'violation' : 'violations'}` : ''}` : ''})`   // every other failed check too, as list_parts names them
     // every fail reason, as list_parts and the report name them (mesh not converged and DFM, not DFM alone)
@@ -246,12 +242,14 @@ const rowHtml = (p) => {
     ? `<span class="badge b-waiting">Waiting on you (${q})</span>`
     : isAns(p) && p.change_gate ? `<span class="badge b-answered">Changes requested · ${esc(gateLabel(p.change_gate))}${aiOn ? '' : ' · AI not connected'}</span>`
     : isAns(p) ? `<span class="badge b-answered">${ansText()}</span>`
-    : `<span class="badge ${stl ? 'b-stall' : isNoModel(p) ? 'b-nomodel' : isUnver(p) ? 'b-unverified' : /^(Below SF|Fail) \(/.test(bt) ? 'b-failed' : `b-${esc(p.state)}`}${bt === PAUSED ? ' b-paused' : ''}"${bt === PAUSED ? ` title="${PAUSED_TIP}"` : stl ? ` title="${esc(stl.title)}"` : ''} data-step="${esc(gateLabel(p.gate))}"${solveData}>${esc(bt)}</span>`;
+    : `<span class="badge ${stl ? 'b-stall' : isNoModel(p) ? 'b-nomodel' : isUnver(p) || /^Not proven/.test(bt) ? 'b-unverified' : /^(Below SF|Fail) \(/.test(bt) ? 'b-failed' : `b-${esc(p.state)}`}${bt === PAUSED ? ' b-paused' : ''}"${bt === PAUSED ? ` title="${PAUSED_TIP}"` : stl ? ` title="${esc(stl.title)}"` : /^Not proven/.test(bt) && p.sf != null ? ` title="Safety factor ${Number(p.sf).toFixed(2)} (estimate) is not proven until the mesh is refined"` : ''} data-step="${esc(gateLabel(p.gate))}"${solveData}>${esc(bt)}</span>`;
   // Time text is filled in by refreshTimes() so the row signature ignores "ago" changes.
   // a solve error is dated by its run's start (the feed's "Run N · started" line), not the part's last update
   const when = p.state === 'failed' && p.runAt ? p.runAt : p.updated;
   const upd = when
     ? `<time class="upd" datetime="${esc(when)}" title="${esc(when)}"></time>` : '<span class="upd"></span>';
+  // a trusted pass with files to send can go to a shop straight from the list
+  const canMake = isMine(p) && !p.archived && p.state === 'done' && p.sf_pass === true && !p.needs_rerun && !p.unproven && p.dfm_pass !== false && p.res_pass !== false && !isUnver(p) && !isNoModel(p) && p.make?.files?.length;
   return `
       <li data-part="${esc(p.part)}"><a href="part.html?p=${encodeURIComponent(p.part)}">
         <span class="main">
@@ -262,7 +260,7 @@ const rowHtml = (p) => {
         ${stageHtml(p, isW(p))}
         <span class="meta">${badge}</span>
         <span class="upd-wrap">${upd}<span class="chev" aria-hidden="true">›</span></span>
-      </a>${p.archived ? `<button type="button" class="sm unarch" data-unarch="${esc(p.part)}" aria-label="Unarchive ${esc(p.title)}">Unarchive</button>` : ''}<button type="button" class="copy-link" data-copy="${esc(p.part)}" aria-label="Copy link to ${esc(p.title)}" title="Copy link"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2.5-2.5a2.5 2.5 0 0 0-3.5-3.5L8 4.5M9.5 6.5a2.5 2.5 0 0 0-3.5 0L3.5 9a2.5 2.5 0 0 0 3.5 3.5L8 11.5"/></svg></button></li>`;
+      </a>${canMake ? `<button type="button" class="sm make" data-make="${esc(p.part)}" aria-label="Get ${esc(p.title)} made">Get it made</button>` : '<span class="make"></span>'}<button type="button" class="copy-link" data-copy="${esc(p.part)}" aria-label="Copy link to ${esc(p.title)}" title="Copy link"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2.5-2.5a2.5 2.5 0 0 0-3.5-3.5L8 4.5M9.5 6.5a2.5 2.5 0 0 0-3.5 0L3.5 9a2.5 2.5 0 0 0 3.5 3.5L8 11.5"/></svg></button>${p.archived ? `<button type="button" class="sm unarch" data-unarch="${esc(p.part)}" aria-label="Unarchive ${esc(p.title)}">Unarchive</button>` : `<button type="button" class="sm arch" data-arch="${esc(p.part)}" aria-label="Archive ${esc(p.title)}">Archive</button>`}</li>`;
 };
 
 const svgi = (d) => `<svg class="ev-i" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -279,9 +277,9 @@ const evIcon = (m) => /waiting on|question|posted q|q-?\d/i.test(m) ? ICON.q
 const EMPTY_HTML = `<li class="empty-state">
         <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4 34 12v16L20 36 6 28V12z"/><path d="M6 12l14 8 14-8M20 20v16"/></svg>
         <p class="es-title">No parts yet</p>
-        <p class="es-sub">Create a part here, or ask your AI to start one (see Your AI below). Its questions and results show up here.</p>
+        <p class="es-sub">Create a part here, or ask your AI to start one. Its questions and results show up here. Start with New part; connecting an AI is optional.</p>
         <button type="button" class="primary" id="emptynew">New part</button>
-        <button type="button" class="sm" id="emptyai">Set up your AI</button>
+        <button type="button" class="sm" id="emptyai">Set up your AI (optional)</button>
       </li>`;
 
 const refreshTimes = () => {
@@ -386,7 +384,7 @@ const PREF_KEY = 'loop-home-prefs';
 let dense = false;
 const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify({ f: statusF, sk: sortKey, sd: sortDir, dense })); } catch { /* storage unavailable */ } };
 const applyDense = () => { $('home').classList.toggle('dense', dense); $('density').setAttribute('aria-pressed', dense); };
-const toggleDense = () => { dense = !dense; applyDense(); savePrefs(); toast(dense ? 'Compact rows' : 'Comfortable rows'); };
+const toggleDense = () => { dense = !dense; applyDense(); savePrefs(); };
 try {
   const pr = JSON.parse(localStorage.getItem(PREF_KEY)) || {};
   if (Object.hasOwn(matchF, pr.f)) statusF = pr.f;
@@ -403,7 +401,7 @@ let nArch = 0;
 let filtIds = [];
 $('filtnote-ai').addEventListener('click', async () => {
   const txt = `Use the Ratchet connector. Call get_workflow, then continue ${filtIds.length > 1 ? 'these parts' : 'part'}: ${filtIds.join(', ')}.`;
-  try { await navigator.clipboard.writeText(txt); toast(`Prompt for ${filtIds.length} part${filtIds.length > 1 ? 's' : ''} copied: paste it into your AI`, { kind: 'success' }); }
+  try { await navigator.clipboard.writeText(txt); copied($('filtnote-ai')); toast(`Prompt for ${filtIds.length} part${filtIds.length > 1 ? 's' : ''} copied: paste it into your AI`, { kind: 'success' }); }
   catch { toast('Copy failed: your browser blocked the clipboard', { kind: 'error' }); }
 });
 $('filtnote-all').addEventListener('click', () => { statusF = 'all'; renderParts(); document.querySelector('.chip[data-f="all"]')?.focus(); });
@@ -438,8 +436,10 @@ function renderParts() {
     : v.length ? v.map(rowHtml).join('')
     : hidUnder.length ? `<li class="nomatch"><span>No trusted run is below its SF. ${hidUnder.length === 1 ? '1 untrusted run is' : `${hidUnder.length} untrusted runs are`} under Re-run needed, below required: ${hidUnder.map((p) => `<a href="${esc(partUrl(p.part))}">${esc(p.title || p.part)}</a>`).join(', ')}.</span><button type="button" class="sm" id="torerun">Show Re-run needed (${hidUnder.length})</button></li>`
     : archHit.length ? `<li class="nomatch"><span>${archHit.length} archived part${archHit.length > 1 ? 's match' : ' matches'} “${esc(q)}”: ${archHit.map((p) => esc(p.title || p.part)).join(', ')}</span><button type="button" class="sm" id="showarch">Show ${archHit.length > 1 ? 'them' : 'it'}</button><button type="button" class="sm" id="clearf">Clear</button></li>`
-    : `<li class="nomatch"><span>${q ? `No parts match “${esc(q)}”` : 'No parts in this view'}</span><button type="button" class="sm" id="clearf">Clear</button></li>`;
+    : `<li class="nomatch"><span>${q ? `No parts match “${esc(q)}”` : statusF === 'waiting' ? 'No parts are waiting on you' : 'No parts in this view'}</span>${statusF !== 'all' || q || gateF ? '<button type="button" class="sm" id="clearf">Show all</button>' : ''}</li>`;
   if (!v.some((p) => p.part === selId)) selId = '';
+  // an empty view has no rows to label: the column headers and the filtered strip go with them
+  $('parts-head').hidden = !v.length && !!allParts.length;
   $('archmsg').textContent = statusF === 'archived' ? 'Showing archived parts. They are left out of the counts.' : 'Archived parts are hidden from this list and the counts.';
   $('unarchall').hidden = statusF !== 'archived' || nArch < 2; $('unarchall').disabled = false; $('unarchall').textContent = `Unarchive all ${nArch}`;
   if ($('parts').dataset.sig !== html) { $('parts').innerHTML = html; $('parts').dataset.sig = html; }
@@ -453,7 +453,7 @@ function renderParts() {
   document.querySelectorAll('.sort').forEach((b) => { b.dataset.label ||= b.textContent.trim(); b.setAttribute('aria-label', b.dataset.label + (b.dataset.sort === sortKey ? (sortDir > 0 ? ', sorted ascending' : ', sorted descending') : '')); });
   filtEl.parentElement.classList.toggle('has-v', !!q);
   const chipName = document.querySelector(`.chip[data-f="${statusF}"] > span`)?.textContent || statusF;
-  $('filtnote').hidden = statusF === 'all' || !allParts.length;
+  $('filtnote').hidden = statusF === 'all' || !allParts.length || !v.length;
   $('filtnote-t').textContent = `Filtered: ${chipName}`;
   // batch hand-off: one prompt that names every part in this filtered view, for the user's own AI (archived parts are not handed over)
   filtIds = statusF === 'archived' ? [] : v.map((p) => p.part);
@@ -482,8 +482,10 @@ $('parts-head').addEventListener('click', (e) => {
   if (sortKey !== b.dataset.sort) { sortKey = b.dataset.sort; sortDir = 1; } else if (sortDir > 0) sortDir = -1; else sortKey = '';
   renderParts();
 });
+let archToast = null;   // the last "Archived …" notice: an unarchive replaces it
 const partsClick = async (e) => {
   if (e.target.closest('#torerun')) { statusF = 'rerun'; renderParts(); document.querySelector('.chip[data-f="rerun"]')?.focus(); return; }
+  const mk = e.target.closest('[data-make]'); if (mk) { location.href = `part.html?p=${encodeURIComponent(mk.dataset.make)}#get-made`; return; }
   if (e.target.closest('#showarch')) { statusF = 'archived'; gateF = ''; renderParts(); document.querySelector('#parts li[data-part] a')?.focus(); return; }
   if (e.target.closest('#clearf')) { filtEl.value = ''; statusF = 'all'; gateF = ''; renderParts(); filtEl.focus(); return; }
   const u = e.target.closest('[data-unarch], #unarchall');
@@ -497,6 +499,7 @@ const partsClick = async (e) => {
       await setArch(false);
       // the restored row shows under All with focus on it; Undo archives it again
       statusF = 'all';
+      archToast?.remove(); archToast = null;
       toast(`Unarchived ${title}: ${all ? 'they are' : 'it is'} back in the list and the counts.`, { kind: 'success', ms: 8000, action: { label: 'Undo', fn: async () => {
         try { await setArch(true); toast(`Archived ${title} again`); await loadParts(); $('pfilter').focus(); } catch { toast(`Could not archive ${all ? 'every part' : 'the part'} again`, { kind: 'error' }); await loadParts(); }
       } } });
@@ -505,8 +508,23 @@ const partsClick = async (e) => {
     } catch { u.disabled = false; toast(all ? 'Could not unarchive every part: the list shows which are still archived' : 'Could not unarchive the part', { kind: 'error' }); if (all) await loadParts(); }
     return;
   }
+  const a = e.target.closest('[data-arch]');
+  if (a) {
+    // archive is reversible (files kept): one click, with Undo in the toast; the row leaves the list and the counts
+    const id = a.dataset.arch, title = a.closest('li')?.querySelector('.name')?.textContent || id;
+    const setArch = (archived) => fetch(`/api/parts/${encodeURIComponent(id)}/archive`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived }) }).then((r) => { if (!r.ok) throw new Error(r.status); });
+    a.disabled = true;
+    try {
+      await setArch(true);
+      archToast = toast(`Archived ${title}. Unarchive it from the Archived filter.`,{ kind: 'success', ms: 8000, action: { label: 'Undo', fn: async () => {
+        try { await setArch(false); toast(`Unarchived ${title}`); await loadParts(); } catch { toast('Could not unarchive the part', { kind: 'error' }); await loadParts(); }
+      } } });
+      await loadParts();
+    } catch { a.disabled = false; toast('Could not archive the part', { kind: 'error' }); }
+    return;
+  }
   const b = e.target.closest('.copy-link'); if (!b) return;
-  try { await navigator.clipboard.writeText(partUrl(b.dataset.copy)); toast('Link copied', { kind: 'success' }); }
+  try { await navigator.clipboard.writeText(partUrl(b.dataset.copy)); copied(b); toast('Link copied', { kind: 'success' }); }
   catch { toast('Could not copy link', { kind: 'error' }); }
 };
 $('parts').addEventListener('click', partsClick);
@@ -529,6 +547,8 @@ palette(() => [
   ...allParts.map((p) => ({ label: p.title || p.part, hint: `${p.part} · ${!isMine(p) ? 'Example' : isW(p) ? 'Waiting on you' : isAns(p) && p.change_gate ? `Changes requested · ${gateLabel(p.change_gate)}` : isAns(p) ? ansText() : stateLabel(p.state)}`, group: 'Parts', run: () => openPart(p.part) })),
   { label: 'New part', group: 'Commands', run: openNewPart },
   { label: dense ? 'Comfortable rows' : 'Compact rows', group: 'Commands', run: toggleDense },
+  // every status chip on the list is a command too (the hidden ones are left out)
+  ...[...document.querySelectorAll('#stats .chip')].filter((c) => !c.hidden).map((c) => ({ label: `Show ${c.querySelector('span').textContent}`, hint: 'Status filter', group: 'Commands', run: () => { statusF = c.dataset.f; renderParts(); } })),
   ...(unitSel ? [...unitSel.options].map((o) => ({ label: `Units: ${o.textContent}`, group: 'Commands', run: () => { unitSel.value = o.value; unitSel.dispatchEvent(new Event('change')); toast(`Units set to ${o.textContent}`); } })) : []),
   ...HELP_TOPICS.map(([id, label, hint]) => ({ label, hint, group: 'Help', run: () => loopHelp(id) })),
 ]);
@@ -611,7 +631,7 @@ async function loadParts() {
         if (u) sn.textContent = `${n} (+${u} untrusted)`;
         const tip = 'Counts trusted results only; untrusted ones are under Re-run needed';
         c.title = tip;
-        c.setAttribute('aria-label', `Below SF / DFM ${sn.textContent}. ${tip}`);
+        c.setAttribute('aria-label', `Below safety factor or DFM check: ${sn.textContent}. ${tip}`);
       }
     }
     const nst = parts.filter(matchF.stalled).length;
@@ -620,6 +640,7 @@ async function loadParts() {
     const ph = pipeHtml(parts);
     if ($('pipe').dataset.sig !== ph) { $('pipe').innerHTML = ph; $('pipe').dataset.sig = ph; }
     $('band').hidden = parts.length === 0;
+    $('stats').hidden = all.length === 0;   // no parts: zero counts and an empty pipeline say nothing
     $('home').classList.toggle('few', parts.length < 3);
     // the banner names every part the Waiting chip counts: the first one big, the others as links
     const fw = parts.find(isW), more = parts.filter((p) => p !== fw && matchF.waiting(p));
@@ -650,7 +671,6 @@ async function loadParts() {
     $('parts').innerHTML = `<li class="load-err" role="alert">${ICON.alert}<span class="le-t">${why} Retrying in 10 s.</span><button type="button" class="sm" id="retry">Retry now</button></li>`;
     $('retry').addEventListener('click', loadParts);
     $('parts').dataset.sig = '';
-    if (!loadFailed) toast('Couldn’t refresh parts. Retrying in 10 s.', { kind: 'error' });
     loadFailed = true;
   } finally { partsBusy = false; clearTimeout(slow); if (partsAgain) { partsAgain = false; loadParts(); } }
 }
@@ -669,7 +689,7 @@ const humanMsg = (l, p) => {
   const m = l.msg || '';
   if (/^You (answered|requested changes on|approved) /.test(m)) return null; // the answer row says it, with its gate
   if (/^You /.test(m)) return plain(logLine(l));
-  if (/^solve finished/i.test(m)) return `Solve finished${p.sf != null ? `: SF ${Number(p.sf).toFixed(2)}${p.sf_pass == null ? '' : p.sf_pass ? ', pass' : ', fail'}` : ''}`;
+  if (/^solve finished/i.test(m)) return `Solve finished${p.sf != null ? `: SF ${Number(p.sf).toFixed(2)}${p.sf_pass == null || p.unproven || p.needs_rerun || isUnver(p) ? '' : p.sf_pass === false || p.dfm_pass === false || p.res_pass === false ? ', fail' : ', pass'}` : ''}`;
   if (/^solve stopped/i.test(m)) return 'You stopped the solve';
   if (/^Setup saved from the console/.test(m)) return 'You saved the setup';
   if (/^solve started from the console/i.test(m)) return 'You started a solve';
@@ -687,7 +707,7 @@ async function loadActivity(parts) {
   try {
     // answers are not in /api/parts or the log: read each part's bundle for its answers, and rank parts by their newest answer or update
     const scanned = await Promise.all(parts.map(async (p) => {
-      const b = await fetch(`/api/parts/${encodeURIComponent(p.part)}`);
+      const b = await fetch(`/api/parts/${encodeURIComponent(p.part)}`, { signal: AbortSignal.timeout(10000) });
       const bundle = b.ok ? await b.json() : {};
       const ans = (bundle.questions || []).filter((q) => q.answer).map((q) => ({ t: q.answer.at, msg: ansMsg(q), p }));
       // a Note sent from the console counts as the part's newest activity, so its "You added Note" line can rank the part into the feed
@@ -698,7 +718,7 @@ async function loadActivity(parts) {
     // unresolved solve errors are always read, so an open failure never drops out of the feed
     const top = scanned.slice().sort((a, b) => b.at - a.at).filter((x, i) => i < 8 || isSolveErr(x.p));
     const logs = await Promise.all(top.map(async ({ p, ans }) => {
-      const r = await fetch(`/api/parts/${encodeURIComponent(p.part)}/log`);
+      const r = await fetch(`/api/parts/${encodeURIComponent(p.part)}/log`, { signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error(r.status);
       // a solve error is an event even when its log line is plumbing: it shows with the same reason as the part row
       const fail = isSolveErr(p) && solveWhy.get(p.part) ? [{ t: p.runAt || p.updated, msg: `${nodeLimit({ code: p.solve_code, limit: p.solve_limit })?.lead || 'Solve failed.'} ${solveWhy.get(p.part)}`, p }] : [];
@@ -727,7 +747,7 @@ async function loadActivity(parts) {
     el.innerHTML = '<li class="act-empty">Activity unavailable.</li>'; el.dataset.sig = ''; actAt = 0;
   }
 }
-loadParts();
+const firstParts = loadParts();
 pollId = setInterval(loadParts, 10000);
 // a running console solve's row counts up each second; refreshTimes fills only rows that carry a solve
 setInterval(() => { if (document.querySelector('#parts .badge[data-solve-at]')) refreshTimes(); }, 1000);
@@ -735,18 +755,25 @@ setInterval(() => { if (document.querySelector('#parts .badge[data-solve-at]')) 
 // Your AI: server URL and the time of the AI's last MCP request; the card starts open until the AI has called once
 let aiTouched = false;
 $('ai').querySelector('summary').addEventListener('click', () => { aiTouched = true; });
+// index.html#ai (the part page's "Connect an AI" link) opens the card and brings it into view
+function showAi() {
+  if (location.hash !== '#ai') return;
+  aiTouched = true; $('ai').open = true; $('ai').scrollIntoView({ block: 'start' });
+}
+window.addEventListener('hashchange', showAi);
+firstParts.finally(showAi);   // after the list, which pushes the card down
 async function loadAi() {
   try {
     const r = await fetch('/api/ai', { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
-    $('ai-url').textContent = j.url || 'http://127.0.0.1:8081/mcp'; // the local MCP server
+    $('ai-cmd-desktop').textContent = j.stdio_cmd || '…'; // the stdio command with this app's real folder
     // the server records each MCP request; no request yet means the connector has not been added or used
-    $('ai-seen').textContent = !j.url ? 'Optional' : j.last_request ? `Connected · last request ${ago(j.last_request)}` : 'Not connected yet · no request from your AI';
+    $('ai-seen').textContent = !j.url ? 'Optional' : j.last_request ? `Connected · last request ${ago(j.last_request)}` : 'Not connected yet';
     // the home rows say "waiting for your AI" until a request arrives: redraw them when that changes
     const was = aiOn; aiOn = !!j.last_request;
     if (was !== aiOn && allParts.length) renderParts();
-    $('ai-seen').title = j.last_request ? new Date(j.last_request).toLocaleString() : '';
+    $('ai-seen').title = j.last_request ? new Date(j.last_request).toLocaleString() : j.url ? 'No request from your AI has arrived yet. The console works without one.' : '';
     if (!aiTouched) $('ai').open = !!j.url && !j.last_request;
   } catch { $('ai-seen').textContent = 'Status unavailable'; }
 }
@@ -754,8 +781,17 @@ loadAi();
 setInterval(loadAi, 60000);
 $('ai').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy-el]'); if (!b) return;
-  try { await navigator.clipboard.writeText($(b.dataset.copyEl).textContent); toast('Copied', { kind: 'success' }); }
+  try { await navigator.clipboard.writeText($(b.dataset.copyEl).textContent); copied(b); }
   catch { toast('Could not copy', { kind: 'error' }); }
+});
+// AI tool tabs: one command pane per tool
+$('ai').querySelector('.ai-tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tab]'); if (!t) return;
+  for (const b of t.parentElement.querySelectorAll('[data-tab]')) {
+    const on = b === t;
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    $('aip-' + b.dataset.tab).hidden = !on;
+  }
 });
 $('listold-retry').addEventListener('click', loadParts);
 
@@ -774,6 +810,8 @@ $('intake').addEventListener('submit', async (ev) => {
     fd.delete('an');
     if (ans.length) fd.set('analyses', ans.join(','));
     fd.set('load_cases', loadCases().text || '');
+    // Block by size: the server builds the model from the three sizes instead of an uploaded file
+    if (modelSrc.value === 'block') { fd.delete('part_model'); fd.set('block', ['blk_l', 'blk_w', 'blk_t'].map((id) => $(id).value).join(',')); }
     // DFM lengths are typed in the selected unit; the server stores mm
     if (unitSel && unitSel.value !== 'si') for (const k of ['dfm_inside_corner_r_mm', 'dfm_min_wall_mm', 'dfm_min_hole_d_mm']) { const v = fd.get(k); if (v !== null && v !== '') fd.set(k, String(+v * 25.4)); }
     const r = await fetch('/api/parts', { method: 'POST', body: fd });
@@ -839,6 +877,16 @@ const showField = (el) => { el.focus({ preventScroll: true }); el.scrollIntoView
 const validate = () => {
   // an empty id follows the Title even if no input event did it; with no Title yet, only the Title is asked for
   if (!partEl.value) partEl.value = slug($('title').value);
+  // the part model: a STEP file, or the three block sizes (checked here, not by setErr, since the sizes have no error line)
+  const blk = modelSrc.value === 'block';
+  const modelMsg = blk
+    ? (['blk_l', 'blk_w', 'blk_t'].every((id) => +$(id).value >= 0.5 && +$(id).value <= 2000) ? '' : 'Enter three sizes from 0.5 to 2000 mm.')
+    : (partModel.files.length ? '' : 'Choose a STEP file, or pick “make a block by size”.');
+  const modelEl = blk ? $('blk_l') : partModel;
+  $('e-part_model').textContent = modelMsg;
+  if (modelMsg) modelEl.setAttribute('aria-invalid', 'true'); else modelEl.removeAttribute('aria-invalid');
+  let first = modelMsg ? modelEl : null;
+  const bad = modelMsg ? [blk ? 'Block size' : 'Part model'] : [];
   const checks = [
     [$('title'), $('title').value.trim() ? '' : 'Enter a title.'],
     [partEl, !partEl.value ? ($('title').value.trim() ? 'Enter a part id.' : '') : PART_RE.test(partEl.value) ? '' : PART_MSG],
@@ -847,8 +895,6 @@ const validate = () => {
     [$('objective'), $('objective').value.trim() ? '' : 'Enter an objective.'],
     [$('sf_required'), $('sf_required').value !== '' && !(+$('sf_required').value >= 1) ? 'Safety factor must be 1 or more (leave blank for the default 1.5).' : ''],
   ];
-  let first = null;
-  const bad = [];
   for (const [el, msg] of checks) {
     setErr(el, msg);
     if (!msg) continue;
@@ -876,6 +922,51 @@ $('title').addEventListener('input', () => {
   partEl.value = slug($('title').value);
   checkPart();
 });
+// every file control names its chosen file(s) and offers Remove (which clears the control)
+const fileBox = (input) => {
+  const box = $(input.id + '-file'); if (!box) return;
+  // the browser's own "Choose file  name" text is hidden once a file is chosen: the row below shows the one name
+  input.classList.toggle('np-has-file', !!input.files.length);
+  box.replaceChildren();
+  if (!input.files.length) return;
+  const name = [...input.files].map((f) => f.name).join(', ');
+  const n = document.createElement('span'); n.className = 'np-fname'; n.textContent = name;
+  const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'sm'; rm.textContent = 'Remove'; rm.setAttribute('aria-label', `Remove ${name}`);
+  rm.addEventListener('click', () => { input.value = ''; input.dispatchEvent(new Event('change', { bubbles: true })); });
+  // the native button is hidden once a file is chosen, so the row offers the replacement itself
+  const ch = document.createElement('button'); ch.type = 'button'; ch.className = 'sm'; ch.textContent = 'Change file'; ch.setAttribute('aria-label', `Change file, now ${name}`);
+  ch.addEventListener('click', () => input.click());
+  box.append(n, ch, rm);
+};
+document.querySelectorAll('#intake input[type=file]').forEach((f) => f.addEventListener('change', () => fileBox(f)));
+// Part model: upload a STEP file, or Block by size (three sizes; the title and objective default to it, so one Create click makes the part and its model)
+const modelSrc = $('model_src'), partModel = $('part_model'), blockBox = $('block-size');
+let autoBlockTitle = '';
+const blockName = () => `Block ${$('blk_l').value}×${$('blk_w').value}×${$('blk_t').value}`;
+const syncBlockTitle = () => {
+  const t = $('title'), name = blockName();
+  if (t.value.trim() && t.value !== autoBlockTitle) return;
+  t.value = autoBlockTitle = name;
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const syncModel = () => {
+  const blk = modelSrc.value === 'block';
+  partModel.hidden = blk; $('part_model-file').hidden = blk;
+  blockBox.hidden = !blk;
+  if (blk) { syncBlockTitle(); if (!$('objective').value.trim()) $('objective').value = 'Minimum mass'; }
+};
+modelSrc.addEventListener('change', syncModel);
+// a STEP file names the part: its file name (without the extension) fills the Title while the Title is empty or still holds the last file's name; Part id follows the Title as before
+let autoStepTitle = '';
+partModel.addEventListener('change', () => {
+  const f = partModel.files[0]; if (!f) return;
+  const t = $('title');
+  if (t.value.trim() && t.value !== autoStepTitle) return;
+  t.value = autoStepTitle = f.name.replace(/\.(step|stp)$/i, '');
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+});
+blockBox.addEventListener('input', () => { if (modelSrc.value === 'block') syncBlockTitle(); });
+syncModel();
 const symKind = $('sym_kind'), symDetail = $('sym-detail'), symNWrap = $('sym-n-wrap');
 const syncSymUI = () => {
   if (!symKind || !symDetail) return;
@@ -921,12 +1012,14 @@ $('lc-rows')?.addEventListener('click', (e) => { if (e.target.closest('.lc-del')
     for (const [f, dir] of d.l) { const r = addLoadRow(); r.querySelector('.lc-f').value = f || ''; r.querySelector('.lc-dir').value = dir || ''; }
   }
   if ($('title').value) partEdited = partEl.value !== '' && partEl.value !== slug($('title').value);
+  syncModel();
   syncSymUI();
   $('draftnote').hidden = false;
   newpartTouched = true; newpart.open = true;
 })();
 $('draftclear')?.addEventListener('click', () => {
-  $('intake').reset(); $('lc-rows').innerHTML = ''; addLoadRow(); partEdited = false; syncSymUI();
+  $('intake').reset(); document.querySelectorAll('#intake input[type=file]').forEach(fileBox); syncModel();
+  $('lc-rows').innerHTML = ''; addLoadRow(); partEdited = false; syncSymUI();
   draftLost = false; try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ }
   $('draftnote').hidden = true; $('title').focus();
 });
@@ -936,3 +1029,5 @@ window.addEventListener('beforeunload', (e) => {
   const files = [...$('intake').querySelectorAll('input[type=file]')].some((f) => f.files.length);
   if ((draftLost || files) && !$('go').disabled) { e.preventDefault(); e.returnValue = ''; }
 });
+
+window.__consoleStarted = true;   // last line on purpose: index.html's watchdog says why when the module never got here

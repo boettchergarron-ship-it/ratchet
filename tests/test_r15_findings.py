@@ -45,7 +45,7 @@ check("F13 modal shows density", modal == "Material: steel (E 200000 MPa, nu 0.3
 check("F13 static keeps yield", static == "Material: steel (E 200000 MPa, nu 0.3, yield 250 MPa).", static)
 
 # the one reopen rule, in the workflow the agent reads (get_workflow) and nowhere else with the old wording
-rule = "You can reopen your newest answer until the agent asks its next question or moves past the next gate; the part then waits again, so redo the work that used it."
+rule = "it reopens your newest answer (only until you ask the next question or move past the next gate; the part then waits again, so redo the work that used it)"
 import mcp_server as M  # noqa: E402  (fastmcp: image only)
 check("F12 workflow carries the rule", rule in M.WORKFLOW, "")
 for f in ("mcp_server.py", "MCP.md"):

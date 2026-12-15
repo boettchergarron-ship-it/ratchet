@@ -1,7 +1,7 @@
 """The strings and limits that more than one program must agree on: the queue markers that job_status and the console read from
 solve.out, the wording of a refusal before any solve (exit 5), and the wall-clock run limit with its kill path (exit 2).
 engine.py, topo.py, jobs.py, mcp_server.py and console/server.py all import this one module, so none keeps its own copy."""
-import os, shutil, subprocess, time
+import json, os, shutil, subprocess, threading, time
 from pathlib import Path
 
 ENV_KEYS = ("PORT", "MCP_PORT", "RATCHET_HOME", "RATCHET_CCX", "RUN_TIME_LIMIT_MIN")  # the only settings a .env file may set; other keys (PARTS_DIR, HOST, ...) never leak in
@@ -64,6 +64,31 @@ QUEUE_TURN = f"{QUEUE_MARK} our turn"
 REFUSED = "Run refused before any solve"  # the lead of a refusal (exit 5) before anything solved; the cause is appended after it
 REFUSED_LATE = "Run refused"  # the lead of an exit 5 from a later script of a chained job: an earlier script solved, so it does not say "before any solve"
 CHAINS = {"topology": ("topo", "recon", "engine", "dfm", "export"), "frame": ("frame",)}  # the only multi-script runs: a whitelist of script names (<name>.py), never taken from a caller; jobs.py runs them in order
+EXTRA_ANALYSES = {"modal": ("modes", 6), "buckle": ("buckle", 3)}  # the brief's Analyses checkboxes a full solve also runs, each with its setup key and mode count (jobs.extra_analyses)
+EXTRA_MARK = ".from-brief"  # marker file in analyses/<name>/ jobs.py writes when it runs the analysis because brief.analyses ticks it: only a marked folder is hidden or removed when its checkbox is unticked
+PROGRESS_PHASES = ("mesh", "solve", "results", "extra", "dfm", "export", "optimize", "done", "failed")  # the phase names of .mcp/progress.json (P1)
+_PROGRESS_LOCK = threading.Lock()
+
+
+def write_progress(pd, pct, label, phase, step=0, steps=0, reset=False):
+    """P1: writes <pd>/.mcp/progress.json atomically (tmp file + os.replace). pct is an int 0-100 and never drops within one job: a
+    non-final write keeps the larger of the file's pct and pct, capped at 99 (100 is the 'done' write). pct None keeps the file's pct
+    (a 'failed' write). started is kept from the file, so reset=True (jobs.py, at job start) starts a new job at pct 0."""
+    assert phase in PROGRESS_PHASES, phase
+    f = Path(pd) / ".mcp" / "progress.json"
+    with _PROGRESS_LOCK:
+        try: old = {} if reset else json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError): old = {}
+        now = time.time(); prev = int(old.get("pct") or 0)
+        pct = prev if pct is None else int(round(pct))
+        if phase not in ("done", "failed"): pct = min(max(pct, prev), 99)
+        d = {"pct": max(0, min(pct, 100)), "label": label, "phase": phase, "step": int(step), "steps": int(steps),
+             "started": old.get("started", now), "updated": now}
+        f.parent.mkdir(parents=True, exist_ok=True); tmp = f.with_name("progress.tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        for _ in range(10):  # a reader (the console) may hold the file for a moment on Windows
+            try: os.replace(tmp, f); break
+            except PermissionError: time.sleep(0.05)
 
 # the wall-clock limit of one run once it holds the queue (console/server.py RUN_LIMIT_MIN reads the same env): one slow
 # solve (a contact/bolt model in hundreds of increments) cannot hold the one-run queue, and every other user's run, for hours

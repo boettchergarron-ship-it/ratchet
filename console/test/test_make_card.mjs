@@ -34,5 +34,5 @@ assert.equal(safeUrl('http://a'), 'http://a'); assert.equal(safeUrl('//a'), '');
 import { readFileSync } from 'node:fs';
 const here = (f) => readFileSync(new URL('../static/' + f, import.meta.url), 'utf8');
 assert.match(here('part.html'), /id="makecard"/);
-assert.match(here('part.js'), /renderMake\(P, b\.make\)/);
+assert.match(here('part.js'), /renderMake\(P, b\.make[,)]/);
 console.log('ok test_make_card');

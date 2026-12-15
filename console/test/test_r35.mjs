@@ -19,11 +19,12 @@ assert.match(part, /const toOpt = q\.step === 'report' && q\.options\.some\(opt\
 assert.match(part, /const asIs = q\.options\.some\(\(o\) => o !== 'change' && !opt\(o\)/);
 
 // F3: from the end of the Undo hold until the POST answers, the card stays pending and does not count as open
-assert.match(part, /if \(undone\) delete holds\[q\.id\]; else holds\[q\.id\] = \{ sending: true, stop: \(\) => \{\} \};/);
+// P5: the console no longer sends answers, so the undo-hold send path for questions is gone
+assert.doesNotMatch(part, /if \(undone\) delete holds\[q\.id\]; else holds\[q\.id\] = \{ sending: true, stop: \(\) => \{\} \};/);
 assert.match(part, /openQs = sorted\.filter\(\(q\) => !q\.answer && !holds\[q\.id\]\?\.sending\)/);
 assert.match(part, /const held = q\.answer && holds\[q\.id\] && !holds\[q\.id\]\.sending && holds\[q\.id\]/);
 assert.match(part, /!x\.answer && !holds\[x\.id\] && x\.blocking !== false/);
-assert.match(part, /\} catch \(e\) \{\n\s+delete holds\[q\.id\];/);
+assert.doesNotMatch(part, /\} catch \(e\) \{\n\s+delete holds\[q\.id\];/, 'no question send in the console (P5)');
 
 // F6: a finished step whose result failed has a cross, not the Passed check
 assert.match(part, /if \(txt === 'Finished, result failed'\) \{ cls \+= ' resfail'; icon = '✕'; \}/);

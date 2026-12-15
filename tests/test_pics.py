@@ -39,7 +39,7 @@ def test_pics_numbers_come_from_viz_extremes():
             else:
                 assert f"max {e['max']['value']:.4g} (node {e['max']['node']})" in lab["suptitle"], lab["suptitle"]
         sf = pics.labels(vz, "sf")
-        assert sf["lo"] == 1.5 and abs(sf["hi"] - sf["max"]["value"]) < 1e-9 and "clipped" not in sf["suptitle"], sf  # the picture's range is the console legend's (min to max, SF capped at 10), never clipped at 3 x min
+        assert sf["lo"] == 1.5 and abs(sf["hi"] - 7.5) < 1e-9 and "clipped" not in sf["suptitle"], sf  # the colour range fits the top value under the cap of 10 (fields 7.5, 6, 5, 4.3), not the capped max of 10: a black SF plot otherwise
         assert ", step s2" in pics.labels(vz, "mises")["suptitle"] and "step" not in pics.labels(vz, "fatigue_n")["suptitle"]
         m = pics.labels(vz, "mises")
         assert m["lo"] == 40.0 and m["hi"] == 200.0 and "clipped" not in m["suptitle"], m

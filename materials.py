@@ -42,6 +42,12 @@ MATERIALS = {k: _m(k, *v) for k, v in {
     "PA-CF-print": (3886, 0.35, 52.4, 52.4, 1.03e-9, "UltiMaker Nylon CF TDS (non-annealed, XY flat; Z up break 40.9), https://ultimaker.com/wp-content/uploads/2025/03/Nylon_CF_Slide-TDS-English-v1.00.pdf", 40.9, ["nu"]),
 }.items()}
 
+# full names for the entries above that list none, so a picker shows one naming style (a name is also accepted by resolve)
+for _k, _n in {"5052-H32": "Aluminum 5052-H32", "1018": "Steel 1018 (cold drawn)", "brass-360": "Brass 360 (free-cutting)", "ABS": "ABS plastic (molded)", "PC": "Polycarbonate (PC)",
+               "nylon66": "Nylon 66 (PA66)", "acetal": "Acetal (Delrin POM)", "HDPE": "HDPE plastic", "acrylic": "Acrylic (PMMA)", "PLA-print": "PLA (3D printed)",
+               "PETG-print": "PETG (3D printed)", "ABS-print": "ABS (3D printed)", "ASA-print": "ASA (3D printed)", "PA12-print": "Nylon PA12 (3D printed)", "PA-CF-print": "Carbon-fiber nylon (3D printed)"}.items():
+    MATERIALS[_k].setdefault("aliases", []).append(_n)
+
 _F = ("E_MPa", "nu", "yield_MPa", "density_t_mm3", "Sut_MPa", "z_strength_MPa")  # copied into the setup; name, source, verified stay in the library
 _key = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower())
 _KEYS = {_key(n): k for k, v in MATERIALS.items() for n in (k, *v.get("aliases", ()))}  # a key or an alias listed in its entry

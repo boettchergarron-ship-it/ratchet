@@ -5,7 +5,6 @@ import json, os, re, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src_e = open(os.path.join(HERE, "engine.py"), encoding="utf-8").read()
-src_p = open(os.path.join(HERE, "pics.py"), encoding="utf-8").read()
 fails = 0
 
 
@@ -84,7 +83,7 @@ newly = [p for p in stored if "unknown key" in refusal(json.load(open(p, encodin
 check(f"F10 stored setups ({len(stored)} in parts) none refused for an unknown key", not newly, newly)
 
 # ship pass: "=expr" setup strings are evaluated by an ast whitelist, not eval
-import copy, subprocess, tempfile
+import subprocess, tempfile
 safe_eval = vns["safe_eval"]; NS = {k: v for k, v in vars(__import__("math")).items() if not k.startswith("_")}; NS.update(L=120.0, t=2.5)
 ESC = ["().__class__.__base__.__subclasses__()", "__import__('os').system('echo x')", "[c for c in ().__class__.__bases__]", "(lambda: 1)()", "'a'*3", "L.real", "L[0]", "sin(x=1)", "sin(*[1])",
        "1 if L else 2", "L // 2", "1 << 3", "1j", "True", "pi if 1 else 2", "open('x')", "sin", "(L)()", "sqrt.__self__", "factorial(10**9)", "9**9**9**9", "f'{L}'", "L; 1", "-sin"]

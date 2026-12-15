@@ -1,16 +1,19 @@
 """Local MCP server for the FEA engine (mcp 2.x MCPServer). Run from the repository folder: python mcp_server.py (streamable HTTP on 127.0.0.1:8081/mcp) or python mcp_server.py --stdio
 Tools: get_workflow, status, get_setup, create_upload, import_step, add_mating_part, inspect_part, submit_job, optimize_topology, check_dfm, export_part, manufacturing_options,
-job_status, job_results, list_parts, cancel_job, and the Questions flow (ask_question, get_answers, get_notes, reply_to_note, set_status). Upload routes: GET/PUT/POST /u/<ticket> (the CAD bridge PUTs to them).
-There is no AI on this server: the user's own AI client drives these tools, and the console is where the user answers.
+job_status, job_results, list_parts, cancel_job, and the Questions flow (ask_question, record_answer, get_answers, get_notes, reply_to_note, set_status), show_concepts (concept sketches). Upload routes: GET/PUT/POST /u/<ticket> (the CAD bridge PUTs to them).
+There is no AI on this server: the user's own AI client drives these tools. The user answers Questions in the AI chat (record_answer stores the answer); the console shows them read-only.
 One user, one PC: there are no accounts and no sign-in. The HTTP server binds loopback only and refuses a foreign Host or Origin header (DNS-rebinding protection).
 Parts are the console's (console/server.py), so the web viewer shows the same parts. Env: MCP_PORT (8081), PARTS_DIR, CONSOLE_PORT (8080, viewer links)."""
 import asyncio, functools, hashlib, html, json, os, re, secrets, shutil, subprocess, sys, threading, time
 from datetime import datetime
 from pathlib import Path
 
-import psutil
+import xml.etree.ElementTree as ET
 
-HERE = Path(__file__).resolve().parent
+import psutil
+import resvg_py
+
+HERE =Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE / "console"))
 import contract, dfm, materials, oskit, referrals
 import server as console  # part_dirs, PARTS, MAX_UPLOAD, wj/rj (has a __main__ guard)
@@ -45,13 +48,15 @@ WORKFLOW = """Workflow for a finite-element analysis of one uploaded part. Units
 2. If the STEP file is on this PC, call import_step(path): it makes the part from that file and returns the part_id. Otherwise create_upload(name): give the user the upload_page link (a browser drop zone) or, if you have a shell, run `curl -T part.step <put_url>`. The user only drops a STEP file and says "done". If the user already made the part in the console (their prompt names a part_id), call create_upload(part_id=...) instead: it returns the brief they typed (use it, ask only for what it lacks) and, until the part has its STEP file, the upload links. status shows the app version and the engine queue.
 3. inspect_part(part_id): bounding box, volume and every CAD face with id, type, area, area centroid and normal (a cylinder adds its diameter, axis point and arc: place a cylinder region on its axis, not on the area centroid), plus a picture with face ids. Use it to see which faces are the supports and the loaded faces.
 4. Ask the user for what you do not know: material, where the part is held, where and how large the loads are. Never invent loads or supports.
-   Put each decision on record with ask_question(part_id, text, options, gate): one decision per Question, with a recommended option and a one-line why; add "change" to the options when the user may want something else (they then give a reason). Give the user the console link it returns: they answer there. Then call get_answers. You can reopen your newest answer until the agent asks its next question or moves past the next gate; the part then waits again, so redo the work that used it. Small clarifications can stay in the chat.
+   Put each decision on record with ask_question(part_id, text, options, gate): one decision per Question, with a recommended option and a one-line why; add "change" to the options when the user may want something else (they then give a reason). Then ask the user that Question in your chat, with the options, the recommended one and why, and wait for the reply. Record the reply with record_answer(part_id, question_id, choice, reason): choice must be one of the options, and "change" needs the user's reason. Then call get_answers. The console only shows the Question (read-only). If the user changes their mind, call record_answer with replace=true: it reopens your newest answer (only until you ask the next question or move past the next gate; the part then waits again, so redo the work that used it) and records the new choice. Small clarifications can stay in the chat.
+   Concepts (gate concepts): draw each design concept as an SVG sketch and call show_concepts(part_id, concepts=[{name, summary, svg}]). It returns a picture of each concept and the absolute paths. Show every picture in your chat (a markdown image with the absolute PNG path), then ask which concept to build with ask_question(gate="concepts").
    Ask at least at the setup gate (material, supports, loads, required safety factor) before the first submit_job, and at the report gate (accept the result or change something) after job_results.
 5. submit_job(part_id, setup): setup is the setup.json object. Name `regions` (plane, box, cylinder, faces ...), then `bcs`, `loads`, `probes`, `convergence`, `criteria`. Quick checks run first and return fixable errors. One analysis per part: a static run and a modal (vibration) run are separate parts, each with its own create_upload. A second submit_job on the same part replaces that part's earlier result (viewer, report and header), and it is refused while a job for the part is queued or running. If the user saved a setup in the console Setup tab (or solved it there), get_setup(part_id) returns it: submit it as is or edit it; job_status and job_results also report a solve the user ran from the console.
-6. job_status(part_id) about every 30 s until done or failed. Runs queue on this PC, one at a time; a run takes minutes, and one that is still solving 60 min after it left the queue is stopped (job_status then says how to make it faster).
-7. job_results(part_id): safety factor, convergence between mesh levels, checks, pictures and a link to the 3D viewer. Explain the result in plain words: pass or fail against the required safety factor, whether the mesh converged, and any stress that sits at a support or a point load (a singularity: add that region to criteria.exclude and say so). After a PASS, tell the user the part can be made: call manufacturing_options(part_id) for the processes, the files to send (absolute paths) and the vendors, and give the disclosure it returns.
+6. job_status(part_id) about every 30 s until done or failed. It shows the progress: a percent and the step in plain words (mesh, solve, results). Tell the user the percent and the step when you report on a run. Runs queue on this PC, one at a time; a run takes minutes, and one that is still solving 60 min after it left the queue is stopped (job_status then says how to make it faster).
+6b. A full check refines the mesh by itself: when the first coarse/fine pair has not converged, the engine runs up to mesh.auto_passes more passes (default 2, 0 = never, max 4), each with element size divided by mesh.refine, until the result is proven or it stops with one reason (pass limit, node limit, a singular peak that refining cannot fix, a result still changing). job_status shows the pass and element size; job_results lists the passes and the reason. Do NOT refine by hand (a smaller mesh.size_mm or a mesh.local box) before the first full check ends; change the mesh only when the stop reason asks for it (node limit: a coarser start size or a local box; singular peak: add the region to criteria.exclude).
+7. job_results(part_id): safety factor, convergence between mesh levels, checks, pictures and a link to the 3D viewer. Explain the result in plain words: pass or fail against the required safety factor, whether the mesh converged (a result that did not starts with \"Not proven yet\" and the engine's reason: say so, never present it as a pass or fail), and any stress that sits at a support or a point load (a singularity: add that region to criteria.exclude and say so). After a PASS, tell the user the part can be made: call manufacturing_options(part_id) for the processes, the files to send (absolute paths) and the vendors, and give the disclosure it returns.
 8. list_parts shows the parts and their state. A failed run (exit 2 or 5) returns error lines: fix the setup and submit again.
-9. The user can add Notes in the console (change requests; some carry a setup.json merge patch). Call get_answers and get_notes before each submit_job and after job_results (an answer reopened in the console disappears from get_answers), apply or reject each pending Note and say why with reply_to_note. A Note with stop true means stop and read it first. A Note sent in the console arrives about 8 s after Send (its Undo window).
+9. The user can add Notes in the console (change requests; some carry a setup.json merge patch). Call get_answers and get_notes before each submit_job and after job_results, apply or reject each pending Note and say why with reply_to_note. A Note with stop true means stop and read it first. A Note sent in the console arrives about 8 s after Send (its Undo window).
 10. set_status(part_id, gate, msg) when you move to another gate (setup, analysis, report, done), so the console shows where the work is.
 11. Other bodies the part touches (a bolted plate, a pin, a housing). Order: the main part must already be uploaded (create_upload, step 2) before add_mating_part can be called, because add_mating_part refuses until the part's STEP exists. Then, for each body, call add_mating_part(part_id, NAME) (NAME: capital letters, digits, underscore, e.g. PLATE) and give the user the link. Mating parts get no safety factor: the safety factor is reported for the main part only; a mating part is only a body in the model. Tell the user to export each mating part from the assembly in place, in the same frame as the part (do not re-centre or re-orient it): the interfaces only line up if the STEP files share one coordinate frame. inspect_part(part_id, body=NAME) lists its faces. In the setup add "mating_parts": [{"name": NAME, "material": {...}}] (the server supplies the file; do not set step) and "connections" for how the bodies touch: bonded = glued, never separates; contact = presses but can open and slide (static only); bolt = a preloaded bolt clamping the bodies (needs d_mm and preload_N, static only); pin = a pin through aligned holes carrying shear (static only). The connection reference is in the setup reference below. Ask the user which one each interface is.
 12. Materials: list_materials returns the library (metals, plastics, 3D-printed plastics) with the source of each number. In the setup, "material": {"name": "6061-T6"} fills the numbers; any number you give wins. Tell the user which values are marked NOT fully verified, and that printed values change with printer and settings.
@@ -79,15 +84,33 @@ async def _run_script(script, *args, timeout, ok_rcs=(0,), label="the command", 
 mcp = MCPServer("ratchet", instructions=WORKFLOW)
 
 _seen_at = 0.0
+TOOL_MSG = {"get_workflow": "Reading the workflow", "inspect_part": "Reading the part geometry", "submit_job": "Checking the setup and starting the analysis", "job_status": "Checking the run",
+            "job_results": "Reading the results", "ask_question": "Writing a question for you", "record_answer": "Recording your answer", "get_answers": "Reading your answers",
+            "get_notes": "Reading your notes", "reply_to_note": "Answering a note", "show_concepts": "Drawing the concept sketches", "optimize_topology": "Starting the topology optimisation",
+            "check_dfm": "Checking manufacturability", "export_part": "Exporting the CAD files", "manufacturing_options": "Looking up where it can be made", "cancel_job": "Cancelling the run"}
+
+
+def write_agent(pd, tool, msg):
+    """P2: what the AI is doing on this part now (the console shows it as the agent line; it reads as stale after 90 s)."""
+    try:
+        (pd / ".mcp").mkdir(exist_ok=True)
+        console.wj(pd / ".mcp" / "agent.json", {"tool": tool, "msg": str(msg)[:300], "at": time.time()})
+    except OSError: pass  # a status hint only: never fail a tool call over it
 
 
 async def note_seen(ctx, call_next):
-    """Every MCP request writes {"last_request": iso time} to mcp_seen.json (the parts folder's parent), which the console's /api/ai shows. At most once a second."""
+    """Every MCP request writes {"last_request": iso time} to mcp_seen.json (the parts folder's parent), which the console's /api/ai shows. At most once a second.
+    A tools/call that names a part (part_id) also writes that part's agent.json (write_agent)."""
     global _seen_at
     if ctx.request_id is not None and time.time() - _seen_at >= 1:
         _seen_at = time.time()
         try: console.wj(console.SEEN, {"last_request": datetime.now().astimezone().isoformat(timespec="seconds")})
         except OSError: pass  # a status hint only: never fail a request over it
+    if ctx.method == "tools/call" and isinstance(ctx.params, dict):
+        name, args = str(ctx.params.get("name") or ""), ctx.params.get("arguments")
+        pid = args.get("part_id") if isinstance(args, dict) else None
+        if isinstance(pid, str) and PART_RE.match(pid) and (console.PARTS / pid).is_dir():
+            write_agent(console.PARTS / pid, name, TOOL_MSG.get(name) or name.replace("_", " ").capitalize())
     return await call_next(ctx)
 
 
@@ -489,7 +512,7 @@ def clip(t, n):
 def no_open_questions(pd):
     """A run never starts while a blocking Question is unanswered: the answer may change the setup (the console holds an answer a few seconds for Undo before it is saved)."""
     still = [q for q in console.get_questions(pd) if q["answer"] is None and q.get("blocking", True) is not False]
-    if still: raise ToolError("blocking Question(s) still unanswered: " +"; ".join(f"{q['id']} ({q.get('step') or 'no gate'}): {clip(q.get('text'), 200)}" for q in still) + f". The user answers in the console ({link(pd.name)}); call get_answers until open_blocking is empty, then submit (an answer clicked in the console reaches get_answers about 8 s later: the console holds it for its Undo window).")
+    if still: raise ToolError("blocking Question(s) still unanswered: " +"; ".join(f"{q['id']} ({q.get('step') or 'no gate'}): {clip(q.get('text'), 200)}" for q in still) + f". The user answers in the AI chat; record each reply with record_answer, then call get_answers until open_blocking is empty, then submit.")
 
 
 def material_echo(S):
@@ -521,7 +544,7 @@ def to_analysis(pd):
 @mcp.tool(structured_output=False)
 @one_submit_per_part
 def submit_job(part_id: str, setup: dict | str) -> str:
-    """Step 3, after inspect_part and after you know the material, supports and loads. `setup` is the setup.json object (units mm, N, MPa): analysis, material {E_MPa, nu, yield_MPa, density_t_mm3}, mesh {size_mm}, regions, bcs, loads, probes, convergence, criteria {stress_probe, sf_required, exclude}; see get_workflow for every key. Starts the full two-level FEA in the background and returns at once; then poll job_status. One job per part. A mesh over the node limit is refused with a fix (coarser mesh.size_mm): the node count is known only once the mesh is built, so this returns "Submitted." and the refusal comes in job_status, right after meshing and before any solve. Refused while a blocking Question is unanswered (get_answers). A part still at an earlier gate moves to the analysis gate (set_status is not needed for that)."""
+    """Step 3, after inspect_part and after you know the material, supports and loads. `setup` is the setup.json object (units mm, N, MPa): analysis, material {E_MPa, nu, yield_MPa, density_t_mm3}, mesh {size_mm}, regions, bcs, loads, probes, convergence, criteria {stress_probe, sf_required, exclude}; see get_workflow for every key. Starts the full two-level FEA in the background (it refines the mesh by itself, up to mesh.auto_passes more passes, default 2; see get_workflow) and returns at once; then poll job_status. One job per part. A mesh over the node limit is refused with a fix (coarser mesh.size_mm): the node count is known only once the mesh is built, so this returns "Submitted." and the refusal comes in job_status, right after meshing and before any solve. Refused while a blocking Question is unanswered (get_answers). A part still at an earlier gate moves to the analysis gate (set_status is not needed for that)."""
     pd = mine(part_id)
     try: S = json.loads(setup) if isinstance(setup, str) else setup
     except ValueError as ex: raise ToolError(f"setup is not valid JSON ({ex})")  # the parser message names the line and column
@@ -762,10 +785,12 @@ def manufacturing_options(part_id: str) -> str:
 
 @mcp.tool(structured_output=False)
 def job_status(part_id: str) -> str:
-    """Poll after submit_job. Returns queued, running, done or failed with the exit code meaning (0 passed, 1 finished but a check or safety factor failed, 2 tool failure, 5 invalid setup), elapsed time and the last lines of the engine output. A topology job (optimize_topology) also shows its stage (topo, recon, engine, dfm, export). When done or failed call job_results."""
+    """Poll after submit_job. Returns queued, running, done or failed with the exit code meaning (0 passed, 1 finished but a check or safety factor failed, 2 tool failure, 5 invalid setup), elapsed time and the last lines of the engine output. While it runs it shows the progress: a percent and the step in words (mesh, solve, results). A topology job (optimize_topology) also shows its stage (topo, recon, engine, dfm, export). When done or failed call job_results."""
     pd = mine(part_id); st, det = state(pd); job = jread(pd / ".mcp" / "job.json")
     out = [f"state: {st}" + (f" ({det})" if det else "")]
     if (qs := console.queue_of(pd)) and not console_run(pd): out.append(f"queue: {qs}")  # queued | stopped-in-queue | started, the same field the console API serves (queue_state)
+    if st in ("queued", "running") and not console_run(pd) and isinstance(prog := jread(pd / ".mcp" / "progress.json"), dict) and prog.get("pct") is not None:  # P1: jobs.py writes it while the job runs
+        out.append(f"progress: {prog.get('pct')}% ({prog.get('phase') or 'running'}): {prog.get('label') or ''}".rstrip(": "))
     if st == "done" and (jread(pd / "results.json") or {}).get("pass") and (D := jread(pd / "dfm.json") or {}).get("pass") is False:
         out[0] += f"; overall FAIL: {console.dfm_why(D)}, the FEA itself passed (job_results has the details)"  # the verdict job_results and the console give
     if cr := console_run(pd):  # a solve the user ran from the console
@@ -850,6 +875,8 @@ def job_results(part_id: str) -> list:
                  + ("" if bj else ". Compare it with the factor agreed with the user")
                  + (f". Negative factors ({', '.join(f'{k} {fmt(v)}' for k, v in neg)}) are buckling modes of the REVERSED load, not the governing factor: the part buckles only if the load is reversed, at |factor| times the applied load" if neg else ""))
     if fine: o.append(f"fine mesh: {fine.get('nodes')} nodes, {fine.get('elements')} elements")
+    if console.mesh_passes_line(R): o.append(console.mesh_passes_line(R))
+    if console.not_proven(R): o.insert(0, console.not_proven(R))  # the result's first line, the same words as the console
     sf = R.get("sf")
     if sf:  # the stress is the criteria stress (stress_probe), separate from the probe values below; the step says which load case governs
         at = sf.get("at") or {}
@@ -915,7 +942,7 @@ def list_parts() -> str:
         # an answered Question is no longer waited on, even before get_answers moves the status on
         done_q = {q["id"] for q in console.get_questions(p) if q["answer"] is not None}
         wo = [w for w in (st.get("waiting_on") or []) if w not in done_q]
-        return f"{p.name} | {(jread(p / 'brief.json', {}) or {}).get('title', '')} | {"done" if accepted(p, st, s0) else s0}{KEPT if accepted(p, st, s0) else failnote(p, s0)} | gate: {console.gate_of(p, st) or 'none'} | waiting on: {', '.join(wo) or ('agent' if cg else 'nothing')}" + \
+        return f"{p.name} | {(jread(p / 'brief.json', {}) or {}).get('title', '')} | {'done' if accepted(p, st, s0) else s0}{KEPT if accepted(p, st, s0) else failnote(p, s0)} | gate: {console.gate_of(p, st) or 'none'} | waiting on: {', '.join(wo) or ('agent' if cg else 'nothing')}" + \
             (f" | changes requested: back to {cg} (get_answers has the reason)" if cg else "") + verdict_of(p)
     def accepted(p, st, s0):  # the agent marked the part done after a run that gave no result: the console's rule (job_status) says done
         return s0 == "failed" and (p / ".mcp" / "kept-prev").exists() and (p / "results.json").exists() and (console.job_status(p, st) or {}).get("state") == "done"
@@ -940,7 +967,7 @@ def get_setup(part_id: str) -> str:
     return f"setup.json of {part_id}, last saved from {by}:\n" + json.dumps(S, indent=1)
 
 
-# ---------------------------------------------------------------- Questions, answers and status: files in the part folder (CONTRACT.md); the console shows them and the user answers there
+# ---------------------------------------------------------------- Questions, answers and status: files in the part folder (CONTRACT.md); the console shows them read-only and the user answers in the AI chat
 GATES, NOTE_RE = console.GATE_ORDER, re.compile(r"^n-\d{3,}$")
 
 
@@ -964,7 +991,7 @@ def action_id(option):
 
 @mcp.tool(structured_output=False)
 def ask_question(part_id: str, text: str, options: list[str], gate: str = "", blocking: bool = True, recommended: str = "", why: str = "") -> str:
-    """Ask the user a decision you must not make alone (material, supports, loads, required safety factor, accepting a result). The Question appears in the Loop Console, where the user answers by picking one option. `options`: 2 to 8 short choices; add "change" when the user may want something else (they must then give a reason). `gate`: brief, concepts, cad, cad_review (the console shows it as "CAD review"), setup ("FEA inputs"), analysis, optimize, report or done (default: the current gate). `blocking` true (default) means you wait for the answer: the console shows the part as waiting. Returns the Question id and the console link to give the user; then call get_answers."""
+    """Ask the user a decision you must not make alone (material, supports, loads, required safety factor, accepting a result). The Question is shown read-only in the console; the user answers it in your AI chat, and you record that answer with record_answer. `options`: 2 to 8 short choices; add "change" when the user may want something else (they must then give a reason). `gate`: brief, concepts, cad, cad_review (the console shows it as "CAD review"), setup ("FEA inputs"), analysis, optimize, report or done (default: the current gate). `blocking` true (default) means you wait for the answer: the console shows the part as waiting. Returns the Question id and what to ask in the chat; then wait for the reply and call record_answer."""
     pd = mine(part_id); text = (text or "").strip()
     if not text or len(text) > 4000: raise ToolError("text is required, at most 4000 characters")
     if not isinstance(options, list) or not all(isinstance(o, str) for o in options): raise ToolError("options must be a list of strings")
@@ -986,15 +1013,16 @@ def ask_question(part_id: str, text: str, options: list[str], gate: str = "", bl
         except FileExistsError: continue
     console.append_log(pd, f"{qid} asked", "mcp")
     if blocking: put_status(pd, gate=gate, state="waiting", waiting_on=(oq := console.open_questions(pd)), msg=console.waiting_msg(oq))
-    return (f"Asked {qid}. Give the user this link to answer it in the Loop Console: {link(pd.name)}.\n"
-            + (f"It blocks: wait until the user says they answered, then call get_answers(\"{pd.name}\")." if blocking
-               else "It does not block: carry on and read the answer later with get_answers."))
+    opts = " | ".join(options)
+    rec = (f"Recommended: {recommended}" + (f" ({why.strip()})" if why.strip() else "") + ".\n") if recommended else ""
+    return (f"Asked {qid}. Now ask the user this in your chat, here and now, with every option and the recommendation: \"{text}\"\n"
+            f"Options: {opts}\n{rec}"
+            + (f"It blocks: wait for the user's reply in the chat. Then call record_answer(\"{pd.name}\", \"{qid}\", choice, reason): choice must be one of the options, and \"change\" needs the user's reason. Then call get_answers(\"{pd.name}\")." if blocking
+               else f"It does not block: carry on, and when the user replies in the chat call record_answer(\"{pd.name}\", \"{qid}\", choice, reason)."))
 
 
-@mcp.tool(structured_output=False)
-def get_answers(part_id: str) -> str:
-    """Every Question on the part with its answer (null while unanswered; an answer is {answer, reason, at}; the user can reopen the newest one, which then reads null again) the blocking Questions still open, and the number of pending Notes. Once every blocking Question is answered the part leaves the waiting state."""
-    pd = mine(part_id); qs = console.get_questions(pd)
+def settle(pd, qs):
+    """The blocking Questions still open (ids), and the part's status once they are answered: it leaves the waiting state, or moves back to the step that redoes a change."""
     still = [q["id"] for q in qs if q["answer"] is None and q.get("blocking", True) is not False]
     st = jread(pd / "status.json", {}) or {}
     if st.get("state") == "waiting" and not still:
@@ -1004,15 +1032,94 @@ def get_answers(part_id: str) -> str:
             put_status(pd, state="running", gate=cg, waiting_on=None, redo_from=st.get("gate"), msg=f"changes requested at the {str(st.get('gate')).replace('_', ' ')} gate: back to {cg}")
         else: put_status(pd, state="running", waiting_on=None, msg="answers received")
     elif still and st.get("waiting_on") != still: put_status(pd, state="waiting", waiting_on=still, msg=console.waiting_msg(still))
+    return still
+
+
+@mcp.tool(structured_output=False)
+def record_answer(part_id: str, question_id: str, choice: str, reason: str = "", replace: bool = False) -> str:
+    """Record the user's reply, given in your AI chat, to a Question from ask_question. `choice` must be one of the Question's options; "change" needs the user's `reason`. The answer is stored where the console shows it, and the part leaves the waiting state when every blocking Question is answered. `replace` true: the user changed their mind, so the newest answer is reopened first (only while the agent has not moved past its gate; otherwise this is refused) and this choice is recorded in its place. Then call get_answers."""
+    pd = mine(part_id); qid = str(question_id or "").strip(); choice = str(choice or "").strip(); reason = (reason or "").strip()
+    q = console.rj(pd / "questions" / f"{qid}.json") if re.fullmatch(r"q-\d{3,}", qid) else None
+    if not isinstance(q, dict): raise ToolError(f"no Question {qid!r} on {pd.name}; ask_question creates them")
+    if choice not in (q.get("options") or []): raise ToolError(f"choice must be one of the options: {' | '.join(q.get('options') or [])}")
+    if choice == "change" and not reason: raise ToolError('a "change" answer needs the user\'s reason')
+    if replace and (pd / "answers" / f"{qid}.json").exists():
+        code, res = console.reopen_answer(pd.name, qid)
+        if code != 200: raise ToolError(str(res.get("error") or "the answer was not reopened"))
+    code, res = console.add_answer(pd.name, qid, {"answer": choice, "reason": reason})
+    if code != 200: raise ToolError(str(res.get("error") or "the answer was not recorded"))
+    still = settle(pd, console.get_questions(pd))
+    return f"{qid} recorded as {choice}." + (f" Still waiting on {', '.join(still)}." if still else " No blocking Question is open.") + f" Call get_answers({pd.name!r}) for the full list."
+
+
+@mcp.tool(structured_output=False)
+def get_answers(part_id: str) -> str:
+    """Every Question on the part with its answer (null while unanswered; an answer is {answer, reason, at}; record_answer with replace=true reopens and changes the newest one) the blocking Questions still open, and the number of pending Notes. Once every blocking Question is answered the part leaves the waiting state."""
+    pd = mine(part_id); qs = console.get_questions(pd)
+    still = settle(pd, qs)
     out = [{"id": q["id"], "gate": q.get("step"), "text": q.get("text"), "options": q.get("options"), "blocking": q.get("blocking", True) is not False,
             "answer": q["answer"] and {k: q["answer"][k] for k in ("answer", "reason", "at") if k in q["answer"]}} for q in qs]
     pending = sum(n["status"] == "pending" for n in console.notes_with_status(pd))
-    return json.dumps({"questions": out, "open_blocking": still, "pending_notes": pending, "console": link(pd.name), **({"note": "an answer clicked in the console arrives here about 8 s after the click (the console's Undo window, shown there as 'Sending in N s'); if the user says they answered, call get_answers again in about 10 s"} if still else {})}, indent=1)
+    return json.dumps({"questions": out, "open_blocking": still, "pending_notes": pending, "console": link(pd.name)}, indent=1)
+
+
+CONCEPT_BYTES, CONCEPT_MAX, CONCEPT_NAME_MAX = 200 * 1024, 8, 80
+
+
+def sanitize_svg(svg):
+    """A concept sketch made safe to show and to draw: no script, foreignObject or image, no @import, no link to anything outside the file
+    (an href or url() that is not a #id), no on* event attributes, no entity or DOCTYPE declarations. Returns the cleaned markup; ToolError when it is not an SVG."""
+    if not isinstance(svg, str) or not svg.strip(): raise ToolError("svg is required: the sketch as SVG markup")
+    if len(svg.encode("utf-8")) > CONCEPT_BYTES: raise ToolError("svg is over 200 KB; simplify the sketch")
+    if re.search(r"<!ENTITY|@import", svg, re.I): raise ToolError("svg may not declare entities or @import")
+    s = re.sub(r"<!DOCTYPE[^>]*>", "", svg, flags=re.I)
+    for tag in ("script", "foreignObject", "image"):
+        s = re.sub(rf"<{tag}\b[^>]*/>", "", s, flags=re.I)
+        s = re.sub(rf"<{tag}\b.*?</{tag}\s*>", "", s, flags=re.I | re.S)
+    s = re.sub(r"\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*')", "", s, flags=re.I)
+    s = re.sub(r"\s(?:xlink:)?href\s*=\s*(?:\"([^\"]*)\"|'([^']*)')",
+               lambda m: m.group(0) if ((m.group(1) or m.group(2) or "").strip().startswith("#")) else "", s, flags=re.I)
+    s = re.sub(r"url\(\s*(['\"]?)(?!#)[^)]*\)", "none", s, flags=re.I)
+    try: root = ET.fromstring(s)
+    except ET.ParseError as e: raise ToolError(f"svg does not parse: {e}")
+    if root.tag.rsplit("}", 1)[-1] != "svg": raise ToolError("the svg root element must be <svg>")
+    return s
+
+
+@mcp.tool(structured_output=False)
+def show_concepts(part_id: str, concepts: list[dict]) -> list:
+    """Show design concepts as pictures, before the user picks one. `concepts`: 1 to 8 items {name, summary, svg}: name is short (it names the files), summary is one line on what the concept is, svg is the sketch as SVG markup (at most 200 KB; no script, foreignObject, image or links to other files). Saves concepts/<name>.svg and concepts/<name>.png in the part folder and returns a picture of each with the absolute paths. Show every picture in your chat (a markdown image with the absolute PNG path), then ask which concept to build: ask_question(part_id, ..., gate="concepts")."""
+    pd = mine(part_id)
+    if not isinstance(concepts, list) or not 1 <= len(concepts) <= CONCEPT_MAX: raise ToolError(f"concepts must be a list of 1 to {CONCEPT_MAX} items {{name, summary, svg}}")
+    rows, slugs = [], set()
+    for c in concepts:
+        if not isinstance(c, dict): raise ToolError("each concept is an object {name, summary, svg}")
+        name, summary = str(c.get("name") or "").strip(), str(c.get("summary") or "").strip()
+        if not name or len(name) > CONCEPT_NAME_MAX: raise ToolError(f"each concept needs a name of 1 to {CONCEPT_NAME_MAX} characters")
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
+        if not slug: raise ToolError(f"concept name {name!r} needs a letter or digit")
+        if slug in slugs: raise ToolError(f"two concepts are named {slug!r}; give each a different name")
+        slugs.add(slug)
+        svg = sanitize_svg(c.get("svg"))
+        try: png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+        except Exception as e: raise ToolError(f"concept {name!r}: the SVG could not be drawn ({str(e)[:200]})")
+        rows.append((name, summary, slug, svg, png))
+    d = pd / "concepts"; d.mkdir(exist_ok=True)
+    lines, pics = [], []
+    for name, summary, slug, svg, png in rows:
+        (d / f"{slug}.svg").write_text(svg, encoding="utf-8"); (d / f"{slug}.png").write_bytes(png)
+        lines.append(f"- {name}: {summary}\n  svg: {(d / f'{slug}.svg').resolve()}\n  png: {(d / f'{slug}.png').resolve()}")
+        pics.append(Image(data=png, format="png"))
+    console.append_log(pd, f"{len(rows)} concept sketch(es) shown: " + ", ".join(r[0] for r in rows), "mcp")
+    text = (f"Showed {len(rows)} concept(s) for {pd.name}. Absolute paths:\n" + "\n".join(lines) +
+            "\nShow every picture in your chat before you ask which concept to build: write a markdown image for each PNG with its absolute path, e.g. ![name](C:/.../concepts/name.png). "
+            f"Then ask which one to build with ask_question(\"{pd.name}\", ..., gate=\"concepts\").")
+    return [text, *pics]
 
 
 @mcp.tool(structured_output=False)
 def get_notes(part_id: str) -> str:
-    """The user's Notes from the console with their status (pending, applied or rejected) and your earlier reply. A Note may carry `anchor` (a face id or point), `setup` (a setup.json merge patch to apply: null deletes a key, lists are replaced whole) and `stop` (true: stop what you are doing and read it first). Answer each pending Note with reply_to_note. A Note sent in the console reaches get_notes about 8 s after the user clicks Send note (the console holds it for its Undo window, as it does answers): if the user says they sent one and it is not listed, call get_notes again in about 10 s."""
+    """The user's Notes from the console with their status (pending, applied or rejected) and your earlier reply. A Note may carry `anchor` (a face id or point), `setup` (a setup.json merge patch to apply: null deletes a key, lists are replaced whole) and `stop` (true: stop what you are doing and read it first). Answer each pending Note with reply_to_note. A Note sent in the console reaches get_notes about 8 s after the user clicks Send note (the console holds it for its Undo window): if the user says they sent one and it is not listed, call get_notes again in about 10 s."""
     return json.dumps(console.notes_with_status(mine(part_id)), indent=1)
 
 
@@ -1045,6 +1152,7 @@ def set_status(part_id: str, gate: str, msg: str) -> str:
     """Show progress in the console: the gate you are at (brief, concepts, cad, cad_review shown as "CAD review", setup shown as "FEA inputs", analysis, optimize, report, done) and a short line on what you are doing. The part stays waiting while a blocking Question is open."""
     pd = mine(part_id)
     if gate not in GATES: raise ToolError("gate must be one of: " + ", ".join(GATES))
+    write_agent(pd, "set_status", (msg or "").strip()[:300])
     still = console.open_questions(pd)
     if gate == "done" and still: raise ToolError("blocking Questions are still open: " + ", ".join(still))
     put_status(pd, gate=gate, msg=(msg or "").strip()[:300], state="done" if gate == "done" else "waiting" if still else "running", waiting_on=still or None, redo_from=None)

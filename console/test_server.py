@@ -97,7 +97,7 @@ def run(procs):
     s, b = req(port, "GET", A)
     assert s == 200 and b["status"]["gate"] == "cad_review" and len(b["questions"]) == 2
     assert b["questions"][0]["answer"]["answer"] == "B" and b["questions"][1]["answer"] is None
-    assert b["viz"] == ["fine", "coarse", "topo"] and b["pics"][0]["name"] == "box.png" and "| Probe" in b["report"]
+    assert b["viz"] == ["fine", "coarse", "topo", "cad"] and b["pics"][0]["name"] == "box.png" and "| Probe" in b["report"]
     assert b["results"]["sf"]["value"] == 2.33
     assert [(n["id"], n["text"], n["status"], n["anchor"], n["by"]) for n in b["notes"]] == [("n-001", "Keep the top face flat for the motor.", "pending", {"face": 2}, "user")], b["notes"]
     assert b["size"]["status"] == "confirmed" and b["size"]["best"]["values"]["sf"] == 1.53
@@ -138,13 +138,46 @@ def run(procs):
     assert req(port, "GET", "/parts/demo-part/files/viz/topo.json")[0] == 200
     assert req(port, "GET", "/parts/demo-part/files/../../x")[0] == 403
     assert req(port, "GET", "/parts/demo-part/files/brief.json")[0] == 403
-    assert req(port, "GET", "/parts/demo-part/files/cad/part.step")[0] == 404  # allowed, not there
+    assert req(port, "GET", "/parts/demo-part/files/cad/part.step")[0] == 200  # allowed, and there (the fixture has a 3D model)
 
     # deliverable zip and extra analyses
     (PARTS / "demo-part/analyses/buckle").mkdir(parents=True)
     (PARTS / "demo-part/analyses/buckle/results.json").write_text(json.dumps({"analysis": "buckle", "pass": True}))
     assert req(port, "GET", A)[1]["analyses"] == {"buckle": {"analysis": "buckle", "pass": True}}
-    assert req(port, "GET", A)[1]["extra_viz"] == [] and req(port, "GET", A)[1]["props"] is None
+    assert req(port, "GET", A)[1]["extra_viz"] == [] and req(port, "GET", A)[1]["props"]["volume_mm3"] == 1000.0
+    # a console-run modal (marked) whose checkbox is unticked is hidden; the AI-made buckle above (no marker) stays shown
+    (PARTS / "demo-part/analyses/modal").mkdir(parents=True)
+    (PARTS / "demo-part/analyses/modal/results.json").write_text(json.dumps({"analysis": "modal", "pass": True}))
+    (PARTS / "demo-part/analyses/modal" / contract.EXTRA_MARK).write_text("console\n")
+    assert set(req(port, "GET", A)[1]["analyses"]) == {"buckle"}, "unticked console-run modal shown"
+    brief0 = (PARTS / "demo-part/brief.json").read_text(encoding="utf-8") if (PARTS / "demo-part/brief.json").is_file() else None
+    (PARTS / "demo-part/brief.json").write_text(json.dumps({"part": "demo-part", "analyses": ["modal"]}), encoding="utf-8")
+    assert set(req(port, "GET", A)[1]["analyses"]) == {"buckle", "modal"}, "ticked console-run modal hidden"
+    if brief0 is None: (PARTS / "demo-part/brief.json").unlink()
+    else: (PARTS / "demo-part/brief.json").write_text(brief0, encoding="utf-8")
+    shutil.rmtree(PARTS / "demo-part/analyses/modal")
+    # P4: "progress" (the job's progress.json plus elapsed_s while it queues or runs) and "agent" (the AI's last tool call with age_s and working)
+    assert req(port, "GET", A)[1]["progress"] is None and req(port, "GET", A)[1]["agent"] is None
+    (PARTS / "demo-part/.mcp").mkdir(exist_ok=True)
+    (PARTS / "demo-part/.mcp/agent.json").write_text(json.dumps({"tool": "inspect_part", "msg": "Reading the part geometry", "at": time.time() - 10}))
+    ag = req(port, "GET", A)[1]["agent"]
+    assert ag["tool"] == "inspect_part" and ag["working"] is True and 9 <= ag["age_s"] <= 60, ag
+    (PARTS / "demo-part/.mcp/agent.json").write_text(json.dumps({"tool": "job_status", "msg": "Waiting", "at": time.time() - 300}))
+    ag = req(port, "GET", A)[1]["agent"]
+    assert ag["working"] is False and ag["age_s"] >= 299, ag
+    (PARTS / "demo-part/.mcp/job.json").write_text(json.dumps({"pid": 999999, "started": time.time() - 42}))
+    (PARTS / "demo-part/.mcp/engine.out").write_text("[mesh] starting\n")  # running, the engine has not written progress yet: 0 percent
+    pr = req(port, "GET", A)[1]["progress"]
+    assert pr["pct"] == 0 and pr["phase"] == "mesh" and 40 <= pr["elapsed_s"] <= 120, pr
+    (PARTS / "demo-part/.mcp/progress.json").write_text(json.dumps({"pct": 40, "label": "Fine mesh (2 of 3): solving 41,000 equations", "phase": "solve", "step": 2, "steps": 3, "started": time.time() - 42, "updated": time.time()}))
+    pr = req(port, "GET", A)[1]["progress"]
+    assert pr["pct"] == 40 and pr["phase"] == "solve" and pr["step"] == 2 and pr["steps"] == 3 and 40 <= pr["elapsed_s"] <= 120, pr
+    (PARTS / "demo-part/.mcp/engine.out").write_text("[queue] waiting for another part's run to finish\n")
+    pr = req(port, "GET", A)[1]["progress"]
+    assert pr["phase"] == "queued" and pr["pct"] == 0 and pr["label"] == "Queued: waiting for the engine", pr  # no other part visibly ahead: still Queued, never "Starting"
+    (PARTS / "demo-part/.mcp/rc").write_text("0\n")  # finished: no job, so no progress
+    assert req(port, "GET", A)[1]["progress"] is None, "finished job still reports progress"
+    shutil.rmtree(PARTS / "demo-part/.mcp")
     (PARTS / "demo-part/viz/cad.json").write_text(json.dumps({"tag": "cad", "fields": {}, "vertices": [], "triangles": []}))
     (PARTS / "demo-part/analyses/buckle/viz").mkdir()
     (PARTS / "demo-part/analyses/buckle/viz/fine.json").write_text(json.dumps({"tag": "fine", "mode": 1}))
@@ -371,7 +404,8 @@ def run(procs):
     mport = free_port()
     pm, portm = start(MCP_URL=f"http://127.0.0.1:{mport}")
     procs.append(pm)
-    assert req(portm, "GET", "/api/ai") == (200, {"url": f"http://127.0.0.1:{mport}/mcp", "last_request": None})
+    st_, ai_ = req(portm, "GET", "/api/ai")
+    assert st_ == 200 and ai_.pop("stdio_cmd").endswith('pixi.toml" mcp-stdio') and ai_ == {"url": f"http://127.0.0.1:{mport}/mcp", "last_request": None}, ai_
     (PARTS.parent / "mcp_seen.json").write_text(json.dumps({"last_request": "2026-12-13T09:00:00+00:00"}))
     assert req(portm, "GET", "/api/ai")[1]["last_request"] == "2026-12-13T09:00:00+00:00"
     (PARTS.parent / "mcp_seen.json").write_text("not json")
@@ -540,7 +574,7 @@ def run(procs):
     b_ = r5("GET", "/api/parts/solve-part")[1]
     assert b_["solve"]["state"] == "running" and b_["solve"]["mode"] == "coarse", b_
     row_ = next(p for p in r5("GET", "/api/parts")[1] if p["part"] == "solve-part")
-    assert row_["state"] == "running" and row_["estimate_s"] == b_["solve"]["estimate_s"], row_
+    assert row_["state"] == "running" and "estimate_s" not in row_ and "estimate_s" not in b_["solve"], row_  # no finished run of this kind: no figure
     (sp / ".console/solve.out").write_text("[jobs] stage engine\n[mesh] [coarse/part] 10 nodes\n[fea] [fine] ccx\n")
     assert [r5("GET", "/api/parts/solve-part")[1]["solve"][k] for k in ("step", "level")] == ["fea", "fine"]
     assert r5("POST", "/api/parts/solve-part/solve/stop", {}) == (200, {"stopped": True})
@@ -848,10 +882,10 @@ def run(procs):
         (f2 / "questions" / f"q-00{i}.json").write_text(json.dumps({"id": f"q-00{i}", "step": "setup", "text": "t", "options": ["a"]}))
     for i, at in ((1, "2026-12-11T15:21:05"), (3, "2026-12-11T15:21:07"), (4, "2026-12-11T15:21:09"), (2, "2026-12-11T15:21:10")):
         (f2 / "answers" / f"q-00{i}.json").write_text(json.dumps({"answer": "a", "at": at}))
-    assert req(port, "POST", "/api/parts/f2-reopen/answers/q-004/reopen", {})[0] == 409
-    s_, r_ = req(port, "POST", "/api/parts/f2-reopen/answers/q-004/reopen", {})
-    assert "moved past" not in json.dumps(r_) or s_ == 409
-    assert req(port, "POST", "/api/parts/f2-reopen/answers/q-002/reopen", {}) == (200, {"reopened": "q-002"}), "newest answer by 'at' (q-002) reopens"
+    # the console has no reopen route (the user's AI reopens through its record_answer tool, which calls reopen_answer)
+    assert req(port, "POST", "/api/parts/f2-reopen/answers/q-004/reopen", {})[0] in (404, 405)
+    assert _srv.reopen_answer("f2-reopen", "q-004")[0] == 409
+    assert _srv.reopen_answer("f2-reopen", "q-002") == (200, {"reopened": "q-002"}), "newest answer by 'at' (q-002) reopens"
     assert not (f2 / "answers/q-002.json").exists() and (f2 / "answers/q-004.json").exists()
     # the engine's "see fea/<level>/ccx.log" is served (no other engine files)
     assert srv0.FILE_RE.match("fea/coarse/ccx.log") and srv0.FILE_RE.match("fea/fine/ccx.log")
@@ -869,6 +903,46 @@ def run(procs):
     mp_h = "Content-Type: multipart/form-data; boundary=B\r\n"
     assert raw_post("/api/parts", "-1", mp_h) == 400
     assert raw_post("/api/parts", "abc", mp_h) == 400
+    # brief route: edits process and sf_required only; other brief keys stay as they were
+    before = json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))
+    s, r = req(port, "POST", A + "/brief", {"process": " CNC mill ", "sf_required": "2.5"})
+    assert s == 200 and r["process"] == "CNC mill" and r["sf_required"] == 2.5, (s, r)
+    after = json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))
+    assert after["process"] == "CNC mill" and after["sf_required"] == 2.5
+    assert {k: v for k, v in after.items() if k not in ("process", "sf_required")} == {k: v for k, v in before.items() if k not in ("process", "sf_required")}
+    s, r = req(port, "POST", A + "/brief", {"sf_required": ""})
+    assert s == 200 and r["sf_required"] is None and "sf_required" not in json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))
+    s, r = req(port, "POST", A + "/brief", {"process": "  "})
+    assert s == 200 and "process" not in json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))
+    assert req(port, "POST", A + "/brief", {"sf_required": 0.5})[0] == 422
+    assert req(port, "POST", A + "/brief", {"sf_required": "nan"})[0] == 422
+    assert req(port, "POST", A + "/brief", {"process": 5})[0] == 422
+    s, r = req(port, "POST", A + "/brief", {"analyses": ["modal", "buckle", "modal"]})
+    assert s == 200 and r["analyses"] == ["modal", "buckle"], (s, r)
+    s, r = req(port, "POST", A + "/brief", {"analyses": ["fatigue"]})
+    assert s == 200 and json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))["analyses"] == ["fatigue"]
+    assert req(port, "POST", A + "/brief", {"analyses": ["topology"]})[0] == 422
+    assert req(port, "POST", A + "/brief", {"analyses": []})[0] == 200 and "analyses" not in json.loads((PARTS / "demo-part" / "brief.json").read_text(encoding="utf-8"))
+    assert req(port, "POST", "/api/parts/no-such-part/brief", {"process": "x"})[0] == 404
+    # mating STEP upload: one raw STEP per mating part, never overwriting a STEP the setup uses
+    blk = (Path(__file__).resolve().parent / "static" / "sample-block.step").read_bytes()
+    oct_h = {"Content-Type": "application/octet-stream"}
+    assert req(port, "POST", A + "/mating/Shaft_1", headers=oct_h, raw=b"not a step")[0] >= 400
+    assert not (PARTS / "demo-part" / "inputs" / "Shaft_1.step").exists()
+    assert req(port, "POST", A + "/mating/part", headers=oct_h, raw=blk)[0] == 400
+    assert req(port, "POST", A + "/mating/bad%20name", headers=oct_h, raw=blk)[0] == 400
+    assert req(port, "POST", "/api/parts/no-such-part/mating/Shaft_1", headers=oct_h, raw=blk)[0] == 404
+    s, r = req(port, "POST", A + "/mating/Shaft_1", headers=oct_h, raw=blk)
+    assert s == 200 and r.get("name") == "Shaft_1" and (PARTS / "demo-part" / "inputs" / "Shaft_1.step").read_bytes() == blk
+    setup_p = PARTS / "demo-part" / "setup.json"
+    setup_bytes = setup_p.read_bytes() if setup_p.exists() else None
+    setup = json.loads(setup_bytes or b"{}")
+    setup["mating_parts"] = [{"name": "Shaft_1", "step": "inputs/Shaft_1.step"}]
+    setup_p.write_text(json.dumps(setup), encoding="utf-8")
+    assert req(port, "POST", A + "/mating/Shaft_1", headers=oct_h, raw=b"other")[0] == 409
+    assert (PARTS / "demo-part" / "inputs" / "Shaft_1.step").read_bytes() == blk
+    if setup_bytes is None: setup_p.unlink()
+    else: setup_p.write_bytes(setup_bytes)
     print("all console tests passed")
 
 

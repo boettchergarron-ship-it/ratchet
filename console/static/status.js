@@ -1,4 +1,8 @@
-import { probePhrase } from './fea-model.js';
+import { probePhrase, singRegion } from './fea-model.js';
+// Small helpers every page script shares: one copy, imported where needed.
+export const $ = (id) => document.getElementById(id);
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const sent = (s) => { s = String(s ?? '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 // Shared by the parts list and the part page: one rule for "running but silent".
 export const STALL_MS = 45 * 60e3;
 // one status for an answer that sent the part back to the step that redoes it (server change_gate, part page changeGate).
@@ -39,8 +43,9 @@ const PLAIN_LOG = [
   [/^export\/ written: (\d+) files.*$/, 'Export package written: $1 files'],
   // the upload is logged as "over MCP" with its byte count for both the browser upload page and a curl PUT, which the server cannot tell apart,
   // so the feed does not name the upload page ("via the upload page" was wrong for a curl PUT)
-  [/^STEP uploaded (?:over MCP )?\(\d+ bytes\)$/, 'STEP uploaded'],
+  [/^(STEP (?:uploaded|imported from .+?))(?: over MCP| in the console)? \(\d+ bytes\)$/, '$1'],
   [/^STEP uploaded (?:over MCP )?\(\d+ bytes\) as mating part (\w+)$/, 'STEP uploaded as mating part $1'],
+  [/^Mating STEP uploaded in the console: (.+?) \(\d+ bytes\)$/, 'STEP uploaded as mating part $1'],
   [/^setup\.json saved from the console/, 'Setup saved from the console'],
   [/ -> dfm\.json$/, ''],
   [/cad\/part\.step/g, 'the STEP file'],
@@ -57,7 +62,7 @@ const PLAIN_LOG = [
   [/^\[(coarse|fine)\] (\d+) nodes, (\d+) \w+ elements.*$/, (_, l, n, e) => `${cap(l)} mesh: ${(+n).toLocaleString('en-US')} nodes, ${(+e).toLocaleString('en-US')} elements`],
   [/^\[(coarse|fine)\] connections: (.*); \d+ model lines$/, (_, l, c) => `${cap(l)} mesh: connections ${c}`],
   [/^\[(coarse|fine)\] ((?:\w+=\S+\s*)+)$/, (_, l, kv) => `${cap(l)} mesh: ${pairs(kv)}`],
-  [/^coarse only: (.*?)(?: SF (\S+))?$/, (_, kv, sf) => `Quick solve: ${pairs(kv)}${sf ? `, safety factor ${sig(sf)}` : ''}`],
+  [/^coarse only: (.*?)(?: SF (\S+))?$/, (_, kv, sf) => `Quick look: ${pairs(kv)}${sf ? `, safety factor ${sig(sf)}` : ''}`],
   // no probes = nothing was compared, so the mesh is not checked (fea-model.js meshCheck), never "converged"
   [/^coarse->fine no convergence probes (Converged|Unconverged)$/, () => 'Coarse to fine mesh: not checked (no convergence probes ran)'],
   [/^coarse->fine no convergence probes: not checked/, () => 'Coarse to fine mesh: not checked (no convergence probes ran)'],
@@ -77,6 +82,39 @@ const PLAIN_LOG = [
 // engine keys in plain words, for the report's tables and sentences too
 // node ids are dropped: "at node 27983" / "(node 5)" mean nothing to the user
 // vmLabel: what vm_max is called. It is the verdict stress only when no region is excluded from the safety factor; with criteria.exclude the SF uses the peak outside those regions, so vm_max is just the peak over the part
+// Two rules for the part header pill and the report's status line (part.js tick, report.js headerStatus).
+// A finished result names no loop step when none was ever recorded: "Done", not the default "Done · Brief".
+export const namesStep = (stShort, b) => b.status?.gate !== 'done' && !(stShort === 'done' && !b.status?.gate && !!b.results);
+// A finished, current result on an unconverged mesh reads "Solved, not proven" whatever step the part was left at.
+// the one first line of an unconverged result, on every surface (part tile, chip, Results, report); its number stays, shown greyed as an estimate
+export const NOT_PROVEN = 'Not proven yet: refine the mesh';
+// First line of a solved result that is not proven. stop = results.mesh_passes.stop: why the engine's own refinement ended
+// (pass_cap, node_limit, singular, stalled), or null when it did not refine. The engine's stop_reason goes on the next line.
+export const NOT_PROVEN_BY = { node_limit: 'Not proven yet: node limit reached', singular: 'Not proven yet: singular peak', stalled: 'Not proven yet: result still changing' };
+export const notProven = (stop) => NOT_PROVEN_BY[stop] || NOT_PROVEN;
+// results.mesh_passes.stop of a result, null when the engine did not refine
+export const stopOf = (r) => r?.mesh_passes?.stop ?? null;
+// One line under the first line of an unproven result: how far the engine's own refinement got ("Refined by the engine: 2 of 3 passes, element size 4 mm, then 2.67 mm."). '' when it did not refine.
+export function meshPassLine(r) {
+  const m = r?.mesh_passes, ps = Array.isArray(m?.passes) ? m.passes : [];
+  if (!m || !(m.run >= 1)) return '';
+  const sz = ps.map((p) => Number(p?.fine_mm)).filter((x) => x > 0).map((x) => `${+x.toPrecision(3)} mm`);
+  return `Refined by the engine: ${m.run}${m.max ? ` of ${m.max}` : ''} ${m.run === 1 ? 'pass' : 'passes'}${sz.length ? `, element size ${sz.join(', then ')}` : ''}.`;
+}
+// the engine's own words for why refining ended, unchanged ('' when proven or not given)
+export const stopReasonOf = (r) => (r?.mesh_passes?.proven ? '' : String(r?.mesh_passes?.stop_reason || ''));
+// Q3: the governing peak sits in a connection's own region (a singular point: refining makes it grow). null when it does not, when the region is already excluded, or when nothing is at stake.
+// The kind comes from the connection's own type; region = what criteria.exclude takes (a name, or the inline region as JSON).
+export function singularAt(r, setup) {
+  const sf = r?.sf, at = sf?.at, con = at?.connection, reg = singRegion(at);
+  if (!con || !reg || !(sf.pass === false || r.converged === false || stopOf(r) === 'singular')) return null;
+  const key = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
+  if ([...(setup?.criteria?.exclude || []), ...(sf.exclude || [])].some((x) => key(x) === reg)) return null;
+  const c = (setup?.connections || []).find((x) => x?.name === con), t = c?.type;
+  const kind = t === 'bolt' ? (c.thread != null && key(c.thread) === reg ? 'bolt thread' : 'bolt head') : t === 'bonded' ? 'bonded joint' : t || 'connection';
+  return { name: con, kind, region: reg, raw: at.connection_region, label: `singular point at ${kind} ${con}` };
+}
+export const resultUnproven = (stShort, agentWorking, b) => stShort === 'done' && !agentWorking && !b.consistency && b.results?.converged === false && !revStale(b.status, b.results, b.geom_newer);
 export const engineWords = (s, vmLabel) => String(s).replace(/(Layer strength \([^)]*\)): n_min\b/g, '$1: layer safety factor').replace(/\bfdm layer n_min\b/g, 'layer safety factor').replace(/\b\d{4,}(?= (?:nodes|elements|triangles|boundary triangles|faces)\b)/g, (n) => (+n).toLocaleString('en-US')).replace(/\s*\(node \d+\)|,? at node \d+/g, '').replace(/\b(vm_max|n_min|umax|tip_uz|\w+_vm)\b/g, (k) => (k === 'vm_max' && vmLabel ? vmLabel : key(k))).replace(/\bC3D10\b/g, '10-node tetrahedra').replace(/\bccx\b/g, 'solver').replace(/\bAnalysis \(engine\)/g, 'Analysis');
 function cap(s) { return s[0].toUpperCase() + s.slice(1); }
 // a decimal that ends in 5 (16.715, the engine's 5 figures) rounds up, as the part page rounds the raw 16.7154; binary 16.715 is 16.71499.. and toPrecision alone gave 16.71
@@ -118,7 +156,7 @@ export function stall(state, updated, now = Date.now()) {
   const t = Date.parse(updated || '');
   if (state !== 'running' || isNaN(t) || now - t <= STALL_MS) return null;
   const a = ageTxt(now - t);
-  return { label: `No update for ${a}`, age: a, title: `Running, but the agent has not reported for ${a}. Check the Feed, or ask your AI to continue the job.` };
+  return { label: `No update for ${a}`, age: a, title: `Running, but the agent has not reported for ${a}. Check the Activity log, or ask your AI to continue the job.` };
 }
 
 // Activity log runs. A run opens at "solve started" (console) or "... job submitted over MCP" (agent) and closes at its own finish,

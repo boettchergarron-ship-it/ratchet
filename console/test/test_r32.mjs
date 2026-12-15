@@ -13,11 +13,11 @@ const nl = { state: 'failed', msg, code: 'node_limit', limit: { level: 'fine', n
 const lim = M.nodeLimit(nl);
 assert.ok(lim);
 assert.match(lim.why, /1,367,227 nodes, over the node limit of 500,000/);
-assert.match(lim.next, new RegExp(`mesh\\.size_mm ${nl.limit.size_mm} mm\\)`));
+assert.match(lim.next, new RegExp(`Element size ${nl.limit.size_mm} mm\\)`));
 assert.doesNotMatch(lim.why + lim.next, /face|CAD/);
 assert.equal(M.nodeLimit({ state: 'failed', msg: '[mesh] gmsh could not mesh the model (surface 5 self-intersects)' }), null);
 assert.equal(M.nodeLimit({ state: 'failed', msg, code: 'node_limit' }), null, 'no limit fields, no reading');
-assert.match(fea, /const lim = M\.nodeLimit\(s\);\s*\n\s*if \(lim\) return \{ m, face: null, limit: true/);
+assert.match(fea, /const lim = M\.nodeLimit\(s\);[\s\S]{0,900}?\n\s*if \(lim\) return \{ m, face: null, limit: true/);
 assert.match(app, /const lim = nodeLimit\(\{ code: p\.solve_code, limit: p\.solve_limit \}\);/);
 // the Mesh tree item names the node limit, not "The mesher failed."
 const s = { analysis: 'static', material: { name: 'Al', E_MPa: 70000, nu: 0.33, yield_MPa: 276 }, mesh: { size_mm: 1.2 }, bcs: [], loads: [] };

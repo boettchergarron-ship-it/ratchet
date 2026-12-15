@@ -17,8 +17,8 @@ body.cad #viewer .ribbon { display: grid; grid-template-columns: minmax(0, 1fr) 
 body.cad #viewer .ribbon-tabs { grid-column: 1 / -1; height: 26px; padding: 0; gap: 0; background: var(--bg); border-right: 0; border-bottom: 1px solid var(--border); }
 body.cad #viewer .ribbon .tabbtn { height: 26px; min-height: 26px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; font-size: 12px; font-weight: 400; color: var(--text); }
 body.cad #viewer .ribbon-tabs .tabbtn[aria-selected="true"] { background: var(--surface); border-color: var(--border); color: var(--accent); margin-bottom: -1px; height: 27px; }
-body.cad #viewer .ribbon-tabs .rb-file { display: inline-flex; align-items: center; background: var(--accent-solid); color: var(--on-accent-solid); font-weight: 600; text-decoration: none; }
-body.cad #viewer .ribbon-tabs .rb-file:hover { background: var(--accent-solid-hover); color: var(--on-accent-solid); }
+body.cad #viewer .ribbon-tabs .rb-file { display: inline-flex; align-items: center; background: var(--surface-2); color: var(--text); font-weight: 500; text-decoration: none; }
+body.cad #viewer .ribbon-tabs .rb-file:hover { background: var(--hover); color: var(--text); }
 body.cad #viewer .ribbon-body { align-items: stretch; height: 80px; }
 body.cad #viewer .rpanel { height: 80px; align-items: stretch; padding: 0 4px; }
 body.cad #viewer .rgroup, body.cad #viewer .rgroup:first-child { flex-direction: column; align-items: stretch; padding: 4px 8px 0; }
@@ -26,6 +26,9 @@ body.cad #viewer .rgroup + .rgroup { margin-left: 0; padding-left: 8px; border-l
 body.cad #viewer .rrow { flex: 1 1 auto; align-items: center; gap: 4px; }
 body.cad #viewer .rcap { order: 2; position: static; width: auto; height: 16px; overflow: visible; clip-path: none; margin: 0; font-size: 11px; line-height: 16px; font-weight: 400; letter-spacing: 0; text-transform: none; text-align: center; color: var(--text-2); white-space: nowrap; }
 body.cad #viewer .rb.rb-rev { flex-direction: column-reverse; }
+/* one tile size for every command tile in a group (Solve keeps its own); a toggle's state text wraps inside the tile */
+body.cad #viewer .rpanel .rgroup:not(#fea-solve) .rb { width: 68px; min-width: 68px; max-width: 68px; }
+body.cad #viewer .rb.rb-rev > span { max-width: 62px; white-space: normal; overflow-wrap: anywhere; }
 body.cad #viewer .rb { flex-direction: column; justify-content: center; white-space: normal; text-align: center; height: 56px; min-width: 48px; max-width: 84px; padding: 1px 6px; gap: 2px; font-size: 11px; line-height: 13px; font-weight: 400; border-radius: 0; }
 body.cad #viewer .rb svg { width: 24px; height: 24px; }
 body.cad #viewer .rb:hover:not(:disabled), body.cad .hud-btn:hover:not(:disabled) { background: var(--hover); border-color: var(--accent-solid); color: var(--text); }
@@ -57,6 +60,8 @@ body.cad .otree details > :not(summary):not(.treehint) { margin: 0 0 0 7px; padd
 body.cad .otree .tn { appearance: none; display: flex; align-items: center; justify-content: flex-start; gap: 4px; flex: 1; min-width: 0; height: 20px; min-height: 20px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font: inherit; color: var(--text); text-align: left; white-space: nowrap; cursor: default; }
 body.cad .otree details > .tn { width: calc(100% - 7px); margin-left: 7px; padding-left: 25px; border-left: 1px dotted var(--border-strong); background: var(--dots) 0 10px / 22px 1px no-repeat; }
 body.cad .otree .tn > span:first-of-type { padding: 0 4px; line-height: 18px; }
+/* helper lines under a tree node are small captions that wrap inside the pane */
+body.cad .otree .tn-kids > .hint { margin: 2px 8px 4px; font-size: 11px; line-height: 14px; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 body.cad .otree button.tn:not([aria-current]):hover > span:first-of-type { background: var(--hover); }
 body.cad .otree .tn[aria-current] > span:first-of-type { background: var(--accent-solid); color: var(--on-accent-solid); }
 body.cad .otree .tn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -138,7 +143,7 @@ body.cad .statusbar { height: 24px; padding: 0 8px; background: var(--bg); borde
   /* the left column is one pane: the Outline tree over Details (the panel of the selected node) */
   body.cad #lpane { grid-column: 1; grid-row: 2 / 6; border-right: 1px solid var(--border-strong); }
   body.cad #lpane .otree { flex: 1 1 0; min-height: 0; }
-  body.cad #lpane .pbody { flex: 0 0 40%; }
+  body.cad #lpane .pbody { flex: 0 0 32%; }   /* Outline keeps more of the column by default (UX-018) */
   /* Results lie over the Details area (40%, under the caption) while a Solution node is selected; that area is hidden so only one Details header shows */
   body.cad:has(#otree [data-res][aria-current]) #lpane .pbody, body.cad:has(#otree [data-res][aria-current]) #lpane #feadetails .fea-title { visibility: hidden; }
   body.cad #rpane { display: none; position: relative; z-index: 1; grid-column: 1; grid-row: 2 / 6; align-self: end; height: 40%; width: auto !important; min-width: 0; max-width: none; contain: inline-size; border-left: 0; border-right: 1px solid var(--border-strong); border-top: 1px solid var(--border-strong); }

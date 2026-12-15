@@ -53,6 +53,18 @@ check("F7 agent failed run shown", isinstance(r, dict) and r.get("state") == "fa
 (pd / ".mcp" / "rc").write_text("0")
 check("F7 a finished agent run is not failed", S.solve_with_estimate(pd) is None)
 
+# Q4: the estimate is this part's last finished run of the same kind (took[mode]); none when it has no such run
+pd = tmp / "est"; (pd / ".console").mkdir(parents=True)
+sj = lambda **k: (pd / ".console" / "solve.json").write_text(json.dumps(k))
+sj(state="running", mode="full", at="2026-01-01T00:00:00+00:00", took={"coarse": 3, "full": 41})
+check("Q4 full run uses took.full", S.solve_with_estimate(pd).get("estimate_s") == 41, S.solve_with_estimate(pd))
+sj(state="running", mode="coarse", at="2026-01-01T00:00:00+00:00", took={"coarse": 3, "full": 41})
+check("Q4 coarse run uses took.coarse", S.solve_with_estimate(pd).get("estimate_s") == 3, S.solve_with_estimate(pd))
+sj(state="running", mode="coarse", at="2026-01-01T00:00:00+00:00", took={"full": 41})
+check("Q4 no run of this kind: no estimate_s", "estimate_s" not in S.solve_with_estimate(pd), S.solve_with_estimate(pd))
+sj(state="running", mode="full", at="2026-01-01T00:00:00+00:00")
+check("Q4 no runs at all: no estimate_s", "estimate_s" not in S.solve_with_estimate(pd), S.solve_with_estimate(pd))
+
 # build_dir set by check_dfm is named as that; a brief override stays a brief override
 import dfm
 L = dfm.limits({"process_key": "am_fdm", "dfm": {"build_dir": [1, 0, 0]}, "dfm_by_check": ["build_dir"]})

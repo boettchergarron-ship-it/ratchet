@@ -1,8 +1,9 @@
 """Ratchet on your PC: starts the console (http://127.0.0.1:8080) and the MCP server (http://127.0.0.1:8081/mcp),
-waits until both answer, opens the console in your browser and prints how to connect an AI client.
-Ctrl+C (or terminating this process) stops both servers.
+waits until both answer, shows the console in its own Ratchet window and prints how to connect an AI client.
+Closing the window (or Ctrl+C, or terminating this process) stops both servers.
 
 Run from the repository folder:  pixi run start   (or: python ratchet.py)
+  --browser   open the console in your web browser instead of a window (also used when no GUI backend is installed)
 Settings: PORT (console, 8080), MCP_PORT (MCP, 8081), RATCHET_HOME, RATCHET_CCX, RUN_TIME_LIMIT_MIN.
 They come from the environment, or from a .env file next to this script (values already set in the environment win)."""
 import os
@@ -10,6 +11,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -18,6 +20,7 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 STARTUP_TIMEOUT_S = 120
+RESTART_EXIT = 75  # the console exits with this after an update it applied (console/server.py UPDATE_EXIT): start both again
 
 
 sys.path.insert(0, str(APP))
@@ -107,19 +110,56 @@ def stop_servers(procs):
             p.wait()
 
 
-def main():
+def gui_available():
+    """True when pywebview finds a GUI backend (WebView2 on Windows, GTK or Qt on Linux, Cocoa on macOS)."""
+    try:
+        from webview.guilib import initialize
+        initialize()
+        return True
+    except Exception as e:  # pywebview raises WebViewException when no backend is installed
+        print(f"note: no GUI backend for the Ratchet window ({e}); opening the console in your browser", flush=True)
+        return False
+
+
+def run_window(console_url, serve):
+    """Show the console in a Ratchet window while serve(window_closed) watches the servers.
+    Returns 0 when the window closes, or serve's code when a server stops for good."""
+    import webview
+    webview.settings["ALLOW_DOWNLOADS"] = True            # downloads go through a Save As dialog
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True  # links to other sites open in the system browser
+    window = webview.create_window("Ratchet", console_url, width=1280, height=860, min_size=(900, 600))
+    result = {"code": 0}
+    window_closed = threading.Event()
+
+    def watch():
+        result["code"] = serve(window_closed)  # returns right after the window closes, or when a server stops for good
+        if not window_closed.is_set():
+            window.destroy()
+    watcher = threading.Thread(target=watch, daemon=True)  # daemon: it must not keep the process alive after the window closes
+    watcher.start()
+    webview.start(private_mode=False)  # private_mode=False keeps site storage between runs, as the browser did
+    window_closed.set()
+    watcher.join()  # a restart after an update finishes first, so the caller stops the servers that are really running
+    return result["code"]
+
+
+def main(argv=None):
     global JOB
+    argv = sys.argv[1:] if argv is None else argv
+    use_browser = "--browser" in argv
     load_env_file(APP / ".env")
     console_port = int(os.environ.get("PORT") or 8080)
     mcp_port = int(os.environ.get("MCP_PORT") or 8081)
     for port, name in ((console_port, "PORT (console)"), (mcp_port, "MCP_PORT (MCP server)")):
         if not port_free(port):
             sys.exit(f"Port {port} is already in use ({name}). Stop the other program or set {name.split(' ')[0]} to a free port.")
+    use_window = not use_browser and gui_available()
 
     console_url = f"http://localhost:{console_port}"
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     env = dict(os.environ, PORT=str(console_port), MCP_PORT=str(mcp_port),
-               MCP_URL=f"http://127.0.0.1:{mcp_port}", CONSOLE_URL=console_url)
+               MCP_URL=f"http://127.0.0.1:{mcp_port}", CONSOLE_URL=console_url,
+               RATCHET_LAUNCHER="1")  # tells the console it runs under this script, which restarts it after an update (exit RESTART_EXIT)
     env.pop("APP_PORT", None)
     JOB = ChildJob() if os.name == "nt" else None
 
@@ -128,29 +168,51 @@ def main():
     if hasattr(signal, "SIGTERM"):
         signal.signal(signal.SIGTERM, on_term)
 
-    procs = []
+    procs = []  # the running console and MCP server, in that order
+
+    def start_both():
+        procs.clear()
+        procs.append(start_server("console/server.py", env))
+        procs.append(start_server("mcp_server.py", env))
+        wait_until_up(console_url, procs[0], "console")
+        wait_until_up(f"http://127.0.0.1:{mcp_port}/mcp", procs[1], "MCP server")
+
+    def serve(window_closed=None):
+        """Watch the servers: returns 1 when one stops for good, 0 when the Ratchet window closes.
+        A console that exits with RESTART_EXIT applied an update: both start again and the open console page reloads itself."""
+        while True:
+            if window_closed.wait(1) if window_closed else time.sleep(1):
+                return 0
+            for name, p in zip(("console", "MCP server"), procs):
+                if p.poll() is None:
+                    continue
+                if name != "console" or p.returncode != RESTART_EXIT:
+                    print(f"{name} stopped (exit code {p.returncode}); stopping the other server.", flush=True)
+                    return 1
+                print("Ratchet was updated; starting both servers again.", flush=True)
+                stop_servers(procs)
+                try:
+                    start_both()
+                except RuntimeError as e:
+                    print(f"error: {e}", flush=True)
+                    return 1
+                print("Ratchet is running again.", flush=True)
+                break
+
     try:
-        console = start_server("console/server.py", env)
-        procs.append(console)
-        mcp = start_server("mcp_server.py", env)
-        procs.append(mcp)
-        wait_until_up(console_url, console, "console")
-        wait_until_up(f"http://127.0.0.1:{mcp_port}/mcp", mcp, "MCP server")
+        start_both()
         print("\nRatchet is running.", flush=True)
-        print(f"  Console:    {console_url}   (opening in your browser)", flush=True)
+        print(f"  Console:    {console_url}   ({'in the Ratchet window' if use_window else 'opening in your browser'})", flush=True)
         print(f"  MCP URL:    {mcp_url}", flush=True)
         print("\nConnect an AI client:", flush=True)
         print(f"  Claude Code:       claude mcp add --transport http ratchet {mcp_url}", flush=True)
         print(f"  Other HTTP MCP:    add a server with the URL {mcp_url}", flush=True)
         print("  Stdio MCP clients: pixi run mcp-stdio   (from the repository folder)", flush=True)
         print("\nPress Ctrl+C to stop both servers.\n", flush=True)
+        if use_window:
+            return run_window(console_url, serve)
         webbrowser.open(console_url)
-        while True:
-            time.sleep(1)
-            for name, p in (("console", console), ("MCP server", mcp)):
-                if p.poll() is not None:
-                    print(f"{name} stopped (exit code {p.returncode}); stopping the other server.", flush=True)
-                    return 1
+        return serve()
     except KeyboardInterrupt:
         print("\nStopping Ratchet...", flush=True)
         return 0

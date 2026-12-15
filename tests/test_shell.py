@@ -1,7 +1,7 @@
 """Shell element (S6) benchmarks: runs parts/shell-*/ through engine.py natively, one at a time, each in a fresh temp copy.
 Strip, plates: the checks inside each setup.json (beam / plate theory) must pass. Bent L-bracket: shell tip_ux within 5% of the solid tet10 run.
 Usage (from the repository folder): pixi run python tests/test_shell.py [part ...]   Exit 1 on any failure."""
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, shutil, sys, tempfile, time
 import testkit
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

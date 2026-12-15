@@ -25,7 +25,7 @@ assert.equal(find(failTree, 'solinfo').state, 'failed');
 
 // F5: the console Next names the engine's size range, never "or more"
 const lim = M.nodeLimit(refusal);
-assert.match(lim.next, /mesh\.size_mm 3 mm; any size from 2\.1 to 3 mm/);
+assert.match(lim.next, /Element size 3 mm; any size from 2\.1 to 3 mm/);
 assert.doesNotMatch(lim.next, /or more/);
 assert.doesNotMatch(M.nodeLimit({ code: 'node_limit', limit: { ...limit, lo_mm: undefined } }).next, /or more|any size/);
 

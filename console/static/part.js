@@ -1,12 +1,10 @@
-import { toast, shortcuts, palette as cmdPalette, loopHelp, HELP_TOPICS, UNDO_MS } from './kb.js';
+import { toast, shortcuts, palette as cmdPalette, loopHelp, HELP_TOPICS, UNDO_MS, copied } from './kb.js';
 import { renderMake } from './make.js';
-import { stall, logLine, engineWords, revStale, QTITLE, runGroups, RUN_END, isRunStart as isStart, CHANGE_WORD } from './status.js';
+import { $, esc, sent, stall, logLine, engineWords, revStale, QTITLE, runGroups, RUN_END, isRunStart as isStart, CHANGE_WORD, namesStep, resultUnproven, notProven, stopOf, meshPassLine, stopReasonOf, singularAt } from './status.js';
 import { reportSource } from './report-text.js';
-import { REOPEN_SEL, stepFailed, modalFreqs, lowestFreq, stageOf, redoGate, REDO, OPT_RE, isOpt, isRedo, meshCheck, failReasons, sfMissing, noSfReq, overallLine, briefPreset, isFrame, hasModel, frameMargins, nearestRegion, usedRegions, frameSfMember, vmPeakName, governingBuckle, bucklingReq, exNames, failAdvice, queuedText, queueAhead, seqOf, newestAnswerId, circleFitR, lockReasonOf, materialDiff, stepSuperseded, solveErrWord, sfName, viewLabel as tabLabel, REOPEN_NEWEST } from './fea-model.js';
+import { notProvenNext, refineStalled, queueStateOf, stepFailed,modalFreqs, lowestFreq, stageOf, redoGate, OPT_RE, isOpt, isRedo, meshCheck, failReasons, sfMissing, noSfReq, overallLine, briefPreset, isFrame, hasModel, frameMargins, nearestRegion, usedRegions, frameSfMember, vmPeakName, governingBuckle, bucklingReq, exNames, failAdvice, queuedText, queueAhead, seqOf, newestAnswerId, circleFitR, lockReasonOf, materialDiff, stepSuperseded, solveErrWord, sfName, viewLabel as tabLabel, REOPEN_NEWEST, holeFromMesh, holeFromTriangle, mateFaceOf, mateScope } from './fea-model.js';
 import './md.js'; // its picture ramp note covers the report and Files pictures on this page too
 const P = new URLSearchParams(location.search).get('p') || new URLSearchParams(location.search).get('part');
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (v) => {
   if (typeof v !== 'number') return esc(v);
   if (Number.isInteger(v)) return v.toLocaleString('en-US');
@@ -76,7 +74,6 @@ if (unitEl) {
 function syncFeedSi() { const e = $('feedsi'); if (e) e.hidden = unitSys === 'si'; }
 syncFeedSi();
 
-const sent = (s) => { s = String(s ?? '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 const setInvalid = (el, bad) => el.setAttribute('aria-invalid', bad ? 'true' : 'false');
 ['stoptext'].forEach((id) => document.getElementById(id).addEventListener('input', (e) => e.target.removeAttribute('aria-invalid')));
 const mday = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -97,14 +94,15 @@ async function api(url, opts, tries = 3) {
     return api(url, opts, tries - 1);
   }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(r.status === 403 ? 'Refused: the request did not come from localhost.' : j.error || (r.status >= 500 ? 'The server had a problem. Try again in a moment.' : `The request failed (error ${r.status}). Reload the page and try again.`)), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(r.status === 403 ? 'Refused: the request did not come from localhost.' : j.error || (Array.isArray(j.errors) && j.errors.length ? ((x) => (typeof x === 'string' ? x : x.msg || x.message || JSON.stringify(x)))(j.errors[0]) : r.status >= 500 ? 'The server had a problem. Try again in a moment.' : `The request failed (error ${r.status}). Reload the page and try again.`)), { status: r.status });
   return j;
 }
 
 // ---------- gate map ----------
 const GATES = ['brief', 'concepts', 'cad', 'cad_review', 'setup', 'analysis', 'optimize', 'report', 'done'];
-// a gate's "Request changes" sends the agent back to the step that produced the work it checks
-const redoLabel = (g) => GLABEL[REDO[g] || g] || g;
+// no AI connected: the part is ready for the user's own solve, not paused (UX-029)
+const READY_WORD = 'No AI connected: set up and Solve here';
+const readyWord = () => (window.__stepExp?.state === 'running' ? 'Building the 3D model' : READY_WORD);
 const GLABEL = { brief: 'Brief', concepts: 'Concepts', cad: 'CAD', cad_review: 'CAD review', setup: 'FEA inputs', analysis: 'Analysis', optimize: 'Optimize', report: 'Report', done: 'Done' };
 
 // true when every blocking question is answered but the server still says "waiting" (the agent has not passed the gate yet); set by tick()
@@ -172,7 +170,7 @@ function renderGates(st, b = lastB) {
     else if (i === cur) {
       // an answer handed over, or a paused part, is not running: neutral icons (… answered, ‖ paused), never the ⚡ of a running step
       const m = changeGate ? ['running', CHANGE_WORD] : answeredNow ? [aiLinked ? 'running' : 'answered', ANS_WAIT()]
-        : { waiting: ['waiting', 'Waiting on you'], running: aiPaused ? ['paused', 'Paused, waiting for your AI to connect'] : ['running', st.agent ? 'Agent working' : 'Running'], new: aiPaused ? ['paused', 'Paused, waiting for your AI to connect'] : ['paused', 'Not started: hand it to your AI'], failed: ['failed', failWord], stopped: ['failed', 'Stopped'], done: gateFailed(st.gate) ? ['passed', 'Finished, result failed'] : ['passed', 'Passed'] }[st.state || 'new']   // no status yet = a new part
+        : { waiting: ['waiting', 'Waiting on you'], running: aiPaused ? ['paused', readyWord()] : ['running', st.agent ? 'Agent working' : 'Running'], new: aiPaused ? ['paused', readyWord()] : ['paused', 'Not started: hand it to your AI'], failed: ['failed', failWord], stopped: ['failed', 'Stopped'], done: gateFailed(st.gate) ? ['passed', 'Finished, result failed'] : ['passed', 'Passed'] }[st.state || 'new']   // no status yet = a new part
         || ['running', sent(st.state) || 'Current'];
       cls = m[0] === 'passed' ? 'passed' : `current ${m[0]}`;
       txt = gateTxt(m[1]);
@@ -193,8 +191,8 @@ function renderGates(st, b = lastB) {
   $('gatewhy').hidden = false;
   $('gatewhy').textContent = !byHand ? 'The AI agent does the work at every step. At steps tagged “you approve”, it stops until you approve.' : solved
     ? b.sample_geometry
-      ? 'The sample bar is solved, not your part. The Download (.zip) file is not your deliverable: its name says SAMPLE-BAR-not-your-part. For your own, replace the bar with your STEP file, add supports and loads, then press Solve. ' + noStepHint()
-      : 'This part is finished. Next: check Results, then press Download (.zip) for your deliverable. The result is a full analysis, valid for the supports, loads and material you set. No written report comes with it; if your class or team asks for one, write it from those results.'
+      ? 'The sample bar is solved, not your part. The Download all files (.zip) file is not your finished report: its name says SAMPLE-BAR-not-your-part. For your own, replace the bar with your STEP file, add supports and loads, then press Solve. ' + noStepHint()
+      : 'This part is finished. Next: check Results, then press Download all files (.zip) for the report, results and model. The result is a full analysis, valid for the supports, loads and material you set. No written report comes with it; if your class or team asks for one, write it from those results.'
     : 'Next: do the “To do” steps in the Setup tab.';
   const TR = GATES.slice(0, 8), tc = Math.min(cur, 7), ht = $('hdtrack');
   if (ht) {
@@ -230,15 +228,16 @@ function renderGates(st, b = lastB) {
   const nextTxt = cur < 0 || finished ? '' : nxt && nxt === GATES[cur]
     ? ' Next: Done, once you sign this gate off.'
     : nxt
-    ? ` Next gate:${esc(GLABEL[nxt])}${between.length ? ` (${esc(between.join(' and '))} run${between.length > 1 ? '' : 's'} without you)` : ''}.${NEXT_WHAT[nxt] ? ` You'll approve ${esc(NEXT_WHAT[nxt])}.` : ''}`
+    ? !aiLinked
+    ? ' No AI is connected, so nothing is waiting on you here: set up the part and press Solve in the Setup tab yourself.'
+    : ` Next for you: ${esc(GLABEL[nxt])}${between.length ? ` (${esc(between.join(' and '))} run${between.length > 1 ? '' : 's'} without you)` : ''}.${NEXT_WHAT[nxt] ? ` You'll approve ${esc(NEXT_WHAT[nxt])}.` : ''}`
     : ' Last gate passed: no more questions for this part.';
-  const pin = openQPin ? `<span class="qpin">Open question: <b>${esc(openQPin)}</b> <button type="button" class="linkbtn" data-goto="t-l-q" data-focusq>Answer it</button></span> ` : '';
-  // an answer that is in but not yet acted on can still be taken back: say so where the step is shown, with the Reopen control
-  const reo = answeredNow && !changeGate && nxt ? ` ${esc(reopenRule())} <button type="button" class="linkbtn" data-reopen-now>Reopen</button>` : '';
+  // questions are answered in the AI chat, so the pin only names the open question
+  const pin = openQPin ? `<span class="qpin">Open question: <b>${esc(openQPin)}</b> · Answer in your AI chat</span> ` : '';
   // the selected step is the current one: its status and the next gate stay in view (an answered step must not lose them)
   const curSel = selGate && selGate === GATES[cur] && !finished;
   // the current step of a part nothing runs on (paused, or new and not handed over) must not read as running
-  const selHelp = GHELP[selGate] || (curSel && aiPaused ? 'Your AI runs this step once it connects' : curSel && (st.state || 'new') === 'new' ? 'Your AI runs this step once you hand it the part (prompt below)' : 'The agent runs this step on its own');
+  const selHelp = GHELP[selGate] || (curSel && aiPaused ? 'Your AI runs this step once it connects; the Setup tab works without it' : curSel && (st.state || 'new') === 'new' ? 'Your AI runs this step once you hand it the part (prompt below)' : 'The agent runs this step on its own');
   // a just-created part has no status yet: say what starts it, where the user is looking (with an AI, the handoff box below gives the prompt)
   const fresh = st.state ? ''
     : solved ? 'Solved from the Setup tab.'
@@ -247,9 +246,9 @@ function renderGates(st, b = lastB) {
     // which half shows follows the model, like the Results empty state (part.css): without a model Solve is off
     : '<b>Next step:</b> <span class="if-model">add supports and loads in the Setup tab, then press Solve.</span>'
       + `<span class="if-nomodel">${window.__canStep ? 'upload this part’s STEP file (Upload STEP file button), then add supports and loads in the Setup tab and press Solve.' : 'this part has no 3D model yet.'}</span>`;
-  const html = selGate && GLABEL[selGate] ? `${pin}<b>${esc(GLABEL[selGate])}${curSel && curStateTxt ? ` — ${esc(curStateTxt)}` : ''}.</b> ${esc(selHelp)}${/[.!?]$/.test(selHelp) ? '' : '.'}${curSel && nextTxt ? `<span class="nexttxt"> ${nextTxt.trim()}${reo}</span>` : ''}`
+  const html = selGate && GLABEL[selGate] ? `${pin}<b>${esc(GLABEL[selGate])}${curSel && curStateTxt ? ` — ${esc(curStateTxt)}` : ''}.</b> ${esc(selHelp)}${/[.!?]$/.test(selHelp) ? '' : '.'}${curSel && nextTxt ? `<span class="nexttxt"> ${nextTxt.trim()}</span>` : ''}`
     : lead || detail || nextTxt
-      ? `${lead ? `<b>${esc(lead)}</b>` : ''}${lead && detail ? ' ' : ''}${esc(detail)}${punct}${nextTxt ? `<span class="nexttxt">${lead || detail ? ' ' : ''}${nextTxt.trim()}${reo}</span>` : ''}`
+      ? `${lead ? `<b>${esc(lead)}</b>` : ''}${lead && detail ? ' ' : ''}${esc(detail)}${punct}${nextTxt ? `<span class="nexttxt">${lead || detail ? ' ' : ''}${nextTxt.trim()}</span>` : ''}`
       : fresh;
   if ($('msg').dataset.html !== html) { $('msg').dataset.html = html; $('msg').innerHTML = html; } // unchanged polls keep focus on its controls
 }
@@ -259,51 +258,29 @@ const qSig = {};
 const EYEICON = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.5-4.2 6.5-4.2S14.5 8 14.5 8s-2.5 4.2-6.5 4.2S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/></svg>';
 const OPT_LABEL = { approve: 'Approve', change: 'Request changes…' };
 const GHELP = { concepts: 'You pick the concept to build', cad_review: 'You check the CAD geometry is right to analyse', setup: 'You approve loads, fixtures, mesh and material', report: 'You sign off the final numbers' };
-const QAPPROVE = { brief: 'Approve the brief', cad_review: 'Approve the CAD geometry', setup: 'Approve the FEA inputs', report: 'Sign off the report' };
 // a Question's card is titled from its own text (the gate's generic QTITLE names would hide what is asked)
 const qTitle = (q) => String(q.text || '').trim() || `${GLABEL[q.step] || sent(q.step)} question`;
 // open Questions of this render (set by renderQuestions)
 let openQs = [];
-const NEXT_STEP = { concepts: 'building the CAD', cad_review: 'the FEA inputs step', setup: 'the analysis run', report: 'final sign-off' };
 // an option reads as the agent wrote it ("volume_fraction 0.4, profile_2d"), not re-cased and de-underscored
 const qLabel = (q, o) => (OPT_LABEL[o] || (q.step === 'concepts' ? `Concept ${o}` : String(o)));
 const qConfirmLabel = (q, o) => (o === 'change' ? 'Request changes' : o === 'approve' ? 'Approve' : q.step === 'concepts' ? `Concept ${o}` : String(o));
 
-// the newest answer can be taken back until the agent reaches another gate (server checks the same rule)
-function canReopen(q, qs) {
-  if (!q.answer || lastSt.gate === 'done') return false;
-  // newest by answer time ('at'), the same rule as the server; a later open question locks it (by number, not text)
-  const newest = newestAnswerId(qs);
-  if (qs.some((x) => !x.answer && seqOf(x.id) > seqOf(q.id))) return false;
-  const i = GATES.indexOf(q.step);
-  // a redo answer moves the part back (report -> analysis, status redo_from): still the same gate for reopening, as the server says
-  return newest === q.id && i >= 0 && ([q.step, GATES[i + 1]].includes(lastSt.gate) || (lastSt.redo_from === q.step && lastSt.gate === REDO[q.step]));
-}
-// why a reopenable answer just locked (the page was open while the agent moved on), shown on the card and once in a toast
-const lockWhy = {}, wasRo = new Set();
+// why an answer is locked (the page was open while the agent moved on), shown on the locked card
+const lockWhy = {};
 // a later Question asked before this answer (several asked at once) is not "the agent moved on": the reason says the later
 // Questions are open; one asked after it is the agent's next question; an older answer is locked because only the newest reopens
 const lockReason = (q, qs) => lockReasonOf(q, qs, lastSt.gate);   // fea-model.js
-// how long the newest answer stays reopenable, in the page's gate names
-// one reopen rule on every surface (gate card, locked card, unanswered card, change form); never only in a tooltip
-const REOPEN_UNTIL = 'until the agent asks its next question or moves past the next gate';
-const REOPEN_RULE = `You can reopen your newest answer ${REOPEN_UNTIL}.`;
-// the rule names the gate the answer stays open through (a setup answer stays reopenable during Analysis), so a finished
-// solve under a reopenable answer is no surprise; canReopen and the server allow the question's gate and the one after it
-const reopenUntil = (step) => { const nx = GATES[GATES.indexOf(step) + 1]; return GATES.includes(step) && nx ? (nx === 'done' ? 'until the agent asks its next question or marks the part done' : `until the agent asks its next question or moves past the ${GLABEL[nx]} gate`) : REOPEN_UNTIL; };
-const reopenRule = (step) => (step ? `You can reopen your newest answer ${reopenUntil(step)}.` : REOPEN_RULE);
-// before an answer exists the same rule is a future rule, not a lock
-const reopenFuture = () => `Once you answer, you can reopen your newest answer ${REOPEN_UNTIL}.`;
 const tmOf = (v) => (typeof v === 'number' ? v : Date.parse(v) || 0);
-function qLockedHTML(q, reopen) {
-  const a = q.answer, id = q.id.toUpperCase(), step = GLABEL[q.step] || q.step;
-  return `<summary class="qsum" title="Question ${esc(id)}"><span class="qsum-main">${esc(qTitles[q.id] || QTITLE[q.step] || step)}</span><span class="qsum-ans" title="Answered: ${esc(qConfirmLabel(q, a.answer))}">${esc(qConfirmLabel(q, a.answer))}</span><span class="qsum-time muted">${when(a.at)}</span>${reopen ? `<span class="qsum-ro muted">Reopenable ${esc(reopenUntil(q.step))} <button type="button" class="linkbtn" data-reopen-row aria-label="Reopen the ${esc(step)} gate">Reopen</button></span>` : `<span class="qsum-ro muted" title="${esc(lockWhy[q.id] ? `Locked because ${lockWhy[q.id]}. To change course, add a Note; the agent reads it at the next gate.` : 'Locked: only the newest answer can be reopened. To change course, add a Note.')}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Locked${lockWhy[q.id] ? `: ${esc(lockWhy[q.id])}` : ''}</span>`}${q.step === 'concepts' && q.why && a.answer === q.recommended ? `<span class="qsum-why" title="${esc(q.why)}">${esc(q.why)}</span>` : ''}${a.answer === 'change' && a.reason ? `<span class="qsum-why qsum-reason" title="${esc(a.reason)}">You asked: “${esc(a.reason)}”</span>` : ''}</summary>`
+// read-only: an answered question shows its answer and that it is locked; changes go through the AI chat
+function qLockedHTML(q) {
+  const a = q.answer, id = q.id.toUpperCase();
+  return `<summary class="qsum" title="Question ${esc(id)}"><span class="qsum-main">${esc(qTitles[q.id] || QTITLE[q.step] || GLABEL[q.step] || q.step)}</span><span class="qsum-ans" title="Answered: ${esc(qConfirmLabel(q, a.answer))}">${esc(qConfirmLabel(q, a.answer))}</span><span class="qsum-time muted">${when(a.at)}</span><span class="qsum-ro muted" title="${esc(lockWhy[q.id] ? `Locked because ${lockWhy[q.id]}. To change course, add a Note; the agent reads it at the next gate.` : 'Locked: answers are given in your AI chat. To change course, add a Note.')}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg> Locked${lockWhy[q.id] ? `: ${esc(lockWhy[q.id])}` : ''}</span>${q.step === 'concepts' && q.why && a.answer === q.recommended ? `<span class="qsum-why" title="${esc(q.why)}">${esc(q.why)}</span>` : ''}${a.answer === 'change' && a.reason ? `<span class="qsum-why qsum-reason" title="${esc(a.reason)}">You asked: “${esc(a.reason)}”</span>` : ''}</summary>`
     + `<div class="qbody"><p class="qtext">${esc(q.text)}</p>`
     + (a.reason ? `<p class="why">Reason: ${esc(a.reason)}</p>` : '')
     // an applied Note with setup changes that came after this answer changed what it locked: say so on the answered card
     + (() => { const by = lastNotes.filter((n) => n.status === 'applied' && n.setup && tmOf(n.replied_at || n.at) > tmOf(a.at)); return by.length ? `<p class="why qnote-by">Changed by Note ${esc(by[by.length - 1].id)}: the agent applied it after this answer.</p>` : ''; })()
-    + (reopen ? `<p class="why">Changed your mind? ${esc(reopenRule(q.step))} ${aiLinked ? 'Reopening stops the current step and asks you again. Work since your answer is redone.' : 'Nothing has run since your answer; reopening just lets you answer again.'}</p><div class="opts"><button type="button" data-reopen>Reopen this gate</button></div><p class="err" role="alert"></p></div>`
-      : `<p class="muted why">Locked${lockWhy[q.id] ? ` because ${esc(lockWhy[q.id])}` : ''}: ${esc(reopenRule(q.step))} ${esc(REOPEN_NEWEST)}; older answers stay locked. To change course, add a note in Notes; the agent reads it at the next gate.</p></div>`);
+    + `<p class="muted why">Locked${lockWhy[q.id] ? ` because ${esc(lockWhy[q.id])}` : ''}. To change course, add a note in Notes; the agent reads it at the next gate.</p></div>`;
 }
 
 // the brief in one line, built once: the Brief card hint and the gate card share the same order (material · process · SF), the gate adds loads and mounts
@@ -324,8 +301,6 @@ function briefLine(b, full) {
     full && b.mating_parts?.length && `${b.mating_parts.length} mating part${b.mating_parts.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
 }
 // what Approve locks in, one plain sentence above the buttons
-// suggested Request changes text when no model can be shown; leaving it unedited is not unsent work
-const STEP_ASK = 'Export a STEP file of this revision (or put its CAD file in the part folder on this PC) so I can check the geometry before approving.';
 const LOCKS = { concepts: 'Picking a concept locks the design direction for the CAD step.', cad_review: 'Approving locks this geometry for the analysis.', setup: 'Approving locks this answer for the solve.', report: 'Your answer decides this result: accepting it lets the agent mark the part finished; a rerun or change sends it back to work.', optimize: 'Your answer sets how the agent optimises the part (or confirms its optimised result); then it moves on to Report.' };
 let qNoCad = false; // this revision has no web model: the 3D view shows an older one
 // others: the other open blocking Questions at the same gate; the agent waits for all of them
@@ -339,13 +314,14 @@ function qHTML(q, others = 0) {
   // the visible title is the same short title the feed and the Reopen dialog quote (qTitles), the long prompt sits below it
   const head = `<h3 class="qtitle">${esc(qTitle(q))}</h3><div class="qmeta muted" title="Question ${esc(id)}"><span class="qstep">${esc(GLABEL[q.step] || q.step)}</span> · ${q.blocking === false ? 'question' : 'your answer needed'}${q.blocking === false ? ' · Optional: the agent keeps going' : ''}</div><p class="qtext">${esc(q.text)}</p>`;
   // no model of this revision to look at: Approve carries a warning sign, and the card says what the 3D view shows
-  const btns = q.options.map((o) => `<button type="button" data-opt="${esc(o)}" class="${o === q.recommended ? 'rec primary' : ''}"${o === q.recommended ? ` aria-label="${esc(qLabel(q, o))} (recommended)"` : ''}>${noModel && o !== 'change' ? '<span aria-hidden="true">⚠ </span>' : ''}${esc(qLabel(q, o))}</button>`).join('');
+  // the options are listed as text only: the answer is given in the AI chat, not here
+  const btns = `<ul class="qopts" aria-label="Options">${q.options.map((o) => `<li${o === q.recommended ? ' class="rec"' : ''}>${noModel && o !== 'change' ? '<span aria-hidden="true">⚠ </span>' : ''}${esc(qLabel(q, o))}${o === q.recommended ? ' <span class="muted">(recommended)</span>' : ''}</li>`).join('')}</ul>`;
   const noModelP = noModel ? `<p class="qwarn" role="note"><b>⚠ The 3D view shows an older revision.</b> This revision has no model to view here, so check it in your CAD before you approve.</p>` : '';
-  const to3d = q.step === 'cad_review' ? `<button type="button" class="sm to3d" data-to3d>${EYEICON}<span>Show 3D view</span></button>` : '';
+  const to3d = q.step === 'cad_review' && !noModel ? `<button type="button" class="sm to3d" data-to3d>${EYEICON}<span>Show 3D view</span></button>` : '';
   const nx = GATES[GATES.indexOf(q.step) + 1];
   const brief = bl ? `<p class="qbrief hint" title="From the brief"><b>Brief:</b> ${esc(bl)} <button type="button" class="linkbtn" data-openbrief>Full brief</button></p>` : '';
   // the words name only the controls the card shows: no Approve button, no "Approve"; no change option, no "Request changes"
-  const appr = q.options.includes('approve'), chg = q.options.includes('change');
+  const appr = q.options.includes('approve');
   const optDone = !!(lastB.size || lastB.topo), opt = (o) => isOpt(q.action_ids?.[q.options.indexOf(o)], optDone);   // an optimisation already ran, so accepting its result runs nothing more
   const toOpt = q.step === 'report' && q.options.some(opt);   // the loop can still have Optimize ahead
   // name only what the shown options do: the options that go on to Optimize, and "accepting as is" only when such an option exists
@@ -358,7 +334,7 @@ function qHTML(q, others = 0) {
   const go = q.step === 'optimize' ? `your answer lets the agent run or finish the optimisation, then move on to ${esc(GLABEL[nx])}` : toOpt ? `the agent does what the option you pick says: ${esc(optGo)}`
     : q.step === 'report' && !q.options.includes('approve') ? `your pick decides: accepting moves the agent on to ${esc(GLABEL[nx])} and the agent marks the part finished; a rerun or change sends it back to work`
     : `${q.step === 'concepts' || !appr ? 'picking an option' : 'Approve'} lets the agent go on: it may still ask more at ${esc(GLABEL[q.step] || q.step)}, then moves on to ${esc(GLABEL[nx])}${nx === 'done' ? ' and marks the part finished' : ''}`;   // more Questions can follow at this gate, so the next gate is not promised // an optimize Question comes before the optimisation
-  const next0 = nx ? `<p class="qnext hint">What happens next: ${others ? `the agent waits until you answer ${others === 1 ? 'the other open question' : `all ${others + 1} open questions`} at ${esc(GLABEL[q.step] || q.step)}; then ${go}` : go}.${chg ? ` Request changes sends it back to redo ${esc(redoLabel(q.step))}.` : ''} <button type="button" class="linkbtn" data-loophelp>How the loop works</button></p>` : '';
+  const next0 = nx ? `<p class="qnext hint">What happens next: ${others ? `the agent waits until you answer ${others === 1 ? 'the other open question' : `all ${others + 1} open questions`} at ${esc(GLABEL[q.step] || q.step)}; then ${go}` : go} <button type="button" class="linkbtn" data-loophelp>How the loop works</button></p>` : '';
   // without a model to view, the no-model callout needs the room: the brief folds so Approve stays in view
   const briefOut = ['cad_review', 'setup'].includes(q.step) && !noModel;
   // the next gate is always in view; only the brief folds away
@@ -366,11 +342,9 @@ function qHTML(q, others = 0) {
   // a reopened gate names the answer it replaces (server keeps it in status.reopened_from until a new answer)
   const ro = lastSt.reopened_from?.q === q.id && lastSt.reopened_from.answer != null ? `<p class="why qprev"><b>Your previous answer:</b> ${esc(qConfirmLabel(q, lastSt.reopened_from.answer))}</p>` : '';
   return head + ro + noModelP + (q.why ? `<p class="why"><b>Agent says:</b> ${esc(q.why)}</p>` : '') + next
-    // reopen rule mirrors canReopen(): the newest answer reopens while the gate is this step or the next one
-    // only the button row is sticky; the lock rule, the CAD tick and its hint scroll with the question
-    + `<p class="qlock">${esc(((l) => (appr ? l : q.step === 'setup' ? 'Your answer sets this input for the solve.' : l.replace(/^Approving locks( in)?\b/, 'Your answer sets').replace(/^Approving\b/, 'Your answer')))((q.step === 'report' ? reportLock : LOCKS[q.step]) || (nx ? `Approving locks in ${GLABEL[q.step] || q.step} and sends the agent on to ${GLABEL[nx]}.` : 'Approving lets the agent mark the part finished.')))}${nx && nx !== 'done' ? ` <span class="muted">${esc(reopenFuture())}</span>` : ''}</p><div class="opts">${btns}${to3d}</div>`
-    + `<div class="reason hide" data-change><label for="r-${esc(q.id)}">Reason for the change <span class="req" aria-hidden="true">*</span></label><textarea id="r-${esc(q.id)}" required aria-required="true" aria-describedby="h-${esc(q.id)} e-${esc(q.id)}"></textarea><p class="hint" id="h-${esc(q.id)}">What happens next: the agent redoes ${esc(redoLabel(q.step))} with your reason and asks you again at this gate. You can undo for ${UNDO_MS / 1000} s after sending. After that: ${esc(reopenRule(q.step))}</p>`
-    + `<div class="opts"><button type="button" class="primary" data-send-change>Send change</button><button type="button" data-cancel-change>Cancel</button></div></div><p class="err" id="e-${esc(q.id)}" role="alert"></p>`;
+    // read-only: the lock rule and the options are shown, the answer is given in the AI chat
+    + `<p class="qlock">${esc(((l) => (appr ? l : q.step === 'setup' ? 'Your answer sets this input for the solve.' : l.replace(/^Approving locks( in)?\b/, 'Your answer sets').replace(/^Approving\b/, 'Your answer')))((q.step === 'report' ? reportLock : LOCKS[q.step]) || (nx ? `Approving locks in ${GLABEL[q.step] || q.step} and sends the agent on to ${GLABEL[nx]}.` : 'Approving lets the agent mark the part finished.')))}</p>`
+    + `<p class="qchat hint"><b>Answer in your AI chat.</b> The options below are what you can tell your AI; they are not buttons here.${aiLinked ? '' : ' No AI is connected now: connect one and tell it your pick, or keep setting up by hand in the Setup tab and press Solve.'}</p><div class="opts">${btns}${to3d}</div>`;
 }
 
 // Question ids in agent log lines become the card titles the user sees ("Asked q-001 (material)" -> "Asked “Pick a concept to build”")
@@ -387,14 +361,10 @@ function renderQuestions(qs) {
   list.querySelector(':scope > .qhint')?.remove();
   const want = sorted.map((q) => q.id);
   for (const q of sorted) {
-    const ro = canReopen(q, qs);
-    if (ro) { wasRo.add(q.id); delete lockWhy[q.id]; }
-    else if (q.answer) {   // every locked row knows why it is locked, not only one that locked while the page was open
-      if (wasRo.delete(q.id)) { lockWhy[q.id] = lockReason(q, qs); toast(`Your ${GLABEL[q.step] || q.step} answer can no longer be reopened: ${lockWhy[q.id]}. Tell your AI in its chat instead.`, { ms: 9000 }); }
-      else lockWhy[q.id] = lockReason(q, qs);   // recomputed, so an answer that stopped being the newest says so
-    }
+    // read-only: every locked row knows why it is locked (recomputed, so an answer that stopped being the newest says so)
+    if (q.answer) lockWhy[q.id] = lockReason(q, qs);
     const others = q.answer || q.blocking === false ? 0 : qs.filter((x) => x.id !== q.id && !x.answer && !holds[x.id] && x.blocking !== false && x.step === q.step).length;   // one held or sending is answered
-    const sig = JSON.stringify(q) + ro + (lockWhy[q.id] || '') + others + JSON.stringify(lastNotes.map((x) => [x.id, x.status, !!x.setup]));
+    const sig = JSON.stringify(q) + (lockWhy[q.id] || '') + others + JSON.stringify(lastNotes.map((x) => [x.id, x.status, !!x.setup]));
     let el = list.querySelector(`[data-qid="${q.id}"]`);
     if (el && qSig[q.id] === sig) continue;
     // an answer in its undo window keeps its pending card (buttons off): a redraw (another gate's answer changes `others`) would bring back live buttons and a second send (409)
@@ -402,33 +372,17 @@ function renderQuestions(qs) {
     const ae = document.activeElement;
     const keep = el?.contains(ae) ? (ae.dataset.opt != null ? `[data-opt="${ae.dataset.opt}"]` : ae.id && '#' + ae.id) : '';
     const wasOpen = el?.tagName === 'DETAILS' && el.open;
-    const draft = !q.answer && el?.querySelector('[data-change] textarea')?.value;
-    const draftOpen = draft && !el.querySelector('[data-change]').classList.contains('hide');
     const held = q.answer && holds[q.id] && !holds[q.id].sending && holds[q.id];   // our own answer in flight is not one from elsewhere
     if (held) { held.stop('elsewhere'); delete holds[q.id]; }
     const n = document.createElement(q.answer ? 'details' : 'div');
     n.dataset.qid = q.id;
     // a reopenable answer is not "locked": it carries its own class so the Reopen row styles and reads as open to change
-    n.className = 'q ' + (q.answer ? (ro ? 'answered' : 'locked') : 'open');
-    if (q.answer && (wasOpen || (ro && matchMedia('(max-width: 600px)').matches))) n.open = true; // phone: Reopen this gate is in view without a tap
-    n.innerHTML = q.answer ? qLockedHTML(q, ro) : qHTML(q, others);
+    n.className = 'q ' + (q.answer ? 'locked' : 'open');
+    if (q.answer && wasOpen) n.open = true;
+    n.innerHTML = q.answer ? qLockedHTML(q) : qHTML(q, others);
     // "Answer now" lands on the card itself: Approve can be disabled until the CAD tick, so it cannot take focus
     if (!q.answer) { n.tabIndex = -1; n.setAttribute('role', 'group'); n.setAttribute('aria-label', `Open question: ${qTitle(q)}`); }
     wire(n, q);
-    n.querySelector('[data-reopen]')?.addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      // a page left open while the agent moved on checks the gate first, so the dialog never promises a reopen the server refuses
-      try {
-        const fb = await api(`/api/parts/${encodeURIComponent(P)}`), fq = (fb.questions || []).find((x) => x.id === q.id), sv = lastSt;
-        lastSt = fb.status || lastSt; const still = !!fq && canReopen(fq, fb.questions || []); lastSt = sv;
-        if (!still) { wasRo.delete(q.id); lockWhy[q.id] = fb.status?.gate === 'done' ? 'the agent marked the part done' : lockReason(q, fb.questions || []); toast(`This answer can no longer be reopened: ${lockWhy[q.id]}. Tell your AI in its chat instead.`, { ms: 9000 }); tick(); return; }
-      } catch { /* offline: the server still checks on Reopen */ }
-      if (!await ask(`Reopen the ${GLABEL[q.step] || q.step} gate?`, aiLinked ? `This stops the agent's current step and asks “${qTitle(q)}” again. Work done since your answer is redone.` : `This asks “${qTitle(q)}” again. Nothing has run since your answer, so nothing is redone.`, 'Reopen gate', undefined, { no: 'Keep my answer' })) return;
-      b.disabled = true;
-      try { await api(`/api/parts/${encodeURIComponent(P)}/answers/${q.id}/reopen`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); ackedQ.delete(q.id); delete sentAns[q.id]; toast(`${GLABEL[q.step] || q.step} gate reopened: answer it again`); await tick(); $('qlist').querySelector(`.q.open[data-qid="${q.id}"]`)?.focus(); }
-      catch (er) { b.disabled = false; toast(er.message, { kind: 'error', ms: 9000 }); const ep = n.querySelector('.err'); if (ep) ep.textContent = er.message; tick(); } // the row re-renders (Locked), so the server's reason also goes in a toast; the toast comes first, so a missing .err (the card was re-rendered) cannot hide the reason
-    });
-    if (draft) { n.querySelector('[data-change] textarea').value = draft; if (draftOpen) n.querySelector('[data-change]').classList.remove('hide'); }
     qSig[q.id] = sig;
     if (el) el.replaceWith(n); else list.append(n);
     if (held) { elsewhereNote(n, held.reason); n.querySelector('.elsewhere textarea, summary')?.focus(); }
@@ -445,7 +399,6 @@ function renderQuestions(qs) {
   }
 }
 
-let qokTimer = null;
 const holds = {};
 // answers this tab sent, laid on a bundle the server served before it stored them (30 s at most; dropped once the server has it or on reopen)
 const sentAns = {};
@@ -465,85 +418,10 @@ function elsewhereNote(card, reason) {
   if (card.tagName === 'DETAILS') card.open = true;
   card.querySelector('summary') ? card.querySelector('summary').after(p) : card.prepend(p);
 }
+// questions are read-only in the console: the answer is given in the AI chat (record_answer), so the card only offers the 3D view
 function wire(card, q) {
   if (q.answer) return;
-  const err = card.querySelector('.err'), box = card.querySelector('[data-change]'), ta = box.querySelector('textarea');
   card.querySelector('[data-to3d]')?.addEventListener('click', () => $('viewer').scrollIntoView({ block: 'start' }));
-  ta.addEventListener('input', () => ta.removeAttribute('aria-invalid'));
-  const send = async (answer, reason, btn) => {
-    err.textContent = '';
-    const label = btn.textContent;
-    card.querySelectorAll('button').forEach((b) => (b.disabled = true));
-    // the pending send has one control, the toast's Undo (and Esc): the form's Cancel hides until the hold ends
-    const cancelBtn = card.querySelector('[data-cancel-change]'); if (cancelBtn) cancelBtn.hidden = true;
-    // undo window: hold the POST for UNDO_MS so a wrong Approve can be taken back; same hold (and Esc rule) as every other send
-    const url = `/api/parts/${encodeURIComponent(P)}/answers/${q.id}`, payload = JSON.stringify({ answer, reason });
-    // another tab or engineer answers this gate during the hold: renderQuestions calls holds[q.id].stop to cancel the send
-    // a change request is named by its reason, never by the "Send change" button
-    const short = reason ? (reason.length > 40 ? reason.slice(0, 40).trimEnd() + '…' : reason) : '';
-    // the toast quotes the exact answer that is sent (cutting the label at "(" dropped "(pin, radial hold)" and ", -Z")
-    const what = reason ? `your change request ("${short}")` : `"${typeof answer === 'string' && answer ? answer : label.replace(/^⚠\s*/, '').replace(/\s*\(recommended\)\s*$/i, '').replace(/…$/, '')}"`;
-    const undone = await holdUndo(what, btn, (stop) => { holds[q.id] = { reason, stop, undo: true }; }, qTitles[q.id] || qTitle(q));
-    // from the end of the hold until the POST answers, the card stays pending ('Sending…', buttons off): a poll that left before the POST must not redraw it open
-    if (undone) delete holds[q.id]; else holds[q.id] = { sending: true, stop: () => {} };
-    if (cancelBtn) cancelBtn.hidden = false;
-    btn.textContent = 'Sending…';
-    if (undone === 'elsewhere') { toast('Answered elsewhere. Your answer was not sent.', { kind: 'error' }); return; }
-    if (undone) {
-      card.querySelectorAll('button').forEach((b) => (b.disabled = false));
-      btn.textContent = label; btn.removeAttribute('aria-busy'); toast('Undone. Nothing was sent.');
-      btn.focus(); // the hold disabled the buttons, which dropped focus; give it back to the answer button
-      return;
-    }
-    try {
-      await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, keepalive: true });
-      // every surface (Next step, Solve status, tree) drops the open question at once, even when a poll that left before
-      // the POST lands after it with the old bundle (sentAns keeps the answer on such a stale copy until the server shows it)
-      sentAns[q.id] = { a: { answer, ...(reason ? { reason } : {}), at: new Date().toISOString() }, t: Date.now() };
-      delete holds[q.id];
-      { const fb = window.__feaBundle; if (fb?.questions && withSent(fb)) { renderQuestions(fb.questions); window.dispatchEvent(new CustomEvent('fea:bundle', { detail: fb })); } }
-      $('qok').textContent = 'Answer sent'; toast('Answer sent', { kind: 'success' });
-      clearTimeout(qokTimer); qokTimer = setTimeout(() => ($('qok').textContent = ''), 4000);
-      // the redraw drops the disabled answer buttons; keep focus in the Questions panel (the answered row), never on the page's first link
-      const lost = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected || card.contains(document.activeElement);
-      await tick(true);
-      if (lost) ($('qlist').querySelector(`[data-qid="${CSS.escape(q.id)}"] summary`) || $('qlist').querySelector('summary, button'))?.focus();
-    } catch (e) {
-      delete holds[q.id];
-      // 409: answered elsewhere after the hold; the card may already be redrawn, so write to the live one and keep the reason
-      const live = card.isConnected ? card : $('qlist').querySelector(`[data-qid="${q.id}"]`);
-      const already = e.status === 409 && /already answered/i.test(e.message);
-      if (already && live && live !== card) { elsewhereNote(live, reason); toast('Answered elsewhere. Your answer was not sent.', { kind: 'error' }); return; }
-      // card not redrawn yet: the next poll redraws it locked and shows the note with the kept reason
-      if (already) { holds[q.id] = { reason, stop: () => {} }; toast('Answered elsewhere. Your answer was not sent.', { kind: 'error' }); tick(true); return; }
-      err.textContent = e.message; toast(e.message, { kind: 'error' });
-      card.querySelectorAll('button').forEach((b) => (b.disabled = false));
-      btn.textContent = label; btn.removeAttribute('aria-busy');
-      if (e.status === 409) tick(true);
-    }
-  };
-  // one step: the option button starts the UNDO_MS undo hold; there is no second Confirm
-  card.querySelectorAll('[data-opt]').forEach((b) => b.addEventListener('click', () => {
-    if (b.getAttribute('aria-disabled') === 'true') {   // locked Approve: one click brings the unlocking checkbox into view and focuses it
-      err.textContent = 'Tick the checkbox to approve.';
-      const ck = card.querySelector('[data-ack]');
-      if (ck) { ck.closest('.q-ack').scrollIntoView({ block: 'center' }); ck.focus({ preventScroll: true }); const h = card.querySelector('.ap-hint'); if (h) { h.classList.remove('flash'); void h.offsetWidth; h.classList.add('flash'); } }
-      return;
-    }
-    err.textContent = '';
-    if (b.dataset.opt === 'change') { box.classList.remove('hide'); b.setAttribute('aria-expanded', 'true'); ta.focus(); return; }
-    card.querySelector('[data-opt="change"]')?.setAttribute('aria-expanded', 'false');
-    box.classList.add('hide');
-    send(b.dataset.opt, undefined, b);
-  }));
-  card.querySelector('[data-cancel-change]').addEventListener('click', () => { box.classList.add('hide'); err.textContent = ''; ta.removeAttribute('aria-invalid'); const cb = card.querySelector('[data-opt="change"]'); cb?.setAttribute('aria-expanded', 'false'); cb?.focus(); });
-  // Esc in the Request-changes form is Cancel: it hides the form and returns focus to its button
-  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); card.querySelector('[data-cancel-change]').click(); } });
-  card.querySelector('[data-send-change]').addEventListener('click', (ev) => {
-    const r = ta.value.trim();
-    if (!r) { err.textContent = 'Give a reason for the change.'; setInvalid(ta, true); ta.focus(); return; }
-    send('change', r, ev.currentTarget);
-  });
 }
 
 // ---------- notes ----------
@@ -575,7 +453,7 @@ function noteReply(n, cls) {
   if (n.reply) return `<p class="${cls}">Agent (${esc(n.status || 'replied')}): ${esc(n.reply)}</p>`;
   if ((n.status || 'pending') !== 'pending') return '';
   return aiLinked ? `<p class="${cls}">No reply yet. The agent checks Notes before each solve and after each result; its answer (applied or rejected, with a reason) appears here.</p>`
-    : `<p class="${cls}">Saved. Nothing reads it yet: your AI reads it when it connects and continues this part, and its answer (applied or rejected, with a reason) appears here.</p>`;
+    : `<p class="${cls}">Saved. A Note is a message to your AI, and no AI is connected, so nothing has acted on it and nothing about the part has changed. It is read when your AI connects, and its answer (applied or rejected, with a reason) appears here. To change the part yourself, use the Setup tab: pick a load or support in the outline and change it in Details (adding is locked only while there is no 3D model), then press Solve.</p>`;
 }
 function renderNotes(notes) {
   lastNotes = notes || [];
@@ -587,7 +465,7 @@ function renderNotes(notes) {
     + noteReply(n, 'note-reply muted')
     + `${(n.status || 'pending') === 'pending' ? `<button type="button" class="sm" data-withdraw="${esc(n.id)}">Withdraw</button>` : ''}`
     + `${n.setup ? `<details class="note-setup"><summary>Analysis settings change</summary><dl class="note-kv">${Object.entries(n.setup).map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd class="mono">${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</dd>`).join('')}</dl></details>` : ''}</div>`).join('')
-    : '<div class="pane-empty"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h12v10l-4 3H4zM12 16.5v-3h4M7 7.5h6M7 10.5h4"/></svg><p>No notes yet.</p><button type="button" class="sm" data-focus="ntext">Add note</button></div>';
+    : '<div class="pane-empty"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h12v10l-4 3H4zM12 16.5v-3h4M7 7.5h6M7 10.5h4"/></svg><p>No notes yet.</p></div>';
   if (V?.mesh) rebuildBCGlyphs();
   const npend = lastNotes.filter((n) => n.status === 'pending').length;   // pending Notes stay visible on the outline button
   if ($('ncount')) { $('ncount').textContent = npend ? `${npend} pending` : ''; $('ncount').hidden = !npend; }
@@ -608,7 +486,7 @@ $('noteform').addEventListener('submit', async (ev) => {
   if (!text) { $('nerr').textContent = 'Write something first.'; setInvalid($('ntext'), true); $('ntext').focus(); return; }
   const anchor = $('nanchor').checked && picked != null ? { face: picked } : null;
   btn.disabled = true;
-  if (await holdUndo('Note', btn)) { btn.disabled = false; btn.textContent = 'Send note'; $('ntext').focus(); return; }
+  $('nnok').textContent = '';
   const titlesBefore = new Set([...document.querySelectorAll('#nlist .note .notehead')].map((h) => h.title));
   try {
     await postNote(text, anchor, false);
@@ -709,8 +587,25 @@ function failedHTML(st) {
     + (lf && lf !== st.msg ? `<p class="muted">Last agent message: ${esc(lf)}</p>` : '')
     + `<p class="muted">Work done so far is kept.</p></div>`;
 }
+// "Exclude this zone and re-evaluate": add the governing peak's connection region to criteria.exclude (the saved setup, and its console copy),
+// then start the same kind of run again. The raw result stays shown until the new run finishes.
+async function excludeZone(btn) {
+  const bnd = window.__feaBundle, sing = singularAt(bnd?.results, bnd?.setup);
+  if (!sing || !bnd?.setup) { toast('This result no longer has a zone to exclude. Reload the page.', { kind: 'error' }); return; }
+  if (window.fea?.dirty?.()) { toast('You have unsaved setup edits. Save or undo them first, then exclude this zone.', { kind: 'error' }); return; }
+  const add = (s) => ({ ...s, criteria: { ...(s.criteria || {}), exclude: [...(s.criteria?.exclude || []), sing.raw] } });
+  const mode = bnd.solve?.mode === 'coarse' ? 'coarse' : 'full', hdr = { 'Content-Type': 'application/json' }, id = encodeURIComponent(P);
+  btn.disabled = true;
+  try {
+    await api(`/api/parts/${id}/setup`, { method: 'POST', headers: hdr, body: JSON.stringify({ setup: add(bnd.setup), check_only: false, ...(bnd.setup_ui ? { ui: add(bnd.setup_ui) } : {}) }) });
+    await api(`/api/parts/${id}/solve`, { method: 'POST', headers: hdr, body: JSON.stringify({ mode }) });
+    toast(`${sing.name} zone excluded; ${mode === 'coarse' ? 'quick look' : 'full check'} started`, { kind: 'success' });
+    tick(true);
+  } catch (e) { btn.disabled = false; toast(e.message, { kind: 'error' }); }
+}
 $('resbody').addEventListener('click', (e) => {
   const g = e.target.closest('[data-goto]'); if (g) clickId(g.dataset.goto);
+  const ez = e.target.closest('[data-exclude-zone]'); if (ez) { excludeZone(ez); return; }
   if (e.target.closest('[data-showpeak]')) {
     showPeak = true;
     const fs = $('field'); if (fs.value !== 'mises' && [...fs.options].some((o) => o.value === 'mises')) { fs.value = 'mises'; fs.dispatchEvent(new Event('change')); } // pin must read the verdict stress, not SF
@@ -719,7 +614,7 @@ $('resbody').addEventListener('click', (e) => {
   }
   if (e.target.closest('[data-openrep]')) {
     const r = $('report');
-    if (r.classList.contains('hide')) { clickId('t-r-files'); return; } // no report text in the bundle: the Files tab has the deliverable
+    if (r.classList.contains('hide')) { location.href = `report.html?p=${encodeURIComponent(P)}`; return; } // no report text in the bundle: the report page is the deliverable
     r.open = true; r.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); $('repsum').focus();
   }
 });
@@ -809,6 +704,8 @@ function stalledHTML(st, sl) {
 }
 // the text that hands this part to the user's own AI (the connector is set up on the Parts page)
 const startPrompt = () => `Use the Ratchet connector. Call get_workflow, then call create_upload(part_id=${P}) and run the design loop for this part.`;
+let aiPromptNow = ''; // the prompt the hand-off panel shows, kept for More > Copy AI prompt (set on every status refresh, panel shown or not)
+const continuePrompt = () => `Use the Ratchet connector. Call get_workflow, then continue part ${P}.`;
 // the sample bar's zip is no deliverable: the way to one for a user who has no STEP file
 const noStepHint = () => (aiUrl === '' ? 'No STEP file? For a plain rectangular block, use “Make a block by size” in the Setup tab. For other shapes, draw the part in a CAD tool (Onshape has a free plan) and export it as STEP.' : 'No STEP file? Your AI can make the model: in the Results tab, open “No CAD file? Have your AI make the model”.');
 // the part id in a prompt stays on one line (it only breaks when it is wider than the box)
@@ -816,7 +713,7 @@ const idKeep = (html) => html.replace(esc(P), `<span class="idk">${esc(P)}</span
 const aiPromptHTML = (text) => `<div class="ai-copy"><span class="ai-k">Prompt for your AI</span><code>${idKeep(esc(text))}</code><button type="button" class="sm" data-copy-prompt>Copy</button></div>`;
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy-prompt]'); if (!b) return;
-  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); toast('Prompt copied', { kind: 'success' }); }
+  try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); copied(b); toast('Prompt copied', { kind: 'success' }); }
   catch { toast('Could not copy', { kind: 'error' }); }
 });
 // gate card "Full brief": Steps tab, brief card open and in view
@@ -836,7 +733,7 @@ function doneSummary(st) {
   return `<div class="verdict pass" role="status"><b>SIGNED OFF</b> · ${esc((st.msg || 'Done').replace(/^Signed off:?\s*/i, '') || 'Done')}</div>`
     + `<div class="kpis">${got ? kpi('Reached SF', esc(fmtSf(got.v)), `${margin != null ? `${margin >= 0 ? '+' : ''}${margin}% margin · ` : ''}from the ${esc(got.src)}`, rq != null ? got.v >= rq : null)
       : kpi('Reached SF', 'Not saved', 'no results file or report SF')}${rq != null ? kpi('Required SF', `≥ ${esc(fmt(rq))}`, '') : ''}</div>`
-    + (window.__report ? '' : `<div class="rs-acts"><button type="button" class="sm primary" data-openrep>Open report files</button></div>`); // with report text the Report disclosure below is the one control
+    ; // no "Open report files" button: with report text the Report disclosure below is the one control, and with none there is nothing to open (UX-187)
   // no "no 3D" note here: the empty viewport itself says why (vmsg), once
 }
 // results.json left from an earlier revision: the part is back at or before the Analysis step
@@ -848,14 +745,14 @@ function downloadLabel(b) {
   const sf = b.results?.sf, rv = st.revision ?? st.rev;
   const num = sf?.value == null || b.sample_geometry || staleResults(b, st) ? '' : ` SF ${fmtSf(sf.value)} (required ${fmt(sf.required)}) is for the built geometry${rv != null ? `, Rev ${rv}` : ''}.`;
   if (b.sample_geometry) return `Download sample bar .zip, not your part.${num} ${zipGuide(b)}`;
-  if (st.state === 'done') return `Download deliverable .zip.${num} ${zipGuide(b)}`;
+  if (st.state === 'done') return `Download all files (.zip): report, results and model in one file.${num} ${zipGuide(b)}`;
   const why = st.state === 'running' || solve === 'running' ? 'a run is still going, so the zip may be missing results'
     : [st.state, solve].some((s) => s === 'failed' || s === 'stopped') ? 'the last run did not finish, so the zip may be missing results'
     : !b.results ? 'there are no solve results yet'
     : staleResults(b, st) ? 'its results are from the previous revision' : '';
-  if (why) return `Download partial deliverable .zip: ${why}.${num} ${zipGuide(b)}`;
+  if (why) return `Download all files (.zip). Not ready: ${why}.${num} ${zipGuide(b)}`;
   // no "yet": a solve from the Setup tab never gets a report later, so do not promise one
-  return `Download deliverable .zip: complete with the latest solve results${b.report ? ' and report' : '. It has no written report; the results are in results.json'}${st.state === 'waiting' ? '; not signed off yet' : ''}.${num} ${zipGuide(b)}`;
+  return `Download all files (.zip): complete with the latest solve results${b.report ? ' and report' : '. It has no written report; the results are in results.json'}${st.state === 'waiting' ? '; not signed off yet' : ''}.${num} ${zipGuide(b)}`;
 }
 // the same list on the Results card, so nobody has to open the zip to learn what is in it
 const zipSummary = () => (window.__zip?.length ? `<p class="muted">The <b>Download</b> .zip (top bar) holds: ${esc(window.__zip.join('; '))}.${window.__report ? '' : ' <b>No written report</b> was made for this part, so the zip has none: this screen is the summary.'}</p>` : '');
@@ -863,14 +760,14 @@ const zipSummary = () => (window.__zip?.length ? `<p class="muted">The <b>Downlo
 function solveNext() {
   const f = window.fea, unsaved = !!f?.dirty?.(), openQ = (window.__feaBundle?.questions || []).some((q) => !q.answer && q.blocking !== false);
   if (!f?.ready?.()) return 'Add supports and loads in the Setup tab, then press Solve.';
-  const todo = [unsaved && 'save the setup', openQ && 'answer the open question in Questions'].filter(Boolean);
+  const todo = [unsaved && 'let the setup save (Ctrl+S saves now)', openQ && 'answer the open question in your AI chat'].filter(Boolean);
   return todo.length ? `Supports and loads are in. Next: ${todo.join(', then ')}, then press Solve.` : 'Supports and loads are saved: press Solve in the Setup tab.';
 }
 let lastNext = '';
 function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
   lastResults = r;
   lastResArgs = [r, hc, topo, size, extra, st, props, dfm, recon];
-  window.__gate = st.gate;
+  window.__gate = st.gate; window.__rev = st.revision ?? st.rev;
   const sig = JSON.stringify([r, hc, topo, size, extra, st.gate, st.state, props, dfm, recon, unitSys, inconsRun, setupStale, solvingNow, lastSetup?.material, lastSolveRec?.state, lastSolveRec?.msg, setupBlocked, window.__canStep, window.__stepExp?.state, window.__sample, window.__zip, !window.__report, window.__feaBundle?.prev_kept, window.__feaBundle?.dfm_note, (lastNext = solveNext())]);
   if (sig === resSig) return;
   resSig = sig;
@@ -904,14 +801,18 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
   // a static run with no SF, fatigue or checks has nothing behind a Pass: the chip says so instead (fea-model.js sfMissing, the report's rule too)
   const noSf = allPass && sfMissing(r);
   document.body.dataset.nosf = r && sfMissing(r) ? '1' : '';   // md.js figure captions
-  chip.className = 'badge' + (shown && sample && !incons ? ' b-waiting' : shown && !incons && !noSf ? (allPass ? ' b-pass' : ' b-failed') : '');
+  chip.className = 'badge' + (shown && sample && !incons ? ' b-waiting' : shown && !incons && !noSf ? (r.converged === false ? ' b-waiting' : allPass ? ' b-pass' : ' b-failed') : '');
   // while a solve runs, the verdict shown is the previous run's until the new results land
   // one wording for the setup-changed state, draft or saved: plain text (no span, so no flex gap before the colon)
   // out-of-date results keep their verdict, with the reason after it in words (never only a glyph)
-  const verdictHtml = r && !inconsRun ? (noSf ? 'SF not computed' : `<span aria-hidden="true">${allPass ? '✓' : '✕'}</span> ${allPass ? 'Pass' : 'Fail' + (r.pass === false ? '' : why ? ` (${why})` : '')}`) : '';
-  chip.innerHTML = incons ? 'Results: untrusted' : shown && sample ? 'Results: your part not checked' : shown ? `${prevRun ? (['stopped', 'failed'].includes(st.state) ? `Earlier result kept (this run ${st.state === 'stopped' ? 'was stopped' : 'failed'})` : 'Earlier result kept until this run finishes') : solvingNow ? 'Last run' : 'Results'}: ${verdictHtml}` : stale ? 'Results: previous revision' : setupOld ? (verdictHtml ? `Results: ${verdictHtml.replace(/<span aria-hidden="true">.<\/span> /, '')}<span class="tk-why"> · ${setupStale === 'draft' ? 'previous setup' : 'out of date'}</span>` : (setupStale === 'draft' ? 'Results: previous setup' : 'Results: out of date')) : r ? 'Results' : 'No results yet';   // a set-aside result is r (prevRun)
+  // an unconverged mesh: the SF is not reliable, so the chip never reads Pass or Fail beside it (verdict_summary sets unproven)
+  const unproven = !!r && r.converged === false && !inconsRun;
+  const verdictHtml = unproven ? notProven(stopOf(r)) : r && !inconsRun ? (noSf ? 'SF not computed' : `<span aria-hidden="true">${allPass ? '✓' : '✕'}</span> ${allPass ? 'Pass' : 'Fail' + (r.pass === false ? '' : why ? ` (${why})` : '')}`) : '';
+  // after a quick solve the header shows its safety factor, not "No results yet" beside Done (the coarse level, fea.js results())
+  const quickSf = !r && window.__feaBundle?.solve?.mode === 'coarse' && window.__feaBundle?.solve?.state === 'done' ? window.__feaBundle?.coarse?.sf : null;
+  chip.innerHTML = incons ? 'Results: untrusted' : shown && sample ? 'Results: your part not checked' : shown ? `${prevRun ? (['stopped', 'failed'].includes(st.state) ? `Earlier result kept (this run ${st.state === 'stopped' ? 'was stopped' : 'failed'})` : 'Earlier result kept until this run finishes') : solvingNow ? 'Last run' : 'Results'}: ${verdictHtml}` : stale ? 'Results: previous revision' : setupOld ? (verdictHtml ? `Results: ${verdictHtml.replace(/<span aria-hidden="true">.<\/span> /, '')}<span class="tk-why"> · ${setupStale === 'draft' ? 'previous setup' : 'out of date'}</span>` : (setupStale === 'draft' ? 'Results: previous setup' : 'Results: out of date')) : r ? 'Results' : quickSf != null ? `Results: safety factor ${fmtSf(quickSf)} (quick)` : st.state === 'done' && st.gate === 'done' ? 'Results: see report' : 'No results yet';   // a set-aside result is r (prevRun)
   const chipTip = chip.dataset.tip0 ??= chip.title;   // the markup's tooltip, kept for the other states
-  chip.title = setupOld ? (setupStale === 'draft' ? 'Unsaved edits: these results are for the saved setup' : `Out of date: ${fixFirst ? 'fix the setup first (see Static Structural)' : 'solve again to update'}`) : r && !allPass && !incons && failReasons(r, dfm).length ? `${chipTip}. This result fails on: ${failReasons(r, dfm).join('; ')}` : chipTip;   // a Fail names what failed
+  chip.title = setupOld ? (setupStale === 'draft' ? 'Unsaved edits: these results are for the saved setup' : `Out of date: ${fixFirst ? 'fix the setup first (see Static Structural)' : 'solve again to update'}`) : unproven && !failReasons(r, dfm).some((w) => w !== 'mesh not converged') ? `${chipTip}. Not proven: the mesh did not converge, so the safety factor is not reliable. ${notProvenNext(r)}` : r && !allPass && !incons && failReasons(r, dfm).length ? `${chipTip}. This result fails on: ${failReasons(r, dfm).join('; ')}` : chipTip;   // a Fail names what failed
   chip.disabled = !r;
   const dfmChip = $('dfmchip');
   if (dfmChip) {
@@ -929,7 +830,7 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
   const lv = Object.keys(r?.levels || {});
   const finest = lv[lv.length - 1], fine = r?.levels?.[finest];
   // a sample bar pass never shows in pass green; a fail stays red
-  const okp = (p) => (sample && p ? undefined : p);
+  const okp = (p) => ((sample || r?.converged === false) && p ? undefined : p);   // a pass read off an unconverged mesh is not one: the verdict above says Not proven
   // the sample bar's SF lives only in its own labelled Results tile, never beside "Your part SF"
   if (r?.sf) k += kpi(sample ? 'Sample bar static SF, not your part' : `${sfName(r, 'Static SF')}${finest ? ` · ${finest} FEA` : ''}`, fmtSf(r.sf.value), `required ${fmt(r.sf.required)} · ${((m) => (m ? `member ${esc(m.member)}${m.mpa != null ? `, ${fmtUs(m.mpa, 'stress')}` : ''}` : esc(r.sf.exclude?.length ? `verdict stress (outside ${exNames(r.sf).join(', ')})` : probe(r.sf.probe || 'vm_max', true))))(frameSfMember(r))}`, okp(r.sf.pass), mute);  // with excluded regions the SF uses the verdict stress, not the all-regions peak
   else if (r?.analysis === 'buckle' && governingBuckle(fine)) { const gb = governingBuckle(fine), bq = bucklingReq(lastSetup), bl = (fine?.plausibility || []).some((p) => p.code === 'mode_local' && (p.mode == null || p.mode === gb.mode)); k += kpi(sample ? 'Sample bar buckling factor, not your part' : `Buckling factor${finest ? ` · ${finest} FEA` : ''}`, fmtSf(gb.factor), `${bq != null ? `required ${fmt(bq)} · ` : ''}mode ${esc(String(gb.mode ?? 1))}${bl ? ' · local mode, likely a mesh artefact' : ''}`, okp(r.buckling?.pass ?? (bq != null ? gb.factor >= bq : undefined)), mute); }   // a buckle result's factor gets its tile, as the static SF does
@@ -941,7 +842,7 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
   const dens = lastSetup?.material?.density_t_mm3, massNow = r?.mass_kg == null && r?.mass_g == null && vol > 0 && dens > 0 ? vol * dens * 1000 : null;
   const mass = r?.mass_kg ?? (r?.mass_g != null ? r.mass_g / 1000 : null) ?? massNow ?? (keptR ? null : props?.mass_kg ?? (props?.mass_g != null ? props.mass_g / 1000 : null));
   { const ok = !!r?.sf && Number(r.sf.value) >= Number(r.sf.required);
-        if (r?.sf) { $('tk-sfv').textContent = fmtSf(r.sf.value); $('tk-sfreq').textContent = `/ ${fmt(r.sf.required)} req`; $('tk-sf').className = 'tk ' + (stale || inconsRun || setupOld ? 'prev' : ok ? 'ok' : 'bad'); kpiLabel($('tk-sfl'), sfName(r, 'FEA SF'), stale ? 'previous revision' : inconsRun ? 'untrusted' : setupOld ? 'previous setup' : ''); $('tk-sf').title = inconsRun ? 'Re-run needed: the two stresses of the last run disagree, so this SF is not trusted' : stale ? 'Previous revision' : setupOld ? `Out of date: ${oldTxt}` : (ok ? 'Meets required safety factor' : 'Below required safety factor'); }
+        if (r?.sf) { const unp = r.converged === false && !inconsRun; $('tk-sfv').textContent = fmtSf(r.sf.value); $('tk-sfreq').textContent = `/ ${fmt(r.sf.required)} req`; $('tk-sf').className = 'tk ' + (stale || inconsRun || setupOld ? 'prev' : r.sf.pass === false ? 'bad' : r.converged === false ? 'prev' : ok ? 'ok' : 'bad'); kpiLabel($('tk-sfl'), sfName(r, 'FEA SF'), stale ? 'previous revision' : inconsRun ? 'untrusted' : setupOld ? 'previous setup' : r.converged === false ? 'estimate' : ''); $('tk-sf').title = inconsRun ? 'Re-run needed: the two stresses of the last run disagree, so this SF is not trusted' : stale ? 'Previous revision' : setupOld ? `Out of date: ${oldTxt}` : r.converged === false ? `${notProven(stopOf(r))}. This safety factor (${fmtSf(r.sf.value)}) is an estimate: the mesh did not converge` : `${['static', 'frame'].includes(r.analysis) ? `Safety factor = yield strength ÷ peak stress, a ratio with no unit: ${fmtSf(r.sf.value)} means the load would have to grow ${fmtSf(r.sf.value)} times before the part yields.` : `Safety factor: a ratio with no unit, ${fmtSf(r.sf.value)} here, of what the part can carry to what it carries.`} ${ok ? 'Meets' : 'Below'} the required ${fmt(r.sf.required)}.`; }
     // a done part without a results file: the header shows the same reached SF and mass as its Results (from the report / sign-off)
     // the report text or sign-off message is only a fallback when no results file exists; a results file without an SF is the
     // newest run, so an SF from the report (an older run) would sit beside its Pass
@@ -989,9 +890,10 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
     // a setup edit (e.g. a new material density) leaves the solved mass behind too, so it carries the same "(previous setup)" as SF
     const fromHc = mass == null && hm != null && typeof hc?.mass_g === 'number', mprev = !!stale && !fromHc, mold = !mprev && setupOld && !fromHc && (setupStale === 'draft' ? densOf(previewSetup) !== densOf(lastSetup) : massNow == null);   // a mass from the saved density is the previous setup's only while a density edit is unsaved: loads never change mass
     // short label in the header: the material behind a scaled hand-calc mass goes in the tooltip
-    kpiLabel($('tk-massl'), 'Mass', fromHc ? 'hand calc' : mprev ? 'previous revision' : mold ? 'previous setup' : '');
-    $('tk-massl').title = fromHc ? `Hand calc estimate${hcK !== 1 ? `, scaled to the saved material (${lastSetup.material.name || 'saved material'})` : ''}. No FEA or CAD mass yet.` : ''; $('tk-mass').classList.toggle('prev', mprev || mold);
-    $('tk-mass').title = fromHc ? (hcK !== 1 ? `Hand calc estimate for ${hcMat.name}, scaled to the saved ${lastSetup.material.name || 'material'} density; the built geometry mass appears after CAD` : 'Hand calc estimate; the built geometry mass appears after CAD') : mprev ? 'Previous revision' : mold ? `Out of date: ${oldTxt}` : massNow != null ? `Mass of the built geometry with ${lastSetup?.material?.name || 'the saved material'}` : 'Mass of the built geometry'; }
+    const oldShape = !!stale || !$('viewstale').classList.contains('hide');   // the 3D view shows an earlier revision's shape: a hand calc mass is not that shape's either
+    kpiLabel($('tk-massl'), 'Mass', fromHc ? (oldShape ? 'hand calc · earlier revision' : 'hand calc') : mprev ? 'previous revision' : mold ? 'previous setup' : '');
+    $('tk-massl').title = fromHc ? `Hand calc estimate${hcK !== 1 ? `, scaled to the saved material (${lastSetup.material.name || 'saved material'})` : ''}. No FEA or CAD mass yet.` : ''; $('tk-mass').classList.toggle('prev', mprev || mold || (fromHc && oldShape));
+    $('tk-mass').title = (fromHc && oldShape ? 'The 3D view and results are an earlier revision, so this hand calc estimate may not match the current shape. ' : '') + (fromHc ? (hcK !== 1 ? `Hand calc estimate for ${hcMat.name}, scaled to the saved ${lastSetup.material.name || 'material'} density; the built geometry mass appears after CAD` : 'Hand calc estimate; the built geometry mass appears after CAD') : mprev ? 'Previous revision' : mold ? `Out of date: ${oldTxt}` : massNow != null ? `Mass of the built geometry with ${lastSetup?.material?.name || 'the saved material'}` : 'Mass of the built geometry'); }
   if (mass != null) k += kpi('Mass · built geometry', massDisp(mass), '');
   // a frame's buckling factor sits next to its yield SF
   { const fm = frameMargins(r); if (fm?.buck != null) k += kpi('Buckling factor · frame', fmtSf(fm.buck), `required ${fmt(fm.buckReq)} · lowest of whole-frame and member Euler${fm.by === 'buckling' ? ' · governs' : ''}`, okp(fm.buckPass), mute); }
@@ -1086,16 +988,16 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
       const exNm = lastSetup?.criteria?.exclude || [];
       // a peak on a held face names its support region (the engine marks it: face regions have no box to measure)
       const sup = r.sf.at?.support;
-      const regTxt = sup ? `on support ${esc(sup)} (held: often a support singularity)` : near && near[1] <= 10 ? (exNm.includes(near[0]) ? (near[1] <= 1 ? `just outside ${esc(near[0])} (excluded)` : `${fmtUs(+near[1].toFixed(1), 'len')} from ${esc(near[0])} (excluded)`) : `${near[1] === 0 ? '' : 'near '}${esc(near[0])}`) : '';  // region names as criteria.exclude takes them (PIVOT_ZONE)
+      const regTxt = sup ? `on support ${esc(sup)} (a held edge: the peak there may be overstated)` : near && near[1] <= 10 ? (exNm.includes(near[0]) ? (near[1] <= 1 ? `just outside ${esc(near[0])} (excluded)` : `${fmtUs(+near[1].toFixed(1), 'len')} from ${esc(near[0])} (excluded)`) : `${near[1] === 0 ? '' : 'near '}${esc(near[0])}`) : '';  // region names as criteria.exclude takes them (PIVOT_ZONE)
       // a run that stored no verdict point: say so, and say where Show on model puts the pin instead
       const loc = xyz ? `${xyz.map((v) => fmtUs(v, 'len')).join(', ')}${regTxt ? ` · ${regTxt}` : ''}${fc ? ` · face ${fc.id}` : ''}` : `the highest point outside ${(r.sf.exclude || exNm).length ? esc((r.sf.exclude ? exNames(r.sf) : exNm).join(', ')) + ' (excluded)' : 'the excluded zones'}; location not stored`;
-      h += `<div class="peakrow" role="status"><span>Verdict stress <b>${fmtUs(r.sf.stress_MPa, 'stress')}</b>${loc ? ` at ${loc}` : ''} · SF ${fmtSf(r.sf.value)} ${sfOk ? '≥' : '&lt;'} ${fmt(r.sf.required)} ${mute ? `<b class="prev">${mute}</b>` : `<b class="${sfOk ? 'pass' : 'fail'}">${sfOk ? 'Pass' : 'Fail'}</b>`}</span> <button type="button" class="rb" data-showpeak>Show on model</button></div>`;
+      h += `<div class="peakrow" role="status"><span>Verdict stress <b>${fmtUs(r.sf.stress_MPa, 'stress')}</b>${loc ? ` at ${loc}` : ''} · SF ${fmtSf(r.sf.value)} ${sfOk ? '≥' : '&lt;'} ${fmt(r.sf.required)} ${mute ? `<b class="prev">${mute}</b>` : r.converged === false ? '<b class="prev">Not proven</b>' : `<b class="${sfOk ? 'pass' : 'fail'}">${sfOk ? 'Pass' : 'Fail'}</b>`}</span> <button type="button" class="rb" data-showpeak>Show on model</button></div>`;
     }
-    const chip = stale ? '<span class="sfchip prev">Previous revision</span>' : mute ? `<span class="sfchip prev">${mute}</span>` : `<span class="sfchip ${sfOk ? 'pass' : 'fail'}">${sfOk ? 'Pass' : 'Fail'}</span>`;
+    const chip = stale ? '<span class="sfchip prev">Previous revision</span>' : mute ? `<span class="sfchip prev">${mute}</span>` : r.converged === false ? '<span class="sfchip prev">estimate</span>' : `<span class="sfchip ${sfOk ? 'pass' : 'fail'}">${sfOk ? 'Pass' : 'Fail'}</span>`;
     // a frame whose buckling governs leads with the buckling factor, not the yield SF
     const fmg = frameMargins(r), bg = fmg?.by === 'buckling' && fmg.buck != null && fmg.buckReq != null;
     const bchip = stale ? chip : mute ? chip : `<span class="sfchip ${fmg?.buckPass === false ? 'fail' : 'pass'}">${fmg?.buckPass === false ? 'Fail' : 'Pass'}</span>`;
-    h += `<div class="sfsum${stale ? ' stale' : ''}"><div class="sf-l">${bg ? 'Buckling factor' : 'Safety factor'}</div><div class="sf-v">${fmtSf(bg ? fmg.buck : r.sf.value)}</div><div class="sf-r">required ${fmt(bg ? fmg.buckReq : r.sf.required)}</div>${bg ? bchip : chip}</div>`;
+    h += `<div class="sfsum${stale ? ' stale' : ''}"><div class="sf-l">${bg ? 'Buckling factor' : 'Safety factor'}</div><div class="sf-v${r.converged === false && r.sf.pass !== false ? ' prev' : ''}">${fmtSf(bg ? fmg.buck : r.sf.value)}</div><div class="sf-r">required ${fmt(bg ? fmg.buckReq : r.sf.required)}</div>${bg ? bchip : chip}</div>`;
   }
   const hcHtml = hc ? sec('Hand calc estimate (before CAD)', hc.concept ? `Concept ${hc.concept}` : 'Concept') + kv(Object.entries(hc).filter(([a]) => a !== 'concept').map(([a, v]) => [...hcRow(a, v), a === 'concept' ? 'm' : 'n'])) : '';
   if (stale) {
@@ -1111,16 +1013,24 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
     // the Solve button sits in the notice that asks for it (phones have no ribbon in view); fea.js owns it ([data-solve-now])
     else if (r && setupOld) h += `<div class="verdict untrusted" role="status"><b>OUT OF DATE</b> · ${esc(r.analysis)} analysis${sfTxt} of the ${esc(oldTxt)}${setupStale !== 'draft' ? (fixFirst ? ' <button type="button" class="sm" data-go-setup="1">See Static Structural</button>' : ` <button type="button" class="sm primary" data-solve-now="1">Solve</button>`) : ''}</div>`;
     else if (r && noSf) h += `<div class="verdict untrusted" role="status"><b>SF NOT COMPUTED</b> · ${esc(r.analysis)} analysis${sfTxt}: the run finished, but nothing checks the result against a limit (no safety factor, fatigue or checks)</div>`;
-    else if (r) h += `<div class="verdict ${r.pass && !dfmFail ? 'pass' : 'fail'}" role="status"><b>${r.pass && !dfmFail ? 'PASS' : 'FAIL'}</b> · ${esc(r.analysis)} analysis${sfTxt}${r.converged === false ? ' · mesh not converged' : ''}${dfmFail ? ' · Manufacturability (DFM) must-pass rule failed' : ''}</div>`;
+    else if (r && r.converged === false) {
+      // first line from the engine's stop code; under it the engine's own refinement (passes, element sizes) and its stop reason, unchanged
+      const stop = stopOf(r), passLine = meshPassLine(r), why = stopReasonOf(r);
+      h += `<div class="verdict untrusted" role="status"><b>${notProven(stop)}</b>${passLine ? `<br><span class="mesh-pass-line">${esc(passLine)}</span>` : ''}${why ? `<br><span class="mesh-stop-reason">${esc(why)}</span>` : ''}<br>${esc(r.analysis)} analysis${sfTxt} · the safety factor ${fmtSf(r.sf?.value)} is an estimate, because the mesh did not converge and the part is neither proven nor shown to fail. ${r.mesh_passes ? '' : esc(notProvenNext(r))}${fixFirst || refineStalled(r) || (stop && stop !== 'pass_cap') ? '' : ' <button type="button" class="sm primary" data-refine-mesh="1">Refine mesh and re-solve</button>'}</div>`;
+    }
+    else if (r) h += `<div class="verdict ${r.pass && !dfmFail ? 'pass' : 'fail'}" role="status"><b>${r.pass && !dfmFail ? 'PASS' : 'FAIL'}</b> · ${esc(r.analysis)} analysis${sfTxt}${r.converged === false ? ' · mesh not converged' : ''}${dfmFail ? ' · Manufacturability (DFM) must-pass rule failed' : ''}${r.pass && !dfmFail ? ' <button type="button" class="sm" data-get-made="1">Get it made</button>' : ''}</div>`;
     // a FAIL says what to change here too (the report's and job_results' advice: refine, widen an excluded region near the verdict stress ...)
-    if (r && !sample && !inconsRun && !setupOld && !noSf && (r.pass === false || dfmFail)) { const adv = failAdvice(r, dfm, lastSetup); if (adv) h += `<p class="sf-cap fail-advice">What to change: ${esc(adv)}</p>`; }
+    // Q3: the governing peak is a singular point at a connection: the raw result stays the headline; one button excludes that zone and runs again
+    { const sing = !sample && !inconsRun && !setupOld && !noSf ? singularAt(r, lastSetup) : null;
+      if (sing) h += `<div class="verdict untrusted sing-zone" role="status"><b>${esc(sing.label)}</b> · the highest stress sits in the joint itself, where it grows as the mesh gets finer, so it may not be a real failure point.${fixFirst ? '' : ` <button type="button" class="sm primary" data-exclude-zone="1">Exclude this zone and re-evaluate</button>`}</div>`; }
+    if (r && !sample && !inconsRun && !setupOld && !noSf && (r.pass === false || dfmFail || r.converged === false)) { const adv = failAdvice(r, dfm, lastSetup); if (adv) h += `<p class="sf-cap fail-advice">${r.converged === false ? 'Strength is not proven yet: this result is neither a pass nor a fail until the mesh converges. ' : ''}What to change: ${esc(adv)}</p>`; }
     if (k) h += `<div class="kpis">${k}</div>`;
     if (r) h += zipSummary();
     h += d+ exHtml + dfmRecon(dfm, recon) + hcHtml;
   }
-  if (!h && st.gate === 'done' && st.state === 'done') h = doneSummary(st);
+  if (!r && st.gate === 'done' && st.state === 'done') h = doneSummary(st) + h;
   const sl = stall(st.state, st.updated);
-  const ai = aiPromptHTML(startPrompt());
+  const ai = aiPromptHTML(hasModel(window.__feaBundle || {}) ? continuePrompt() : startPrompt());
   // numbers from the sample bar: lead with the way to a result for the user's own part
   if (sample && h) h = '<p><b>These numbers are for the sample bar, not your part.</b> To get a result for your own design, export it from your CAD tool as one solid body in STEP (.step or .stp), replace the bar, then add supports and loads and press Solve. No STEP file? If your part is a plain rectangular block, make one by size instead.</p>'
     + (window.__canStep ? '<button type="button" class="sm primary" data-step-upload data-step-swap>Replace with your STEP file</button> <button type="button" class="sm" data-step-block>Make a block by size</button>' : '')
@@ -1133,7 +1043,7 @@ function renderResults(r, hc, topo, size, extra, st, props, dfm, recon) {
       + `<p class="muted">Pass means the safety factor is at or above the required value.</p></details>`
       + `<div class="if-model"><p>${esc(lastNext)}</p><button type="button" class="sm primary" data-goto="t-rb-setup">Open Setup tab</button>`
       + (aiUrl === '' ? '' : `<details class="ai-secondary"><summary>Run it with an AI instead</summary><p class="muted">Paste this into a chat with your AI to start or continue the design loop.</p>${ai}</details>`) + '</div>'
-      + `<div class="if-nomodel">${window.__canStep
+      + `<div class="if-nomodel">${window.__stepExp?.state === 'running' ? '<p role="status"><span class="pulse"></span> Reading your STEP file…</p>' : window.__canStep
         ? `<p><b>Next step:</b> this part has no 3D model. Upload its STEP file, add supports and loads in the Setup tab, then press Solve.</p>${stepUploadHTML()}`
           + (aiUrl === '' ? '' : `<details class="ai-secondary"><summary>Have your AI make the model instead</summary><p class="muted">Paste this into a chat with your AI.</p>${ai}</details>`)
         : aiUrl === '' ? '<p>This part has no 3D model yet.</p>' : `<p><b>Next step:</b> this part has no 3D model. Your AI makes the model and runs the analysis. Paste this into a chat with your AI:</p>${ai}`}</div>`);
@@ -1339,7 +1249,7 @@ let picSig = '';
 // the words go too (not only hidden), so no reader of the pane's text finds "No ... yet" beside listed pictures
 function filesEmpty() {
   const e = $('files-empty'); if (!e) return;
-  const none = $('exports').classList.contains('hide') && $('pics').classList.contains('hide'), p = e.querySelector('p');
+  const none = $('exports').classList.contains('hide') && $('pics').classList.contains('hide') && ($('makecard')?.classList.contains('hide') ?? true), p = e.querySelector('p');
   e.classList.toggle('hide', !none); e.hidden = !none; if (p) p.textContent = none ? 'No exports or pictures yet.' : '';
 }
 function renderPics(pics) {
@@ -1358,6 +1268,7 @@ $('picgrid').addEventListener('click', (e) => {
 $('lightbox').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // ---------- 3D view ----------
+let mateSel = new Map(); // mating-part patches picked in the 3D view: virtual id (MATE_FID - first triangle) -> { id, tris, region, body, label }
 let selFaces = new Set(), previewSetup = null; // selFaces: every selected face id (Ctrl/Shift+click); picked = the last-picked one
 const drawSetup = () => previewSetup || lastSetup;
 const densOf = (s) => s?.material?.density_t_mm3 ?? null;
@@ -1365,28 +1276,32 @@ const densOf = (s) => s?.material?.density_t_mm3 ?? null;
 // in the prompt over the model and in the view's accessible name
 // only real face ids: a probe or spot with no face (null) never reads "Face null selected"
 const isFid = (f) => f !== null && f !== '' && Number.isInteger(Number(f)) && Number(f) >= 0;
-const selText = () => { const fs = [...selFaces].filter(isFid); return !fs.length ? '' : fs.length === 1 ? `Face ${fs[0]} selected` : `Faces ${fs.join(', ')} selected`; };
+const selText = () => { const fs = [...selFaces].filter(isFid); if (!fs.length && mateSel.size) return [...mateSel.values()].map((m) => m.label).join('; ') + ' selected'; return !fs.length ? '' : fs.length === 1 ? `Face ${fs[0]} selected${(() => { try { const g = faceGeo(fs[0]); const w = g ? faceWhere(g) : ""; return w ? ` (${w})` : ""; } catch { return ""; } })()}` : `Faces ${fs.join(', ')} selected`; };
 const viewLabel = () => {
   const el = V?.renderer.domElement; if (!el) return;
   el.setAttribute('aria-label', `${V.colorName ? `3D model colored by ${V.colorName}` : '3D model'}, ${selText() || 'no face selected'}`);
 };
 // The prompt shows once a model does: it names the face under the cursor, else the selected faces, else how to pick
+let pickHint = '';   // what the selected setup item needs clicked in the 3D view (feaHost.setPickHint)
 const selPrompt = (fid = null, miss = false) => {
   const p = $('selprompt'); if (!p) return;
-  p.hidden = !V;
+  p.hidden = !V || (!isFid(fid) && !miss && !selFaces.size && !pickHint && window.__feaBundle?.solve?.state === 'done');   // the default "Point at the model" hint goes once a solve has results
   p.textContent = isFid(fid) ? `Face ${fid} is highlighted. Click to select it.`
     : miss ? `Nothing ${selFaces.size ? 'added' : 'selected'}: there is no face where you clicked. Click on the part itself${$('feadetails')?.querySelector('[data-pickface]')?.offsetParent ? ', or pick a face from the list' : ''}.`
       : selText() ? `${selText()}, highlighted on the model.`
-        : 'Point at the model: the face lights up. Click to select it.';
+        : pickHint || 'Point at the model: the face lights up. Click to select it.';
 };
-const emitSel = () => { selPrompt(); viewLabel(); window.dispatchEvent(new CustomEvent('fea:selection', { detail: { ids: [...selFaces] } })); };
+const emitSel = () => { selPrompt(); viewLabel(); window.dispatchEvent(new CustomEvent('fea:selection', { detail: { ids: [...selFaces], mate: [...mateSel.values()].map(({ id, body, label, region }) => ({ id, body, label, region })) } })); };
 let picked = null, pickedTris = 0, V = null, vizTag = null, vizDir = 'viz/', vizKey = null, threeP = null;
+let hoverFaceFn = null; // the viewer's hover highlight, so a row in the Details face list can light its face (feaHost.previewFace)
 let viewMap = new Map(), prefField = null, userField = false, govField = null;
 // field of the criterion with the smallest margin (value / required): fatigue_n when fatigue governs, else the default
 const governing = (r) => { const f = r?.fatigue, s = r?.sf; return f?.n_min != null && f.required > 0 && (!(s?.value != null && s.required > 0) || f.n_min / f.required < s.value / s.required) ? 'fatigue_n' : null; };
 let showMesh = false, userToggledMesh = false, deformOn = false, deformMode = 'auto', deformScale = 1.0, showGhost = true;
 let animating = false, animRaf = 0, animStart = 0;
 let showPins = false, showPeak = false, showBCs = true, isOrtho = false, planeFlip = false;
+// which setup BCs the 3D view draws, set from the tree (setBCView): null = none; { analysis: true } = the supports and the current step's loads; { load: id } = that load's arrow only
+let bcView = null, bcStep = 0; // bcStep: the setup step whose loads show with the supports (the first, until a step node is picked)
 let banded = false, palette = 'ratchet', sfCutoff = false, rangeMin = null, rangeMax = null;
 let toolMode = 'pick'; // 'pick' | 'probe' | 'measure'
 let measPts = [];
@@ -1506,10 +1421,13 @@ function noModelMsg(state, st) {
   const g = GLABEL[st.gate] || sent(st.gate || 'the brief'), preCad = GATES.indexOf(st.gate) < GATES.indexOf('cad');
   // a frame (setup analysis "frame") has no STEP file: its picture and results replace the upload prompts
   const frame = isFrame(window.__feaBundle);
+  // the server refuses a STEP upload when the AI wrote this part's CAD (cad/part.py): every run rebuilds the model from that script, so the card says what to do instead
+  const cadOwned = window.__canStep === false && !frame;
+  const ownNote = `This part's CAD was written by your AI (cad/part.py), so an uploaded STEP file would be rebuilt over: each run regenerates the model from that script. To change the shape, ask your AI to edit cad/part.py, then run the solve again.`;
   const t = frame ? (state === 'done' || lastResults ? 'A frame has no 3D model. Its picture and results are in Results.' : 'A frame needs no STEP file: your AI sets it up and solves it with solve_frame. Its picture shows here after the solve.')
-    : state === 'done' ? `No 3D model for this revision yet.${(window.__feaBundle?.pics || []).length || lastResults ? ' The saved results are in Results.' : ''}`
-    : sl ? `No 3D model for this revision${preCad ? ' before the CAD step' : ''}. Results says what to do next.`
-    : (state === 'running' || !state || state === 'new') && !aiLinked ? `Nothing is running: the 3D model appears after your AI connects and ${preCad || st.gate === 'cad' ? 'builds the CAD' : 'uploads the model'}.`
+    : state === 'done' ? `No 3D model files are saved for this revision, so the 3D view is off.${(window.__feaBundle?.pics || []).length || lastResults ? ' The saved results are in Results.' : ''}`
+    : sl ? `No 3D model for this revision${preCad ? ' before the CAD step' : ''}. ${cadOwned ? ownNote : 'Next: upload your STEP file, or let your AI build it, then pick faces.'}`
+    : (state === 'running' || !state || state === 'new') && !aiLinked ? (cadOwned ? `No 3D model yet. ${ownNote}` : `No 3D model yet. Next: upload your STEP file, or let your AI ${preCad || st.gate === 'cad' ? 'build the CAD' : 'upload the model'} once it connects.`)
     : state === 'running' ? 'The agent is still working. The 3D model appears when the first result is ready.'
     : state === 'failed' || state === 'stopped' ? `No 3D model: the run ${state === 'failed' ? 'failed' : 'stopped'} at ${g}${preCad ? ', before the CAD step' : ''}. Results says why.`
     : `No 3D view yet. ${preCad ? 'The CAD step has not run, so there are no faces to pick. The 3D view appears after it' : 'It appears here after the CAD step'}${state === 'waiting' && !answeredNow ? '; answer the open question to let the run continue' : answeredNow ? (aiLinked ? '; your answer is in and the agent is continuing' : '; your answer is saved and waits for your AI to connect') : ''}.`;
@@ -1517,8 +1435,9 @@ function noModelMsg(state, st) {
   const pics = state === 'done' ? (window.__pics || []) : [];
   const pic = pics.find((p) => /stress|mises/i.test(p.name)) || pics[pics.length - 1];
   const m = $('vmsg');
-  const up = window.__canStep && !frame && !pic && state !== 'running' ? stepUploadHTML() : '';
-  const t2 = pic ? (frame ? 'Frame picture saved by the run (2D, cannot be rotated):' : 'No 3D model saved. Picture saved by the run (2D, cannot be rotated):') : up && preCad ? 'No 3D view yet: this part has no 3D model. Upload one to see it and pick faces.' : t;
+  const building = window.__stepExp?.state === 'running' && !frame && !pic;   // one message while the STEP converts, never the upload prompt over it
+  const up = !building && window.__canStep && !frame && !pic && state !== 'done' && (state !== 'running' || sl) ? stepUploadHTML() : '';   // a done part has no model to replace: no upload prompt
+  const t2 = building ? `Building the 3D model from your STEP file. The model appears here when it is ready.` : pic ? (frame ? 'Frame picture saved by the run (2D, cannot be rotated):' : 'No 3D model saved. Picture saved by the run (2D, cannot be rotated):') : up && preCad ? 'No 3D view yet: this part has no 3D model. Upload one to see it and pick faces.' : t;
   const key = t2 + (pic?.name || '') + up;
   if (m.dataset.k === key) return;
   vmsg(t2); m.dataset.k = key;
@@ -1541,6 +1460,7 @@ function faceGeo(fid, pos = V?.basePos || V?.data?.vertices) {
   const { vertices: verts, triangles: tris, face_ids: fids } = V.data, idx = renderTris(V.data);
   let area = 0, cx = 0, cy = 0, cz = 0, nx = 0, ny = 0, nz = 0, count = 0, trueArea = 0;
   const triSamples = [];
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];   // the face's extent in mm (faceName)
   for (let t = 0; t < fids.length; t++) {
     if (fids[t] !== fid) continue;
     count++;
@@ -1555,6 +1475,7 @@ function faceGeo(fid, pos = V?.basePos || V?.data?.vertices) {
     const ax = pos[i0], ay = pos[i0 + 1], az = pos[i0 + 2];
     const bx = pos[i1], by = pos[i1 + 1], bz = pos[i1 + 2];
     const cx0 = pos[i2], cy0 = pos[i2 + 1], cz0 = pos[i2 + 2];
+    for (const k of [i0, i1, i2]) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], pos[k + d]); hi[d] = Math.max(hi[d], pos[k + d]); }
     const ux = bx - ax, uy = by - ay, uz = bz - az;
     const vx = cx0 - ax, vy = cy0 - ay, vz = cz0 - az;
     const tx = uy * vz - uz * vy, ty = uz * vx - ux * vz, tz = ux * vy - uy * vx;
@@ -1581,7 +1502,7 @@ function faceGeo(fid, pos = V?.basePos || V?.data?.vertices) {
     ? bestTri.n
     : (nl > 1e-12 ? [nx / nl, ny / nl, nz / nl] : (bestTri ? bestTri.n : [0, 0, 1]));
   const res = {
-    fid, tris: count, area_mm2: meta?.area_mm2 ?? trueArea,
+    fid, tris: count, area_mm2: meta?.area_mm2 ?? trueArea, ext: hi.map((h, d) => h - lo[d]),
     centroid, surfacePoint, normal, curved, triSamples,
     type: meta?.type || (count <= 4 ? 'planar' : 'surface'),
     radius: meta?.radius ?? null,
@@ -1675,11 +1596,21 @@ function faceWhere(info) {
   const at = info.axis_point ? `axis through (${info.axis_point.map(fmtLen).join(', ')})` : `${curved ? 'area centroid' : 'centre'} (${info.centroid.map(fmtLen).join(', ')})`;
   return `${dir}${dia}${arc}${along ? `, ${along}` : ''}, ${at} ${us().len.u}`;
 }
+// the face's name in the Details list: where it is, then its size, e.g. "+Y end face, 40 × 18 mm" (a bore: "Ø 12 mm")
+function faceName(info) {
+  if (!info) return '';
+  const n = info.normal, i = [0, 1, 2].reduce((a, b) => (Math.abs(n[b]) > Math.abs(n[a]) ? b : a), 0);
+  const u = us().len.u, curved = faceCurved(info), end = faceEnd(info);
+  const what = end ? `${end} face` : curved ? 'Curved face' : Math.abs(n[i]) > 0.99 ? `Flat face facing ${n[i] < 0 ? '-' : '+'}${'XYZ'[i]}` : 'Angled face';
+  let size = '';
+  if (info.radius > 0) size = `Ø ${fmt(conv(info.radius * 2, 'len'))} ${u}`;
+  else if (!curved && info.ext) size = `${[0, 1, 2].filter((d) => d !== i).map((d) => fmt(conv(info.ext[d], 'len'))).join(' × ')} ${u}`;
+  return size ? `${what}, ${size}` : what;
+}
 function faceSummaryText(info) {
   if (!info) return '';
   const bits = [faceWhere(info), sent(info.type)];
   bits.push(`Area ${fmt(conv(info.area_mm2, 'area'))} ${us().area.u}`);
-  bits.push(`${info.tris} tri`);
   return bits.join(' · ');
 }
 
@@ -1692,7 +1623,7 @@ function updateVMeta() {
   else parts.push(val(`${V.dimMM.map(fmtLen).join(' × ')} ${us().len.u}`)); }   // the topology view is the layout, not the built part
   if (picked != null) {
     const info = faceGeo(picked);
-    parts.push(row('Face', `${picked}${info ? ` (${fmt(conv(info.area_mm2, 'area'))} ${us().area.u}, ${info.tris} tri)` : ''}`));
+    parts.push(row('Face', `${picked}${info ? ` (${fmt(conv(info.area_mm2, 'area'))} ${us().area.u})` : ''}`));
   }
   if (toolMode !== 'pick') {
     const hint = document.createElement('span'); hint.className = 'mh';
@@ -1755,7 +1686,7 @@ $('vprobe-hud').addEventListener('click', () => setToolMode('probe'));
 $('vmeas-btn').addEventListener('click', () => setToolMode('measure'));
 
 function clearPick() {
-  picked = null; pickedTris = 0; selFaces.clear(); syncNotePins(); emitSel();
+  picked = null; pickedTris = 0; selFaces.clear(); mateSel.clear(); syncNotePins(); emitSel();
   closeFaceMenu();
   if (V?.overlay) { V.scene.remove(V.overlay); V.overlay.geometry.dispose(); V.overlay = null; V.draw(); }
   $('vclear').disabled = true;
@@ -1782,13 +1713,19 @@ $('viso').addEventListener('click', resetView);
 $('vmesh').addEventListener('click', () => {
   showMesh = !showMesh;
   userToggledMesh = true;
+  applyMeshVis();
+});
+// the Mesh tree node turns the FEA mesh edges on (meshNodeOn); with no FEA mesh there is nothing to draw, so the view stays as it is
+let meshNodeOn = false;
+function applyMeshVis() {
+  const on = showMesh && (!meshNodeOn || !!V?.hasFeaMesh);
   $('vmesh').setAttribute('aria-pressed', String(showMesh));
   if (V) {
-    if (V.wireframe) V.wireframe.visible = showMesh;
-    if (V.edges) V.edges.visible = !showMesh && !animating;
+    if (V.wireframe) V.wireframe.visible = on;
+    if (V.edges) V.edges.visible = !on && !animating;
     V.draw();
   }
-});
+}
 
 $('vpins').addEventListener('click', () => {
   showPins = !showPins;
@@ -1801,6 +1738,28 @@ $('vbcs').addEventListener('click', () => {
   $('vbcs').setAttribute('aria-pressed', String(showBCs));
   if (V?.bcGroup) { syncBCVisible(); V.draw(); }
 });
+
+// Show fasteners (the Fasteners toggle): bolts and pins drawn as steel solids; on by default, saved per browser
+let showFasteners = true, fastSel = null; // fastSel: the connection node picked in the tree (its solids highlight)
+try { showFasteners = localStorage.getItem('loop-fasteners') !== '0'; } catch { /* storage blocked */ }
+function applyFastenerBtn() {
+  const b = $('vfast');
+  b.setAttribute('aria-pressed', String(showFasteners));
+  b.firstElementChild.textContent = 'Fasteners: ' + (showFasteners ? 'Shown' : 'Hidden');
+}
+applyFastenerBtn();
+$('vfast').addEventListener('click', () => {
+  showFasteners = !showFasteners;
+  try { localStorage.setItem('loop-fasteners', showFasteners ? '1' : '0'); } catch { /* storage blocked */ }
+  applyFastenerBtn();
+  if (V?.bcGroup) { syncBCVisible(); V.draw(); }
+});
+// the fasteners of the connection node picked in the tree take the highlight colour; the rest keep the steel grey
+function paintFasteners() {
+  if (!V?.fastGroup) return;
+  for (const o of V.fastGroup.children) o.material.emissive.setHex(o.userData.connNode === fastSel ? 0x6d28d9 : 0x000000);
+  V.draw?.();
+}
 
 let connMode = 'solid'; // 'solid' | 'ghost' | 'hide'
 $('vconn').addEventListener('click', () => {
@@ -1822,13 +1781,27 @@ function applyConnMode() {
   });
   V.draw();
 }
-// (general): a result contour (mesh shown, field not 'none') hides the load and support glyphs; they return on a plain CAD/mesh view.
-// Called from every view, field and glyph rebuild so no path leaves them drawn over the colours.
+// Supports and loads are tagged in rebuildBCGlyphs (userData.bcKind). They show only for the tree node picked (bcView), contour or not.
+// Untagged glyphs (anchored notes, geometry and mesh overlays) keep the old rule: hidden under a result contour.
+// tag the glyphs added to g since child index n0 (one drawFixtureOnFace or note load)
+function markNew(g, n0, tags) { for (const o of g.children.slice(n0)) Object.assign(o.userData, tags); }
+function bcShown(o) {
+  const v = bcView;
+  if (!v) return false;
+  if (v.load) return o.userData.loadId === v.load;
+  if (o.userData.bcKind === 'load' && o.userData.loadId) return v.analysis && o.userData.step === bcStep; // a setup load: the current step's
+  return !!v.analysis; // supports and note-anchored loads
+}
 function syncBCVisible() {
   if (!V?.bcGroup) return;
   const f = $('field')?.value;
   const contour = !!V.mesh && !!f && f !== 'none';
-  V.bcGroup.visible = showBCs && !contour;
+  const meshOnly = !!bcView?.mesh; // the Mesh node shows the mesh edges alone: every glyph, connection and scope overlay hides
+  V.bcGroup.visible = showBCs && !meshOnly;
+  if (V.connGroup) V.connGroup.visible = !meshOnly;
+  if (V.fastGroup) V.fastGroup.visible = showFasteners && !meshOnly;
+  if (V.scopeGroup) V.scopeGroup.visible = !meshOnly;
+  for (const o of V.bcGroup.children) o.visible = o.userData.bcKind ? bcShown(o) : !contour;
 }
 
 $('vdisp-btn').addEventListener('click', () => {
@@ -2111,6 +2084,7 @@ const FM_ICONS = {
   mesh: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 2.5h13v13h-13zM2.5 9h13M9 2.5v13M2.5 2.5 9 9M9 9l6.5 6.5M9 2.5l6.5 6.5"/></svg>',
 };
 
+const MATE_FID = -1000; // face-menu id of a mating-body triangle t is MATE_FID - t (real face ids are >= 0)
 const FM_CATS = [
   { id: 'load', label: 'Place load', sub: 'Force, pressure, bearing, torque' },
   { id: 'fixture', label: 'Add fixture', sub: 'Fixed, pinned, roller, DOFs' },
@@ -2137,8 +2111,8 @@ const fmSubs = (cat) => {
     connection: [
       { id: 'bonded', label: 'Bonded', sub: 'Glued / tied to another face' },
       { id: 'contact', label: 'Contact', sub: 'Touching, can separate or slide' },
-      { id: 'bolt', label: 'Bolt', sub: `Preloaded bolt, this face = head seat (${u.force.u})` },
-      { id: 'pin', label: 'Pin / spring', sub: 'Link chosen DOFs to another face' },
+      { id: 'bolt', label: 'Bolt through hole', sub: 'Click a hole: size, grip and both ends found from it' },
+      { id: 'pin', label: 'Pin through hole', sub: 'Click a hole: pin spans its outer faces' },
     ],
     geometry: [
       { id: 'preserved', label: 'Preserved geometry', sub: 'Keep solid & unchanged' },
@@ -2462,6 +2436,16 @@ function renderFaceMenu() {
 }
 
 // face-menu subtype -> Outline item kind (when fea.js is loaded)
+// Add bolt / pin through the hole whose wall was clicked: size, grip and both outer faces come from the mesh (holeFromMesh)
+function addFromHole(kind, fid) {
+  const h = fid <= MATE_FID ? holeFromTriangle(V.data, MATE_FID - fid) : holeFromMesh(V.data, fid);
+  if (!h.ok) { toast(h.error, { ms: 8000 }); return; }
+  if (kind === 'bolt' && !h.size) { toast(`No bolt fits this ${h.d_mm} mm hole: the smallest, M3, needs 3 mm or more.`, { ms: 8000 }); return; }
+  if (!window.fea) { toast('Open the part in the FEA panel to add a connection.', { ms: 8000 }); return; }
+  closeFaceMenu();
+  window.fea.addFastener({ kind, size: h.size, d_mm: h.d_mm, axis: h.axis, center: h.center, ends: h.ends });
+  toast(`${kind === 'bolt' ? h.size : 'Pin'} added through the ${h.d_mm} mm hole (grip ${h.grip_mm} mm). Check it in the preview, then Save.`, { ms: 8000 });
+}
 const FEA_KIND = {
   load: { force: 'force', pressure: 'pressure', bearing: 'bearing', remote: 'remote_force' },
   fixture: { fixed: 'fixed', pinned: 'cylindrical', roller: 'displacement', dofs: 'displacement' },
@@ -2485,6 +2469,7 @@ $('facebox').addEventListener('click', (e) => {
   }
   const subBtn = e.target.closest('[data-fm-sub]');
   if (subBtn) {
+    if (fmState.cat === 'connection' && (subBtn.dataset.fmSub === 'bolt' || subBtn.dataset.fmSub === 'pin')) { addFromHole(subBtn.dataset.fmSub, fmState.face); return; }
     const kind = window.fea && FEA_KIND[fmState.cat]?.[subBtn.dataset.fmSub];
     if (kind) { const ids = selFaces.size ? [...selFaces] : [fmState.face]; closeFaceMenu(); window.fea.insertFromFaces(kind, ids); return; }
     fmState.sub = subBtn.dataset.fmSub; renderFaceMenu();
@@ -2506,6 +2491,7 @@ let userChoseView = false, showPrevShape = true; // the viewport always shows a 
 document.addEventListener('click', (e) => { if (e.target.closest('[data-showprev]')) { e.target.closest('[data-showprev]').remove(); $('showprev').click(); } });
 // fallback the other way: the engineer can hide the ghosted previous shape and get the placeholder
 document.addEventListener('click', (e) => { if (!e.target.closest('[data-hideprev]')) return; showPrevShape = false; renderViews(...lastRV); $('showprev').focus(); });
+document.addEventListener('click', (e) => { if (e.target.closest('#fea-reviewcad')) document.querySelector('#qlist > div[data-qid]')?.scrollIntoView({ block: 'center' }); });   // Review CAD: the open CAD-review question, where Approve or Request changes sit
 $('showprev').addEventListener('click', () => {
   showPrevShape = true; document.body.classList.remove('cadgate');
   const sel = $('view'); sel.querySelector('option[data-none]')?.remove(); sel.disabled = sel.options.length < 2; sel.value = sel.dataset.pick || sel.options[0]?.value || '';
@@ -2536,11 +2522,15 @@ function renderViews(list, extraViz) {
     }
   }
   sel.disabled = entries.length < 2;
+  // a view list of one entry says why it cannot change: a mesh view exists only after a solve has meshed the part
+  sel.title = sel.disabled && entries.length ? 'Only the CAD geometry exists so far. The mesh views appear after the first solve (Quick look is fastest) has meshed the part.' : '';
   if (entries.length && !viewMap.has(sel.value)) sel.value = entries[0].id;
   const earlyNoCad = ['brief', 'concepts', 'cad', 'cad_review', 'setup'].includes(window.__gate) && entries.length && !viewMap.has('cad');
   const vs = $('viewstale');
   const atReview = window.__gate === 'cad_review';
-  if (earlyNoCad) { vs.innerHTML = atReview ? `<b>${PREV_REV}</b>${answeredNow ? '' : '<span class="vs-long"> · not the geometry you are approving</span>'}<button type="button" class="linkbtn vs-hide" data-hideprev>Hide shape</button>` : `<b>${PREV_REV}</b><span class="vs-long"> · this revision has no web view yet; check it in your CAD</span>`; vs.classList.remove('hide'); } else vs.classList.add('hide');
+  // at CAD review the setup stays editable, so the viewport never covers it with a placeholder: the previous shape stays, named by its revision
+  const revTxt = window.__rev != null ? `Rev ${window.__rev}: no web view yet, showing an older shape` : PREV_REV;
+  if (earlyNoCad) { vs.innerHTML = atReview ? `<b>${revTxt}</b>${answeredNow ? '' : '<span class="vs-long"> · not the geometry you are approving</span>'}` : `<b>${PREV_REV}</b><span class="vs-long"> · the 3D model of this revision is not ready (the Model row reads Waiting for geometry), so this older shape is shown for reference; check the new one in your CAD</span>`; vs.classList.remove('hide'); } else vs.classList.add('hide');
   if (V) updateVMeta();
   window.__noCad = !!earlyNoCad;
   // CAD review with no web view of this revision: the viewport shows the previous shape (stale pill); cadgate placeholder only if showPrevShape is turned off
@@ -2557,7 +2547,6 @@ function renderViews(list, extraViz) {
   document.querySelectorAll('#qlist > div[data-qid]').forEach((c) => {
     let w = c.querySelector(':scope > .q-warn');
     if (!w) c.querySelector(':scope > .opts > .q-ack')?.remove();
-    const ap = c.querySelector('.opts > [data-opt="approve"]');
     // the STEP file arrived (or a server build changed state) since the card was drawn: redraw the warning
     const wkey = `${!!window.__cadStep}|${window.__stepExp?.state || ''}|${showPrevShape}`;
     if (w && earlyNoCad && w.dataset.step !== wkey) { w.remove(); w = null; }
@@ -2566,7 +2555,6 @@ function renderViews(list, extraViz) {
       w = document.createElement('div'); w.className = 'q-warn'; w.setAttribute('role', 'note'); w.id = 'qw-' + c.dataset.qid; w.dataset.step = wkey;
       const hasStep = !!window.__cadStep, sx = window.__stepExp || {}, src = !!window.__cadSrc, building = sx.state === 'running';
       // without a STEP file: build one on the server from cad/part.py (engine CAD step), or approve from your own SOLIDWORKS check
-      const none = !hasStep && !src;
       // one status line for this revision's files, whatever the viewer shows and whoever is looking
       const files = `<p class="q-files">${hasStep ? 'A STEP file of this revision is ready to download.' : building ? 'A STEP file of this revision is being built on the server.' : src ? 'The server has this revision’s CAD file but no STEP file yet.' : `<b>No model of this revision to view or download:</b> the 3D view shows an older revision. <b>Request changes</b> (pre-filled) asks the agent to export a STEP file. Approve only if you checked it in your own SOLIDWORKS copy.`}</p>`;
       // one no-model callout per card: this one replaces the card's own "3D view shows an older revision" warning
@@ -2582,28 +2570,16 @@ function renderViews(list, extraViz) {
       // the confirmation tick and its hint lead the sticky button row, directly above Approve, so a short screen never hides them under it
       const ackEl = w.querySelector('.q-ack');
       if (ackEl) c.querySelector(':scope > .opts')?.prepend(ackEl);
-      const chg = c.querySelector('.opts > [data-opt="change"]'), rta = c.querySelector('[data-change] textarea');
-      if (chg) chg.classList.toggle('primary', none);
-      if (none && rta && !rta.value) rta.value = STEP_ASK;
-      if (ap) {
-        ap.classList.remove('primary');
-        // the tick survives redraws of this warning (STEP built, shape shown/hidden, poll redraw of the card)
-        const ack = c.querySelector(':scope > .opts > .q-ack [data-ack]'), qid = c.dataset.qid;
-        if (ack) ack.checked = ackedQ.has(qid);
-        // locked Approve stays focusable (aria-disabled, not disabled) and says what unlocks it
-        let hint = c.querySelector(':scope > .opts > .ap-hint');
-        if (ack && !hint) { hint = document.createElement('p'); hint.className = 'hint ap-hint'; hint.id = `aph-${qid}`; hint.textContent = 'Tick the checkbox above to approve.'; ack.closest('.q-ack')?.after(hint); }
-        ap.setAttribute('aria-describedby', [hint?.id, w.id].filter(Boolean).join(' '));
-        const lock = (on) => { ap.disabled = false; ap.setAttribute('aria-disabled', String(on)); ap.classList.toggle('locked', on); if (hint) hint.hidden = !on; };
-        lock(!ack?.checked);
-        ack?.addEventListener('change', (e) => { lock(!e.target.checked); if (e.target.checked) ackedQ.add(qid); else ackedQ.delete(qid); });
-      }
+      // the tick survives redraws of this warning (STEP built, shape shown/hidden, poll redraw of the card)
+      const ack = c.querySelector(':scope > .opts > .q-ack [data-ack]'), qid = c.dataset.qid;
+      if (ack) ack.checked = ackedQ.has(qid);
+      ack?.addEventListener('change', (e) => { if (e.target.checked) ackedQ.add(qid); else ackedQ.delete(qid); });
       w.querySelector('[data-buildstep]')?.addEventListener('click', async (e) => {
         const b = e.currentTarget; b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = 'Building STEP…';
         try { await api(`/api/parts/${encodeURIComponent(P)}/export-step`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); toast('Building the STEP file from the CAD source', { kind: 'success' }); tick(true); }
         catch (err) { b.disabled = false; b.removeAttribute('aria-busy'); b.textContent = 'Retry STEP build'; w.querySelector('.err').textContent = err.message; }
       });
-    } else if (!earlyNoCad && w) { w.remove(); c.querySelector(':scope > .opts > .q-ack')?.remove(); const qt = c.querySelector('.qtext[data-orig]'); if (qt) { qt.textContent = qt.dataset.orig; qt.removeAttribute('title'); delete qt.dataset.orig; } c.querySelector(':scope > .opts > .ap-hint')?.remove(); if (ap) { ap.disabled = false; ap.removeAttribute('aria-disabled'); ap.classList.remove('locked'); ap.removeAttribute('aria-describedby'); if (ap.classList.contains('rec')) ap.classList.add('primary'); } c.querySelector('.opts > [data-opt="change"]:not(.rec)')?.classList.remove('primary'); }
+    } else if (!earlyNoCad && w) { w.remove(); c.querySelector(':scope > .opts > .q-ack')?.remove(); const qt = c.querySelector('.qtext[data-orig]'); if (qt) { qt.textContent = qt.dataset.orig; qt.removeAttribute('title'); delete qt.dataset.orig; } }
   });
   return viewMap.get(pick) || null;
 }
@@ -2615,7 +2591,15 @@ $('view').addEventListener('change', () => {
   const entry = viewMap.get($('view').value);
   if (entry) ensureViewer(entry.tag, entry.dir);
 });
-$('vstep').addEventListener('change', () => ensureViewer($('vstep').value, vizDir));
+// the current step (bcStep) and the Step / Mode dropdown are one choice: setting either one sets the other
+function setCurrentStep(j) {
+  bcStep = j;
+  const sel = $('vstep'), opt = sel.options[j];
+  if (!opt || $('vstepwrap').classList.contains('hide') || sel.value === opt.value) return;
+  sel.value = opt.value;
+  ensureViewer(opt.value, vizDir);
+}
+$('vstep').addEventListener('change', () => { bcStep = $('vstep').selectedIndex; ensureViewer($('vstep').value, vizDir); });
 
 // first 3D view in this browser (mouse/trackpad widths): say once how to rotate, since trackpads have no middle button
 function viewHintOnce() {
@@ -2632,7 +2616,7 @@ function viewHintOnce() {
     if (!down || !e.buttons || Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) return;
     cv.removeEventListener('pointermove', onMove);
     try { localStorage.setItem('loop-ui-viewhint', '1'); } catch { /* storage blocked */ }
-    const t = toast('3D view: middle-drag (or Alt+left-drag) rotates, Ctrl+middle-drag pans, scroll zooms, F fits, Esc deselects. Press ? for all shortcuts.', { kind: 'info', ms: 8000, action: { label: 'Got it', fn: () => {} } });
+    const t = toast('3D view: middle-drag (or left-drag) rotates, Ctrl+middle or right-drag pans, scroll zooms, F fits, Esc deselects. Press ? for all shortcuts.', { kind: 'info', ms: 8000, action: { label: 'Got it', fn: () => {} } });
     // the next click or scroll in the view, or any tab change, means the user has moved on: the hint goes
     setTimeout(() => {
       for (const ev of ['pointerdown', 'wheel']) cv.addEventListener(ev, () => t.remove(), { once: true, passive: true });
@@ -2692,15 +2676,15 @@ function makeGizmo(T) {
     arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(...dir));
     gs.add(arrow);
     // letter only, in the axis colour, at the tip
-    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const c = document.createElement('canvas'); c.width = 96; c.height = 96;
     const ctx = c.getContext('2d');
-    ctx.font = '700 46px "Barlow Semi Condensed", system-ui, sans-serif';
+    ctx.font = '700 72px "Barlow Semi Condensed", system-ui, sans-serif';
     ctx.fillStyle = hex; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, 32, 34);
+    ctx.fillText(label, 48, 50);
     const tex = new T.CanvasTexture(c); tex.colorSpace = T.SRGBColorSpace;
     const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false }));
     sp.position.set(dir[0] * 1.5, dir[1] * 1.5, dir[2] * 1.5);
-    sp.scale.set(0.5, 0.5, 1);
+    sp.scale.set(0.66, 0.66, 1);
     gs.add(sp);
   }
   return { gs, gc };
@@ -2734,7 +2718,7 @@ function updatePins() {
     let ly = y;
     while (placed.some(([px, py]) => Math.abs(x - px) < 140 && Math.abs(ly - py) < 26)) ly += 26;
     placed.push([x, ly]);
-    if (ly !== y) html += `<span class="vpin-lead" style="position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:1px;height:${(ly - y).toFixed(1)}px;background:currentColor;opacity:.6"></span>`;
+    if (ly !== y) html += `<span class="vpin-lead" style="position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:2px;height:${(ly - y).toFixed(1)}px;background:${cls === 'min' ? '#1A4FA8' : '#B4300F'};transform:translateX(-50%)"></span>`;
     html += `<span class="vpin vpin-${cls}" style="left:${x.toFixed(1)}px;top:${ly.toFixed(1)}px">${esc(label)}</span>`;
   }
   layer.innerHTML = html;
@@ -2766,7 +2750,7 @@ function initScene(T, OC) {
   scene.add(measGroup);
   const el = renderer.domElement;
   el.style.cursor = 'default'; el.tabIndex = 0; el.setAttribute('role', 'img'); el.setAttribute('aria-label', '3D model, no face selected'); el.setAttribute('aria-describedby', 'viewhint');
-  el.title = 'Middle-drag (or Alt+left-drag) rotate, Ctrl+middle pan, Shift+middle or scroll zoom, middle double-click fit, left-click selects, click empty space or Esc deselects. Arrows rotate 15°, Shift+arrows 90°.';
+  el.title = 'Middle-drag (or left-drag) rotate, Ctrl+middle or right-drag pan, Shift+middle or scroll zoom, middle double-click fit, left-click selects, click empty space or Esc deselects. Arrows rotate 15°, Shift+arrows 90°.';
 
   // SolidWorks-style mouse. Registered BEFORE OrbitControls so these run first on the same element:
   // middle-drag (or Alt+left-drag) rotates freely about the screen axes, Ctrl+middle pans (OrbitControls
@@ -2779,10 +2763,13 @@ function initScene(T, OC) {
     s.camera.up.applyQuaternion(q).normalize();
     controls.update(); draw();
   };
+  // Ansys Mechanical mouse: middle-drag rotates, Ctrl+middle and right-drag pan, Shift+middle zooms; left-drag rotates too (trackpad fallback), left click selects
   el.addEventListener('pointerdown', (e) => {
-    const rot = (e.button === 1 && !e.shiftKey && !e.ctrlKey && !e.metaKey) || (e.button === 0 && e.altKey);
+    const mod = e.shiftKey, ctl = e.ctrlKey || e.metaKey;
+    const rot = (e.button === 0 || e.button === 1) && !mod && !ctl;
     controls.zoomSpeed = 1;
-    controls.mouseButtons.MIDDLE = rot ? -1 : e.shiftKey ? T.MOUSE.DOLLY : T.MOUSE.ROTATE;
+    controls.mouseButtons.MIDDLE = rot ? -1 : mod ? T.MOUSE.DOLLY : T.MOUSE.ROTATE; // Ctrl+middle: OrbitControls turns ROTATE with Ctrl into pan
+    controls.mouseButtons.RIGHT = mod || ctl ? -1 : T.MOUSE.PAN;
     if (rot) { spinAt = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); }
   });
   el.addEventListener('pointermove', (e) => {
@@ -2794,7 +2781,7 @@ function initScene(T, OC) {
   el.addEventListener('wheel', (e) => { controls.zoomSpeed = e.ctrlKey ? 1 : -1; }, { passive: true }); // Ctrl+wheel = trackpad pinch, keep its direction
   el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no browser autoscroll
   const controls = new OC(perspCam, renderer.domElement);
-  controls.mouseButtons = { LEFT: -1, MIDDLE: T.MOUSE.ROTATE, RIGHT: -1 };
+  controls.mouseButtons = { LEFT: -1, MIDDLE: T.MOUSE.ROTATE, RIGHT: T.MOUSE.PAN };
   controls.zoomToCursor = true;
   const plane = new T.Plane(new T.Vector3(-1, 0, 0), 1e9);
   const s = {
@@ -2870,6 +2857,13 @@ function initScene(T, OC) {
     const rc = new T.Raycaster(); rc.setFromCamera(ndc, s.camera);
     return rc.intersectObject(s.mesh).find((h) => plane.distanceToPoint(h.point) >= 0) || null;
   };
+  // a pick that lands a few pixels off a thin face (an edge, a narrow fillet) takes the nearest face hit instead of none
+  const nearHit = (clientX, clientY) => {
+    for (const [dx, dy] of [[6, 0], [-6, 0], [0, 6], [0, -6], [5, 5], [-5, 5], [5, -5], [-5, -5]]) {
+      const h = raycastHit(clientX + dx, clientY + dy); if (h) return h;
+    }
+    return null;
+  };
 
   let probeAt = null;
   // a unit switch re-reads the open probe at the same screen point, so its numbers follow the legend's units
@@ -2900,9 +2894,16 @@ function initScene(T, OC) {
     const lkind = isModeDisp ? '' : (LEG[f]?.[1] || ''), lunit = lkind ? us()[lkind].u : '';
     const fLabel = isModeDisp ? (f === 'umag' ? 'Mode shape' : `Mode ${f}`) : (LEG[f]?.[0] || f);
     const lines = [];
-    if (fVal != null) lines.push(`<b>${esc(fLabel)}: ${isSfF(f) ? fmtSf(fVal) : fmt(lkind ? conv(fVal, lkind) : fVal)}${lunit ? ' ' + lunit : ''}</b>`);
+    // the brief's required SF (the results' own, else the brief's) decides the probe's status; the display cap of 10 never does
+    const sfRq = lastResults?.sf?.required ?? lastBriefObj?.sf_required;
+    const sfTag = (v) => (sfRq == null ? '' : v >= 9.995 ? (sfRq <= 10 ? ` (meets SF ${fmt(sfRq)})` : '') : v < sfRq ? ` (below SF ${fmt(sfRq)})` : ` (meets SF ${fmt(sfRq)})`);
+    if (fVal != null) lines.push(`<b>${esc(fLabel)}: ${isSfF(f) ? fmtSf(fVal) + (sfTag(fVal)) : fmt(lkind ? conv(fVal, lkind) : fVal)}${lunit ? ' ' + lunit : ''}</b>`);
     // the viz SF field is capped at 10, like the legend's "≥ 10.0": a capped value reads "≥ 10.0", not an exact 10
-    if (f !== 'sf' && s.data.fields?.sf) { const v = interp(s.data.fields.sf); lines.push(`SF ${v >= 9.995 ? '≥ ' : ''}${fmtSf(v)}`); }
+    if (f !== 'sf' && s.data.fields?.sf) { const v = interp(s.data.fields.sf); lines.push(v >= 9.995 ? `SF here: 10 or more (the colour scale stops at 10; the part's own safety factor is the lowest, ${Number.isFinite(lastResults?.sf?.value) ? fmtSf(lastResults.sf.value) : 'in Results'})` : `SF ${fmtSf(v)}${sfTag(v)}`); }
+    // capped at 10 here, but the part's own lowest SF may be far lower or higher: say so beside the cap, with the real number
+    const capped = isSfF(f) && fVal >= 9.995;
+    if (capped) lines.push(`<span class="muted">"≥ 10.0" is the colour scale's top; it is not the part's safety factor${Number.isFinite(lastResults?.sf?.value) ? ` (lowest: ${fmtSf(lastResults.sf.value)})` : ''}</span>`);
+    if (lastResults?.converged === false) lines.push('<span class="muted">Not proven yet: refine the mesh. The mesh did not converge, so read these values as estimates</span>');
     if (f !== 'umag' && s.data.fields?.umag) lines.push(isMode ? `mode |u| ${fmt(interp(s.data.fields.umag))}` : `Displacement ${fmt(conv(interp(s.data.fields.umag), 'len'))} ${us().len.u}`);
     const fid = s.data.face_ids[hit.faceIndex];
     lines.push(`<span class="muted">at X ${fmtLen(hit.point.x)}, Y ${fmtLen(hit.point.y)}, Z ${fmtLen(hit.point.z)} ${us().len.u}${fid != null && fid >= 0 ? ` · Face ${fid}` : ''}</span>`);
@@ -2938,6 +2939,7 @@ function initScene(T, OC) {
     hoverFace(fid != null && fid >= 0 ? fid : null);
   });
   for (const ev of ['pointerleave', 'pointerdown', 'wheel']) el.addEventListener(ev, () => hoverFace(null), { passive: true });
+  hoverFaceFn = (fid) => { if (s.mesh) hoverFace(fid); };
   el.addEventListener('pointerup', (e) => {
     if (e.button === 1) {
       el.style.cursor = idleCursor();
@@ -2953,7 +2955,7 @@ function initScene(T, OC) {
     if (toolMode === 'probe') { showProbeAt(e, true); return; }
     // phones: the Probe button sits three menus deep, so a tap on a contour reads its value too (and still picks the face)
     if (toolMode === 'pick' && matchMedia('(max-width: 600px)').matches && $('legend')?.classList.contains('lgon')) showProbeAt(e);
-    const hit = raycastHit(e.clientX, e.clientY);
+    const hit = raycastHit(e.clientX, e.clientY) || (toolMode === 'pick' ? nearHit(e.clientX, e.clientY) : null);
     const multi = e.ctrlKey || e.metaKey || e.shiftKey;
     if (!hit) { // click on empty space deselects, and says why nothing is selected
       if (toolMode === 'pick' && !fmState.pickPartner) { if (picked != null && !multi) clearPick(); selPrompt(null, true); }
@@ -2977,6 +2979,15 @@ function initScene(T, OC) {
       return;
     }
     const fid = s.data.face_ids[hit.faceIndex];
+    if (fmState.pickPartner && (fid == null || fid < 0) && (s.data.tri_body?.[hit.faceIndex] ?? -1) >= 0) {
+      const m = mateFaceOf(s.data, hit.faceIndex), sel = $('fm-partner'), pp = $('facebox').querySelector('[data-fm-pickpartner]');
+      fmState.pickPartner = false;
+      if (pp) { pp.setAttribute('aria-pressed', 'false'); pp.textContent = 'Pick on model'; }
+      if (!m.ok) { toast(m.error, { ms: 8000 }); return; }
+      if (sel) { sel.value = 'body'; sel.dispatchEvent(new Event('change')); }
+      const inp = $('fm-body'); if (inp) inp.value = m.label;
+      return;
+    }
     if (fmState.pickPartner && fid != null && fid >= 0) {
       fmState.pickPartner = false;
       const sel = $('fm-partner'), pp = $('facebox').querySelector('[data-fm-pickpartner]');
@@ -2984,18 +2995,21 @@ function initScene(T, OC) {
       if (pp) { pp.setAttribute('aria-pressed', 'false'); pp.textContent = fid === fmState.face ? 'Pick a different face' : 'Pick on model'; }
       return;
     }
+    // a mating body's face has no face id: left click opens its face menu too (same as right click), so holes in it can be used
+    if ((fid == null || fid < 0) && (s.data.tri_body?.[hit.faceIndex] ?? -1) >= 0) { pickMate(s, hit.faceIndex, multi); if (!multi) openFaceMenu(MATE_FID - hit.faceIndex); return; }
     if (fid == null || fid < 0) { selPrompt(null, true); return; }
     if (multi) pickFace(s, fid, false, true);
     // click the picked face again to deselect, but not while a Setup row waits for Apply: a repeat click would undo the pick
     else if (fid === picked && selFaces.size <= 1 && !$('feadetails')?.querySelector('[data-apply]')?.offsetParent) clearPick();
     else pickFace(s, fid, !window.fea);
-    window.fea?.picked();
   });
   // right-click a face: face actions menu for the face under the cursor
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (toolMode !== 'pick' || !s.mesh || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const hit = raycastHit(e.clientX, e.clientY), fid = hit ? s.data.face_ids[hit.faceIndex] : null;
+    // a mating body's face has no face id: its triangle index is encoded as MATE_FID - t, so the face menu can still offer hole connections
+    if (hit && fid < 0 && (s.data.tri_body?.[hit.faceIndex] ?? -1) >= 0) { openFaceMenu(MATE_FID - hit.faceIndex); return; }
     if (fid == null || fid < 0) return;
     if (!selFaces.has(fid)) pickFace(s, fid, true); else { setPicked(fid); openFaceMenu(fid); }
   });
@@ -3009,7 +3023,7 @@ function faceOverlay(s, test, opacity) {
   const rtris = s.renderTris || data.triangles;
   const pos = [];
   data.face_ids.forEach((f, t) => {
-    if (!test(f)) return;
+    if (!test(f, t)) return;
     for (let k = 0; k < 3; k++) { const v = rtris[t * 3 + k] * 3; pos.push(verts[v], verts[v + 1], verts[v + 2]); }
   });
   const g = new T.BufferGeometry();
@@ -3020,9 +3034,25 @@ function faceOverlay(s, test, opacity) {
 function updateOverlayGeom(s, fid) {
   if (!s?.data || fid == null) return;
   if (s.overlay) { s.scene.remove(s.overlay); s.overlay.geometry.dispose(); s.overlay = null; }
-  s.overlay = faceOverlay(s, (f) => f === fid || selFaces.has(f), 0.58);
+  const mt = new Set([...mateSel.values()].flatMap((m) => m.tris));
+  s.overlay = faceOverlay(s, (f, t) => f === fid || selFaces.has(f) || mt.has(t), 0.58);
   s.scene.add(s.overlay);
   pickedTris = s.overlay.geometry.attributes.position.count / 3;
+}
+
+// click on a mating-part face: highlight its patch and keep it as a scope pick (see mateFaceOf); Ctrl/Shift adds or removes
+function pickMate(s, seed, toggle = false) {
+  const m = mateFaceOf(s.data, seed);
+  if (!m.ok) { toast(m.error, { ms: 8000 }); return null; }
+  const id = MATE_FID - Math.min(...m.tris);
+  if (!toggle) { selFaces = new Set(); picked = null; mateSel.clear(); }
+  if (toggle && mateSel.has(id)) mateSel.delete(id); else mateSel.set(id, { id, tris: m.tris, region: m.region, body: m.body, label: m.label });
+  if (!mateSel.size && !selFaces.size) { clearPick(); return null; }
+  updateOverlayGeom(s, picked ?? -1e9);
+  $('vclear').disabled = false;
+  emitSel();
+  s.draw();
+  return m;
 }
 
 function pickFace(s, fid, openMenu = true, toggle = false) {
@@ -3032,7 +3062,7 @@ function pickFace(s, fid, openMenu = true, toggle = false) {
     if (!selFaces.size) { clearPick(); return; }
     fid = [...selFaces].pop();
   } else if (toggle) selFaces.add(fid);
-  else selFaces = new Set([fid]);
+  else { selFaces = new Set([fid]); mateSel.clear(); }
   updateOverlayGeom(s, fid);
   setPicked(fid);
   emitSel();
@@ -3044,7 +3074,8 @@ function makeSolidArrow(T, dir, tip, len, color) {
   const g = new T.Group();
   const d = dir.clone().normalize();
   const headLen = len * 0.34, shaftLen = len - headLen, r = len * 0.045;
-  const mat = new T.MeshBasicMaterial({ color, clippingPlanes: [V.plane] });
+  // opaque (opacity 1); transparent only so the glyph sorts after the translucent face tints, which the scope's x-ray pass would otherwise paint over
+  const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: true, clippingPlanes: [V.plane] });
   const shaft = new T.Mesh(new T.CylinderGeometry(r, r, shaftLen, 10), mat);
   shaft.position.y = -headLen - shaftLen * 0.5;
   const head = new T.Mesh(new T.ConeGeometry(r * 2.8, headLen, 12), mat);
@@ -3055,51 +3086,69 @@ function makeSolidArrow(T, dir, tip, len, color) {
   return g;
 }
 
-// one arrow per loaded face, with a magnitude label. A tangential load sits a little off its face and centred on the centroid,
-// so the face does not hide it; a normal load's tip sits on the face. A selected Load's arrow is thicker and brighter.
-const LOAD_COL = 0xdc2626, LOAD_SEL_COL = 0xff3b3b;
+// one arrow per loaded face, with a magnitude label. Dark red, fully opaque (LOAD_COL); a selected Load's glyph is a touch brighter and larger.
+const LOAD_COL = 0x7f1d1d, LOAD_SEL_COL = 0x991b1b;
 let scopeFaces = new Set(), scopeIsLoad = false; // the faces of the tree node picked last, and whether that node is a Load (showScope)
+let stepLoadFaces = new Map(); // step index -> Set of face ids its setup loads cover (filled by rebuildBCGlyphs)
 function setLoadSel(g, on) {
-  g.scale.set(on ? 1.6 : 1, 1, on ? 1.6 : 1);
+  if (g.userData.arc) g.scale.setScalar(on ? 1.6 : 1); // a moment's arc grows evenly about its centre
+  else g.scale.set(on ? 1.6 : 1, 1, on ? 1.6 : 1);
   g.traverse((o) => { if (o.isMesh) o.material.color.set(on ? LOAD_SEL_COL : LOAD_COL); });
 }
-function makeLoadLabel(T, text, diag) {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
-  const c = cv.getContext('2d');
-  c.fillStyle = 'rgba(255,255,255,0.92)'; c.fillRect(0, 0, 256, 64);
-  c.fillStyle = '#7f1d1d'; c.font = '700 38px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillText(text, 128, 34);
-  const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), depthTest: false, transparent: true }));
-  sp.scale.set(diag * 0.28, diag * 0.07, 1); sp.renderOrder = 10;
-  return sp;
-}
-function addLoadArrow(T, bcGroup, p, dir, norm, len, diag, text, fid) {
-  const tip = p.clone();
-  if (Math.abs(dir.dot(norm)) < 0.9) tip.addScaledVector(norm, len * 0.3).addScaledVector(dir, len * 0.5);
+// loadId: the tree node of the setup load (load/N or step/J/load/N); step: the setup step it belongs to (0 for a flat loads list)
+function addLoadArrow(T, bcGroup, p, dir, norm, len, fid, loadId, step) {
+  // the tip lifts off the face by the length that points into it (for any direction), so the whole arrow sits outside the face
+  const tip = p.clone().addScaledVector(norm, len * (0.15 + Math.max(0, dir.dot(norm))));
   const g = makeSolidArrow(T, dir, tip, len, LOAD_COL);
   // drawn over the part, like Mechanical's load arrows: an in-plane force on an edge-on face was hidden inside the body
   g.traverse((o) => { if (o.isMesh) { o.material.depthTest = false; o.renderOrder = 9; } });
-  g.userData.loadFaces = [fid];
+  g.userData.loadFaces = [fid]; g.userData.bcKind = 'load'; g.userData.loadId = loadId ?? null; g.userData.step = step ?? null;
   setLoadSel(g, scopeIsLoad && scopeFaces.has(fid));
   bcGroup.add(g);
-  if (text) {
-    const sp = makeLoadLabel(T, text, diag);
-    sp.position.copy(tip).addScaledVector(dir, -len * 1.6); // just behind the arrow's tail
-    bcGroup.add(sp);
+}
+
+// a moment: one curved glyph about the moment axis, two half-arcs each with a head at its end, so each head chases the other's tail.
+// It turns the right-hand way about the moment vector, and sits fully off its face (the circle is lifted off by its reach along the normal).
+function addMomentArc(T, bcGroup, p, norm, mom, len, fid, loadId, step, R) {
+  const M = new T.Vector3(...mom);
+  if (M.lengthSq() === 0) return;
+  const mh = M.clone().normalize();
+  const ax = Math.abs(mh.x) < 0.9 ? new T.Vector3(1, 0, 0) : new T.Vector3(0, 1, 0);
+  const e1 = ax.addScaledVector(mh, -ax.dot(mh)).normalize(), e2 = new T.Vector3().crossVectors(mh, e1); // e1 x e2 = mh
+  const sc = R / (len * 0.8), tr = len * 0.045 * sc, headLen = len * 0.34 * sc, headR = tr * 2.8, gap = 0.5; // the ring and its tube and head scale together
+  const rel = (th) => new T.Vector3().addScaledVector(e1, R * Math.cos(th)).addScaledVector(e2, R * Math.sin(th));
+  const tanOf = (th) => new T.Vector3().crossVectors(mh, new T.Vector3().addScaledVector(e1, Math.cos(th)).addScaledVector(e2, Math.sin(th))).normalize();
+  const s = Math.sqrt(Math.max(0, 1 - mh.dot(norm) ** 2));
+  const g = new T.Group();
+  g.position.copy(p).addScaledVector(norm, R * s + headR + tr + len * 0.05);
+  const mat = new T.MeshBasicMaterial({ color: LOAD_COL, transparent: true, opacity: 1, depthTest: false, clippingPlanes: [V.plane] }); // opacity 1: fully opaque, sorted after the face tints
+  for (const [a0, a1] of [[gap, Math.PI - gap], [Math.PI + gap, 2 * Math.PI - gap]]) {
+    const pts = [];
+    for (let i = 0; i <= 24; i++) pts.push(rel(a0 + (a1 - a0) * i / 24));
+    const t1 = tanOf(a1);
+    const head = new T.Mesh(new T.ConeGeometry(headR, headLen, 12), mat);
+    head.position.copy(rel(a1)).addScaledVector(t1, headLen * 0.5);
+    head.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), t1);
+    g.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 48, tr, 8, false), mat), head);
   }
+  g.traverse((o) => { if (o.isMesh) o.renderOrder = 9; });
+  g.userData.arc = true; g.userData.loadFaces = [fid]; g.userData.bcKind = 'load'; g.userData.loadId = loadId ?? null; g.userData.step = step ?? null;
+  setLoadSel(g, scopeIsLoad && scopeFaces.has(fid));
+  bcGroup.add(g);
 }
 
 function makeFixturePin(T, pos, outNormal, size, color = 0x22c55e, baseColor = 0x15803d) {
   // SOLIDWORKS-style constraint anchor protruding outward from the fixed face
   const g = new T.Group();
-  const mat = new T.MeshBasicMaterial({ color, clippingPlanes: [V.plane] });
+  const mat = new T.MeshBasicMaterial({ color, transparent: true, opacity: 1, clippingPlanes: [V.plane] });
   const coneLen = size * 0.62, r = size * 0.24;
   const cone = new T.Mesh(new T.ConeGeometry(r, coneLen, 4), mat);
   cone.position.y = coneLen * 0.5;
   cone.rotation.x = Math.PI; // apex touches the face at y = 0, base flares outward along +y
-  const basePlate = new T.Mesh(new T.CylinderGeometry(r * 1.15, r * 1.15, size * 0.14, 12), new T.MeshBasicMaterial({ color: baseColor, clippingPlanes: [V.plane] }));
+  const basePlate = new T.Mesh(new T.CylinderGeometry(r * 1.15, r * 1.15, size * 0.14, 12), new T.MeshBasicMaterial({ color: baseColor, transparent: true, opacity: 1, clippingPlanes: [V.plane] }));
   basePlate.position.y = coneLen + size * 0.07;
   g.add(cone, basePlate);
+  g.traverse((o) => { if (o.isMesh) o.renderOrder = 9; }); // drawn after the scope tint, so it stays opaque when its face is scoped
   g.position.copy(pos);
   g.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), outNormal.clone().normalize());
   return g;
@@ -3133,6 +3182,15 @@ function buildFaceVertsMap(data, verts) {
   return map;
 }
 
+// the longest side of a face's bounding box (0 when the face has no triangles)
+function faceSpan(data, verts, fid) {
+  const tris = V?.renderTris || data.triangles, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  data.face_ids.forEach((f, t) => {
+    if (f !== fid) return;
+    for (let k = 0; k < 3; k++) { const vi = tris[t * 3 + k] * 3; for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], verts[vi + a]); hi[a] = Math.max(hi[a], verts[vi + a]); } }
+  });
+  return lo[0] === Infinity ? 0 : Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+}
 function addFaceOverlay(T, bcGroup, data, verts, fid, color, opacity, edgeColor) {
   // verts is the render mesh's (re-split) position buffer, so index it with the render triangles, not the raw ones
   const pos = [], tris = V?.renderTris || data.triangles;
@@ -3187,7 +3245,7 @@ function drawFixtureOnFace(T, bcGroup, data, verts, fid, diag, bc = null) {
   const info = faceGeo(fid, verts);
   if (!info) return;
   const isCylBC = !!(bc && bc.cyl);
-  const sz = Math.min(diag * 0.065, Math.max(2.5, diag * 0.055));
+  const sz = Math.min(diag * 0.039, Math.max(1.5, diag * 0.033)); // 60% of the earlier support pin size
   const pinCol = isCylBC ? 0x14b8a6 : 0x22c55e;
   const baseCol = isCylBC ? 0x0f766e : 0x15803d;
   addFaceOverlay(T, bcGroup, data, verts, fid, pinCol, 0.30, isCylBC ? 0x0d9488 : 0x22c55e);
@@ -3313,7 +3371,9 @@ function matchRegionFaces(reg, data, verts, regions = drawSetup()?.regions, ptsM
 function rebuildBCGlyphs() {
   if (!V?.bcGroup || !V.data) return;
   const { T, bcGroup, connGroup, diag, data } = V;
-  for (const grp of [bcGroup, connGroup]) {
+  const fg = V.fastGroup || (V.fastGroup = new T.Group()); // Show fasteners: bolts and pins as solids, own group so the Connections toggle leaves them alone
+  if (!fg.parent) V.scene.add(fg);
+  for (const grp of [bcGroup, connGroup, fg]) {
     while (grp.children.length) {
       const ch = grp.children[0];
       ch.traverse?.((o) => { o.geometry?.dispose?.(); o.material?.map?.dispose?.(); o.material?.dispose?.(); });
@@ -3324,7 +3384,7 @@ function rebuildBCGlyphs() {
   const baseVerts = V.basePos || data.vertices;
   const ptsMap = buildFaceVertsMap(data, baseVerts);
   const fixedFaces = new Set();
-  const arrowLen = diag * 0.19;
+  const arrowLen = diag * 0.114; // 60% of the earlier 0.19 * diag
   faceTags = new Map();
   const tag = (fid, t) => { if (!faceTags.has(fid)) faceTags.set(fid, []); faceTags.get(fid).push(t); };
 
@@ -3335,37 +3395,45 @@ function rebuildBCGlyphs() {
     for (const bc of S.bcs || []) {
       if (!bc?.region || bc.suppressed) continue; // just inserted, no faces yet; a suppressed support is left out of the solve, so it is not drawn
       for (const fid of matchRegionFaces(bc.region, data, baseVerts, regs, ptsMap)) {
-        if (!fixedFaces.has(fid)) { fixedFaces.add(fid); drawFixtureOnFace(T, bcGroup, data, verts, fid, diag, bc); }
+        if (!fixedFaces.has(fid)) { fixedFaces.add(fid); const n0 = bcGroup.children.length; drawFixtureOnFace(T, bcGroup, data, verts, fid, diag, bc); markNew(bcGroup, n0, { bcKind: 'support' }); }
         tag(fid, `Fixture (FEA inputs, ${typeof bc.region === 'string' ? bc.region : 'inline region'}${Array.isArray(bc.dofs) ? `, DOFs ${bc.dofs.join(' ')}` : ''})`);
       }
     }
-    drawSetupConnections(T, connGroup, data, verts, baseVerts, ptsMap, diag, tag, S);
+    drawSetupConnections(T, connGroup, data, verts, baseVerts, ptsMap, diag, tag, S, fg);
     for (const lc of S.mesh?.local || []) for (const fid of lc.faces || []) tag(fid, `Local mesh ${fmtLen(lc.size_mm)} ${us().len.u} (FEA inputs)`);
-    const loads = S.loads || S.steps?.[0]?.loads || [];
-    for (const ld of loads) {
+    // every setup load, with its tree node: load/N, or step/J/load/N (bcStep decides which step's loads show)
+    const loadRows = S.loads ? S.loads.map((ld, i) => [ld, `load/${i}`, 0])
+      : (S.steps || []).flatMap((st, j) => (st.loads || []).map((ld, i) => [ld, `step/${j}/load/${i}`, j]));
+    stepLoadFaces = new Map(); // step -> the faces its loads cover, painted by the step and analysis views (showScope)
+    for (const [ld, loadId, step] of loadRows) {
       if (!ld?.region || ld.suppressed) continue; // no faces yet (also centrifugal); suppressed loads are not drawn
-      let totalShown = false; // a vector load is one total force: its label goes on the first face only
-      let pShown = false; // a pressure is one label per load, not one per wetted face
+      const mom = Array.isArray(ld.moment) && ld.moment.length === 3 && ld.moment.some((c) => +c) ? ld.moment.map(Number) : null;
+      let momShown = false; // a moment is one arc per load, on its first face
       for (const fid of matchRegionFaces(ld.region, data, baseVerts, regs, ptsMap)) {
         tag(fid, `Load ${ld.type} (FEA inputs, ${typeof ld.region === 'string' ? ld.region : 'inline region'})`);
         const info = faceGeo(fid, verts);
         if (!info) continue;
+        if (!stepLoadFaces.has(step)) stepLoadFaces.set(step, new Set());
+        stepLoadFaces.get(step).add(fid);
         const p = new T.Vector3(...info.surfacePoint), norm = new T.Vector3(...info.normal).normalize();
         let dir = norm.clone().negate();
         const vec = [ld.vector, ld.force, ld.direction].find((x) => Array.isArray(x) && x.length === 3 && x.some((c) => +c));
-        let label = null;
+        // the loaded face gets the deep-red tint as a selected Load (#991b1b at the scope's 0.75), tagged like its arrow so it shows with it
+        const n0 = bcGroup.children.length;
+        addFaceOverlay(T, bcGroup, data, verts, fid, 0x991b1b, 0.75, null);
+        markNew(bcGroup, n0, { bcKind: 'load', loadId, step });
+        for (const o of bcGroup.children.slice(n0)) if (o.isMesh) { o.material.polygonOffsetFactor = -4; o.material.polygonOffsetUnits = -4; } // a face seen edge-on wins the depth test against the body only with the scope's offset
+        if (mom && !momShown) { // the ring is ~4% of the part's diagonal (60% of the earlier 7%), and never wider than its face
+          const span = faceSpan(data, verts, fid);
+          addMomentArc(T, bcGroup, p, norm, mom, arrowLen, fid, loadId, step, span > 0 ? Math.min(0.042 * diag, 0.4 * span) : 0.042 * diag);
+          momShown = true;
+        }
+        if (mom && !vec) continue; // a moment-only load: its arc is the whole glyph
         if (vec) {
           const v = new T.Vector3(...vec.map(Number));
-          if (v.lengthSq() > 0) {
-            if (!totalShown) label = `${fmt(+conv(v.length(), 'force').toPrecision(4))} ${us().force.u} total`;
-            totalShown = true; dir = v.normalize();
-          }
-        } else {
-          if ((ld.type === 'pressure' && (ld.p_MPa < 0 || ld.value < 0)) || ld.type === 'suction') dir = norm.clone();
-          const pv = Number(ld.p_MPa ?? ld.value);
-          if (ld.type === 'pressure' && Number.isFinite(pv) && !pShown) { label = `${fmt(+conv(Math.abs(pv), 'stress').toPrecision(4))} ${us().stress.u}`; pShown = true; }
-        }
-        addLoadArrow(T, bcGroup, p, dir, norm, arrowLen, diag, label, fid);
+          if (v.lengthSq() > 0) dir = v.normalize();
+        } else if ((ld.type === 'pressure' && (ld.p_MPa < 0 || ld.value < 0)) || ld.type === 'suction') dir = norm.clone();
+        addLoadArrow(T, bcGroup, p, dir, norm, arrowLen, fid, loadId, step);
       }
     }
   }
@@ -3397,10 +3465,14 @@ function rebuildBCGlyphs() {
           const v = new T.Vector3(+vm[1], +vm[2], +vm[3]);
           if (v.lengthSq() > 0) dir = v.normalize();
         }
-        bcGroup.add(makeSolidArrow(T, dir, p, arrowLen, 0xef4444));
-        addFaceOverlay(T, bcGroup, data, verts, fid, 0xef4444, 0.14, 0xef4444);
+        const n0 = bcGroup.children.length;
+        const na = makeSolidArrow(T, dir, p, arrowLen, LOAD_COL);
+        na.traverse((o) => { if (o.isMesh) o.renderOrder = 9; });
+        bcGroup.add(na);
+        addFaceOverlay(T, bcGroup, data, verts, fid, 0x991b1b, 0.14, 0x991b1b);
+        markNew(bcGroup, n0, { bcKind: 'load' }); // a note's load: no tree node, so it shows with the analysis node only
       } else if (cat === 'Fixture') {
-        if (!fixedFaces.has(fid)) { fixedFaces.add(fid); drawFixtureOnFace(T, bcGroup, data, verts, fid, diag); }
+        if (!fixedFaces.has(fid)) { fixedFaces.add(fid); const n0 = bcGroup.children.length; drawFixtureOnFace(T, bcGroup, data, verts, fid, diag); markNew(bcGroup, n0, { bcKind: 'support' }); }
       } else if (cat === 'Geometry') {
         const col = /keep-out/i.test(sub) ? 0xea580c : /exclude/i.test(sub) ? 0x64748b : 0x0284c7;
         addFaceOverlay(T, bcGroup, data, verts, fid, col, 0.30, col);
@@ -3424,6 +3496,7 @@ function rebuildBCGlyphs() {
     }
   }
   syncBCVisible();
+  paintFasteners();
   applyConnMode(); // also redraws
 }
 
@@ -3444,7 +3517,7 @@ function addConnLink(T, g, p, q, col, diag, solid) {
 
 // Setup connections: both ends tinted by type, plus a link between the end centroids.
 // Part faces match by CAD face id; Mating Part regions (`body`) match by triangle, since their faces have no id.
-function drawSetupConnections(T, g, data, verts, baseVerts, ptsMap, diag, tag, S = drawSetup()) {
+function drawSetupConnections(T, g, data, verts, baseVerts, ptsMap, diag, tag, S = drawSetup(), fg = null) {
   const regions = S.regions || {}, bodies = data.bodies || [], tb = data.tri_body || [];
   const bodyOf = (r, seen = new Set()) => {
     if (typeof r === 'string') { if (seen.has(r)) return 'PART'; seen.add(r); return bodyOf(regions[r], seen); }
@@ -3456,6 +3529,14 @@ function drawSetupConnections(T, g, data, verts, baseVerts, ptsMap, diag, tag, S
     const bi = b === 'PART' || b === '*' ? -1 : bodies.indexOf(b);
     if (bi < 0) {
       for (const fid of matchRegionFaces(r, data, baseVerts, regions, ptsMap)) { fids.push(fid); pts.push(...(ptsMap.get(fid) || [])); }
+      if (!fids.length) { // a seat cut from a large face (plane AND circle) matches no whole face: match its triangles instead
+        if (!triMaps.all) {
+          const m = new Map(), n = renderTris(data).length / 3;
+          for (let t = 0; t < n; t++) m.set(t, [0, 1, 2].map((k) => { const vi = renderTris(data)[t * 3 + k] * 3; return [baseVerts[vi], baseVerts[vi + 1], baseVerts[vi + 2]]; }));
+          triMaps.all = m;
+        }
+        for (const t of matchRegionFaces(r, { face_ids: [0] }, baseVerts, regions, triMaps.all)) { tris.push(t); pts.push(...triMaps.all.get(t)); }
+      }
     } else {
       if (!triMaps[bi]) {
         const m = new Map();
@@ -3466,15 +3547,18 @@ function drawSetupConnections(T, g, data, verts, baseVerts, ptsMap, diag, tag, S
       for (const t of matchRegionFaces(r, { face_ids: [0] }, baseVerts, regions, m)) { tris.push(t); pts.push(...m.get(t)); }
     }
     const c = pts.length ? pts.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]).map((x) => x / pts.length) : null;
-    return { fids, tris, c };
+    return { fids, tris, c, pts };
   };
-  for (const c of S.connections || []) {
+  const conns = S.connections || [];
+  for (let i = 0; i < conns.length; i++) {
+    const c = conns[i];
     if (!c || c.suppressed) continue;
     const col = CONN_COL[c.type] || 0x9333ea;
-    const cs = [];
+    const cs = [], ends = [];
     for (const r of (c.type === 'bolt' ? [c.head, c.thread] : [c.a, c.b])) {
       if (!r) continue;
       const e = end(r);
+      ends.push(e);
       for (const fid of e.fids) {
         addFaceOverlay(T, g, data, verts, fid, col, 0.5, col);
         tag(fid, `Connection ${c.type} ${c.name || ''} (FEA inputs, ${typeof r === 'string' ? r : 'inline region'})`);
@@ -3483,6 +3567,42 @@ function drawSetupConnections(T, g, data, verts, baseVerts, ptsMap, diag, tag, S
       if (e.c) cs.push(new T.Vector3(...e.c));
     }
     if (cs.length === 2) addConnLink(T, g, cs[0], cs[1], col, diag, c.type === 'bolt');
+    if (fg && cs.length === 2) addFastener(T, fg, c, ends, cs, i);
+  }
+}
+
+// Show fasteners: a bolt or pin drawn as plain steel solids along the line between its two end centroids (the hole axis).
+// Bolt: head (1.6 d across, 0.7 d high) on the head seat, shank of d through the grip, hex nut (0.8 d high) on the nut seat.
+// Pin: one cylinder of the pin's diameter, taken from its end faces' distance to that axis (a pin has no d_mm).
+function addFastener(T, fg, c, ends, cs, i) {
+  const axis = new T.Vector3().subVectors(cs[1], cs[0]), L = axis.length();
+  if (!(L > 1e-9)) return;
+  const ax = axis.clone().normalize();
+  const mat = new T.MeshPhongMaterial({ color: 0x9ca3af, specular: 0x777777, shininess: 40, clippingPlanes: [V.plane] });
+  const part = (geo, origin, dir, len) => {
+    const m = new T.Mesh(geo, mat);
+    m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), dir);
+    m.position.copy(origin).addScaledVector(dir, len / 2);
+    m.userData.fastener = true; m.userData.connNode = `conn/${i}`;
+    fg.add(m);
+  };
+  if (c.type === 'bolt') {
+    const d = +c.d_mm;
+    if (!(d > 0)) return;
+    part(new T.CylinderGeometry(0.8 * d, 0.8 * d, 0.7 * d, 24), cs[0], ax.clone().negate(), 0.7 * d); // head, on the head seat, away from the nut
+    part(new T.CylinderGeometry(d / 2, d / 2, L, 16), cs[0], ax, L);                                    // shank through the grip
+    part(new T.CylinderGeometry(0.8 * d, 0.8 * d, 0.8 * d, 6), cs[1], ax, 0.8 * d);                     // hex nut, on the nut seat
+  } else if (c.type === 'pin') {
+    const pts = ends.flatMap((e) => e.pts || []);
+    if (!pts.length) return;
+    let sum = 0;
+    for (const p of pts) {
+      const v = new T.Vector3(...p).sub(cs[0]);
+      sum += v.clone().addScaledVector(ax, -v.dot(ax)).length();
+    }
+    const r = sum / pts.length;
+    if (!(r > 0)) return;
+    part(new T.CylinderGeometry(r, r, L, 24), cs[0], ax, L);
   }
 }
 
@@ -3672,23 +3792,18 @@ function buildMesh(T, data) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(s.basePos), 3));
   g.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(s.basePos.length), 3));
-  g.setAttribute('aEx', new T.Float32BufferAttribute(new Float32Array(s.basePos.length / 3), 1));
   g.setIndex(new T.BufferAttribute(s.renderTris, 1));
   g.computeVertexNormals();
   g.computeBoundingBox();
   s.bbox = g.boundingBox;
+  // excluded stress zones are painted grey in the vertex colours (recolor), so no shader hack or per-fragment threshold draws stripes
   const mat = new T.MeshPhongMaterial({ vertexColors: true, flatShading: false, side: T.DoubleSide, clippingPlanes: [s.plane], shininess: 24, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-  // Excluded stress zones render as plain flat gray (no contour colour, no pattern)
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'attribute float aEx;\nvarying float vEx;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvEx = aEx;');
-    sh.fragmentShader = 'varying float vEx;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
-if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
-`);
-  };
   s.mesh = new T.Mesh(g, mat);
   s.scene.add(s.mesh);
 
   const hasFeaWire = !!(data.mesh_vertices?.length && data.mesh_edges?.length);
+  s.hasFeaMesh = hasFeaWire;
+  const meshOn = showMesh && (!meshNodeOn || hasFeaWire);
   if (!userToggledMesh) {
     showMesh = false; // clean contour by default, like Ansys/SOLIDWORKS; Display > Mesh turns it on
     $('vmesh').setAttribute('aria-pressed', String(showMesh));
@@ -3696,7 +3811,7 @@ if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
 
   const eg = new T.EdgesGeometry(g, 35);
   s.edges = new T.LineSegments(eg, new T.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.28, clippingPlanes: [s.plane] }));
-  s.edges.visible = !showMesh;
+  s.edges.visible = !meshOn;
   s.scene.add(s.edges);
 
   s.ghost = new T.LineSegments(new T.EdgesGeometry(g, 35), new T.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.38, clippingPlanes: [s.plane] }));
@@ -3719,7 +3834,7 @@ if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
     wg.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(s.wireIdx.length * 3), 3));
     s.wireframe = new T.LineSegments(wg, new T.LineBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.52, clippingPlanes: [s.plane] }));
   }
-  s.wireframe.visible = showMesh;
+  s.wireframe.visible = meshOn;
   s.scene.add(s.wireframe);
   syncWirePositions(s, 0);
 
@@ -3768,6 +3883,7 @@ if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
     const stepWords = (l) => String(l ?? '').replace(/\s*\(bf\s*([^)]+)\)/i, ' · buckling factor $1').replace(/\s*\(([\d.]+\s*Hz)\)/i, ' · $1');
     $('vstep').innerHTML = steps.map((st) => `<option value="${esc(st.id)}" title="${esc(st.label)}">${esc(stepWords(st.label))}</option>`).join('');
     $('vstep').value = vizTag;
+    bcStep = Math.max(0, $('vstep').selectedIndex);   // the dropdown's step is the current step (first step when the view is not a step's)
   } else {
     $('vstepwrap').classList.add('hide');
   }
@@ -3797,7 +3913,7 @@ if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
   const ids = [...new Set(data.face_ids)].filter((f) => f >= 0).sort((a, b) => a - b);
   $('face').innerHTML = '<option value="">none</option>' + ids.map((f) => `<option value="${f}">Face ${f}</option>`).join('');
   $('face').disabled = ids.length === 0;
-  ['vmesh', 'vpins', 'vbcs', 'vconn', 'vprobe-btn', 'vprobe-hud', 'vmeas-btn', 'vdisp-btn'].forEach((id) => ($(id).disabled = false));
+  ['vmesh', 'vpins', 'vbcs', 'vconn', 'vfast', 'vprobe-btn', 'vprobe-hud', 'vmeas-btn', 'vdisp-btn'].forEach((id) => ($(id).disabled = false));
 
   renderBodiesUI(data.bodies);
   updateVMeta();
@@ -3806,6 +3922,7 @@ if (vEx > 0.5) gl_FragColor.rgb = vec3(0.55);
   if (deformOn) applyDeform(1);
   else rebuildBCGlyphs();
   if (picked != null) { const keep = [...selFaces].filter((f) => ids.includes(f)); if (!keep.length) clearPick(); else { selFaces = new Set(keep); pickFace(s, ids.includes(picked) ? picked : keep[keep.length - 1], false, true); if (!selFaces.has(picked)) selFaces.add(picked); } }
+  window.dispatchEvent(new Event('feaviewerbuilt')); // fea.js re-runs its scope for the tree selection (the step tint follows the #vstep step)
 }
 
 function recolor() {
@@ -3829,9 +3946,11 @@ function recolor() {
   const useLo = rangeMin != null ? (lkind ? toSI(rangeMin, lkind) : rangeMin) : lo;
   const useHi = rangeMax != null ? (lkind ? toSI(rangeMax, lkind) : rangeMax) : hi;
   clipped = clipped && rangeMin == null && rangeMax == null;
+  // the top value of the field beside Color by (the same number as the legend's top tick)
+  const fmx = $('fieldmax'); if (fmx) fmx.textContent = vals && Number.isFinite(useHi) ? `Max ${lkind ? `${fmt(conv(useHi, lkind))} ${us()[lkind].u}` : fmt(useHi)}` : '';   // plain text: the output is set as textContent, so no unit markup
 
   // Determine SF cutoff data (direct sf field, or derived from mises + results.sf)
-  const sfReq = lastResults?.sf?.required ?? 1.5;
+  const sfReq = lastResults?.sf?.required ?? lastBriefObj?.sf_required ?? 1.5;
   const sfArr = d.fields?.sf;
   let vmLimit = null;
   if (!sfArr && d.fields?.mises && lastResults?.sf?.value) {
@@ -3858,6 +3977,7 @@ function recolor() {
       } else {
         rgb = cmap(useHi > useLo ? (vals[i] - useLo) / (useHi - useLo) : flatT);
       }
+      if (ex.has(i)) rgb = [0.55, 0.55, 0.55]; // excluded zone: plain grey, per vertex
     }
     origRgb[i * 3] = rgb[0]; origRgb[i * 3 + 1] = rgb[1]; origRgb[i * 3 + 2] = rgb[2];
   }
@@ -3875,6 +3995,17 @@ function recolor() {
       if (vals[i] > vMax) { vMax = vals[i]; iMax = i; }
       if (vals[i] < vMin) { vMin = vals[i]; iMin = i; }
     }
+  }
+  // the Min pin reads the legend's number: the node minimum (viz.py extremes, the report's number). The surface vertices only
+  // blend neighbouring nodes, so their lowest value stops short of it (2.49 against 2.26); the pin goes to that node's place
+  const nodeMin = d.extremes?.[f]?.min;
+  if (vals && rangeMin == null && lo != null && Array.isArray(nodeMin?.xyz) && nodeMin.xyz.length === 3) {
+    let best = Infinity, near = null;
+    for (let i = 0; i < nOrig; i++) {
+      const q = (d.vertices[i * 3] - nodeMin.xyz[0]) ** 2 + (d.vertices[i * 3 + 1] - nodeMin.xyz[1]) ** 2 + (d.vertices[i * 3 + 2] - nodeMin.xyz[2]) ** 2;
+      if (q < best) { best = q; near = i; }
+    }
+    if (near != null) { iMin = near; vMin = lo; }
   }
   // the Max pin shows the verdict stress when the contour agrees with it within 5%, so pin and Details peak row read the same number
   // Peak pin = the verdict stress, placed at the verdict point (nearest mesh vertex to its xyz); with no xyz (or none on this mesh) it sits on the highest non-excluded node, since the verdict is taken outside excluded zones
@@ -3902,12 +4033,6 @@ function recolor() {
     unit: lunit, field: f,
   } : null;
   col.needsUpdate = true;
-  const exA = s.mesh.geometry.attributes.aEx; // drives the hatch over excluded zones
-  if (exA) {
-    const ea = exA.array;
-    for (let r = 0; r < ea.length; r++) ea[r] = vals && ex.has(vs ? vs[r] : r) ? 1 : 0;
-    exA.needsUpdate = true;
-  }
 
   // Ansys / SOLIDWORKS-style vertical legend: title, unit, colour bar (max on top), tick values.
   // Explanations (percentile clip, corner nodes, excluded zones) go in the tooltip, not on screen.
@@ -3974,7 +4099,7 @@ function recolor() {
       + (vAbove || cmDiffers ? `<div class="lg-unit lg-vd">Peak (verdict) ${esc(lkind ? fmt(conv(vsMPa, lkind)) : fv(vsMPa))} ${esc(lunit)}${inconsRun ? ' · untrusted' : ''}</div>` : '')
       + (lunit && !canCut ? `<div class="lg-unit">Unit: ${esc(lunit)}</div>` : '')
       + (localMode ? `<div class="lg-unit lg-vd" title="${esc(localMode.msg)}">Local mode: few nodes move (pinned); likely a mesh artefact</div>` : '')
-      + `<div class="lg-body"><div class="lg-bar" style="background:${bar}"></div><div class="lg-ticks">${ticks.map(([t, s]) => `<span style="top:${t}%">${s}</span>`).join('')}</div></div>`
+      + `<div class="lg-body"><div class="lg-bar" style="background:${bar}"></div><div class="lg-ticks">${ticks.map(([t, s]) => `<span style="top:${t}%">${vAbove || cmDiffers ? s.replace(' <b>Max</b>', ' <b>scale top</b>') : s}</span>`).join('')}</div></div>`
       + (ex.size ? '<div class="lg-ex"><i></i>Excluded</div>' : '')
     : '<span class="muted">Geometry only</span>';
   const off = (a) => Math.abs(a - vsMPa) / vsMPa > 0.05;
@@ -4072,7 +4197,13 @@ $('feedlog').addEventListener('scroll', syncFeedScroll, { passive: true });
 let feedNewest = 0;
 // header "setup incomplete" flag: the part's state (gapCtx, set on each render) and fea.js's blocked state, whichever arrives last
 let gapCtx = false;
-const syncSetupGap = () => { const g = $('setupgap'); if (g) g.hidden = !(gapCtx && window.fea?.fixFirst?.()); };
+const syncSetupGap = () => {
+  const g = $('setupgap'); if (!g) return;
+  g.hidden = !(gapCtx && window.fea?.fixFirst?.());
+  // names the first gap, so the button says what is missing, not just that something is
+  const gap = g.hidden ? '' : window.fea?.firstGap?.() || '';
+  g.title = gap ? `${gap}. Solve is blocked until the setup is complete: open Static Structural` : 'Solve is blocked until the setup is complete: open Static Structural';
+};
 let partCreated = '';
 function updFooter(st = lastSt) {
   // the newest of both: the agent's last report (status) can be newer than every feed line
@@ -4094,7 +4225,7 @@ const feedText = (l) => {
 };
 const feedRow = (l) => {
   const txt = feedText(l);
-  return `<div class="fl"><time datetime="${esc(l.t)}" title="${esc(l.t)}">${esc(hms(l.t))}</time><span class="s">${esc(GLABEL[l.step] || l.step)}</span><span class="m"${/: (PASS|FAIL)$/.test(txt) || /\bvm_max=|\bSF \d|^coarse->fine /.test(l.msg) ? ' data-chk' : ''}${txt !== l.msg && !/^You added Note n-\d+:/.test(l.msg) ? ` title="${esc(noIds(l.msg).replace(/\bn-\d+\b/g, 'note'))}"` : ''}>${esc(txt)}</span></div>`;
+  return `<div class="fl"><time datetime="${esc(l.t)}" title="${esc(l.t)}">${esc(hms(l.t))}</time><span class="s">${esc(GLABEL[l.step] || sent(l.step))}</span><span class="m"${/: (PASS|FAIL)$/.test(txt) || /\bvm_max=|\bSF \d|^coarse->fine /.test(l.msg) ? ' data-chk' : ''}${txt !== l.msg && !/^You added Note n-\d+:/.test(l.msg) ? ` title="${esc(noIds(l.msg).replace(/\bn-\d+\b/g, 'note'))}"` : ''}>${esc(txt)}</span></div>`;
 };
 // Jobs chip: the feed opens as a popover from the header
 const jobsBtn = $('jobsbtn'), jobsPop = $('jobspop');
@@ -4192,8 +4323,31 @@ function setBpane(open) {
   $('bpane')?.classList.toggle('bopen', open);
   $('bptog')?.setAttribute('aria-expanded', String(open));
 }
+// Get it made sits in the Files dock: open the dock first (capture runs before make.js scrolls to the card)
+document.addEventListener('click', (e) => { if (e.target.closest?.('#getmade, [data-get-made]')) setBpane(true); }, true);
 let aiLinked = false, aiAt = 0, aiPaused = false;   // aiPaused: the agent step reads paused because no AI is connected; aiLinked: the AI connector has made a request (checked every 30 s); none until the first check says so
 const ANS_WAIT = () => (aiLinked ? 'Answer received, agent continuing' : 'Answer received, waiting for your AI to connect');
+// P4 agent (P2 plus age_s and working): the strip under the header says what the AI is doing. A brief with no AI activity yet says to paste the prompt; a question the AI asked is answered in its chat, never here
+let workSince = 0;   // when the current agent run was first seen working (0 = not working); the elapsed time counts from it
+const durTxt = (s) => { s = Math.max(0, Math.round(Number(s) || 0)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+function renderWorkbar(b, st, open, solving) {
+  const ag = b.agent || null;
+  const working = !!ag?.working && !open;
+  if (!working) workSince = 0; else if (!workSince) workSince = Date.now();
+  // a STEP still being read is the only status while the model loads (no AI hand-off text beside it)
+  const waitAI = !working && !open && !solving && !ag && hasBrief(b.brief) && (!st.state || st.state === 'new') && window.__stepExp?.state !== 'running';
+  // no AI connected: the next step is manual, and the AI prompt is optional
+  const text = open ? (aiLinked ? 'Your AI asked you a question in the chat: answer it there' : 'A question is waiting in your AI chat (no AI is connected now): you can keep setting up by hand') : working ? (ag.msg || 'Your AI is working') : waitAI ? (aiLinked ? 'Waiting for your AI: paste the prompt into your AI chat' : 'Set it up by hand, or paste the prompt into your AI (optional)') : '';
+  $('workbar').hidden = !text;
+  $('workbar').dataset.mode = working ? 'run' : open ? 'ask' : waitAI ? 'wait' : '';
+  $('wbmsg').textContent = text;
+  $('wbtime').textContent = working ? durTxt((Date.now() - workSince) / 1000) : '';
+}
+setInterval(() => { if (workSince) $('wbtime').textContent = durTxt((Date.now() - workSince) / 1000); }, 1000);
+// the solve bar's elapsed time runs between the 2 s polls, so it does not sit on a stale number
+let solveClock = null, solveSeen = null;   // solveSeen: when this page first saw the running solve, for a run whose server clock has not started (queued)
+setInterval(() => { if (!solveClock || solveClock.el == null || $('solvebar').hidden) return; $('solvelabel').textContent = `${solveClock.label} · ${durTxt(solveClock.el + (Date.now() - solveClock.at) / 1000)}`; }, 1000);
+
 async function tick() {
   if (running) { pending = true; return; }
   running = true; pending = false;
@@ -4207,7 +4361,7 @@ async function tick() {
     ]);
     // the AI connector's last request: with none, a re-run or an answer waits for the AI to connect
     if (ai) {
-      aiLinked = !!ai.last_request; aiAt = Date.now();
+      aiLinked = !!ai.last_request; window.__aiLinked = aiLinked; aiAt = Date.now();
     }
     $('loaderr').textContent = '';
     // the bundle is current before anything renders from it (renderResults reads prev_kept, dfm_note, questions)
@@ -4239,22 +4393,23 @@ async function tick() {
     const sv = b.solve || {};
     solving = solvingNow = sv.state === 'running';
     // a console solve waiting for another part's run (the engine lock) is queued, not solving: the pill says Queued, as job_status does
-    const svQ = solving && !!sv.queued;
-    // a running solve the server has not yet confirmed (no step, no queue line) is being submitted, not solving for 0 s: it reads Queued
-    const svPend = solving && !sv.queued && !sv.step, svWait = svQ || svPend;
+    // the same job-state rule the ribbon uses (fea.js queueState): queued, or started (running, Solving + step)
+    const svQ = solving && queueStateOf(st, sv) === 'queued', svWait = svQ;
     const svEnd = Date.parse(sv.end || '');
     const solveDone = !solving && (sv.state === 'done' || sv.state === 'failed') && (!st.updated || svEnd > Date.parse(st.updated));
     inconsRun = !!b.consistency;
     vmExcl = !!(b.results?.sf?.exclude?.length);
     // same rule as the home row (app.js isRerun): an untrusted result reads Re-run needed unless something is running or waits on you
     let stShort = open ? 'waiting' : answeredNow ? 'running' : solving ? (svQ ? 'queued' : 'solving') : solveDone ? sv.state : (state || 'new');
-    if (svPend && !open) stShort = 'queued';   // a solve not yet confirmed started reads Queued, not Solving 0 s
     if (inconsRun && !['waiting', 'running', 'solving', 'queued'].includes(stShort)) stShort = 'failed';
     // a pending console re-run request (the same Note the home row reads) turns "needed" into "requested" on every surface
     const rqPend = (b.notes || []).some((n) => n.status === 'pending' && /^Re-run request from the console:/.test(n.text || ''));
     failWord = inconsRun ? (rqPend ? 'Re-run requested' : 'Re-run needed') : b.results?.sf?.pass === false ? 'Below SF' : b.kept_prev ? KEPT_WORD : solveErrWord(sv);   // a node-limit refusal reads Run refused
     // "running" with no solver job queued or running is the agent at work (server job_status "agent"), not a job
-    const stWord = stShort === 'failed' ? failWord : (stShort === 'running' || (stShort === 'done' && st.gate !== 'done')) && st.agent && !answeredNow ? 'Agent working' : stShort === 'done' && st.gate === 'done' && b.kept_prev ? 'Done · last rerun gave no result' : sent(stShort);   // done after a refused rerun keeps that note second
+    // a finished solve whose verdict fails reads as the failure, never as a plain Done beside FAIL (UX-130, same rule as report.js)
+    const verdictFail = stShort === 'done' && !inconsRun && !!b.results && (b.results.pass === false || b.dfm?.pass === false);
+    const agentOn = (stShort === 'running' || (stShort === 'done' && st.gate !== 'done')) && !!st.agent && !answeredNow;
+    const stWord = stShort === 'failed' ? failWord : verdictFail ? (b.results.sf?.pass === false ? 'Below SF' : 'Fail') : agentOn ? 'Agent working' : stShort === 'done' && st.gate === 'done' && b.kept_prev ? 'Done · last rerun gave no result' : sent(stShort);   // done after a refused rerun keeps that note second
     // no AI connected: an answered gate or a "running" agent step is not moving; say what it waits for
     const AI_WAIT = 'waiting for your AI to connect';
     // a no-solver attempt leaves the agent's step where it was: a part waiting for its AI stays Paused
@@ -4262,44 +4417,67 @@ async function tick() {
     // a part nothing has started (new) or that waits for an AI gets the prompt to hand it over, here on its page as the New part form promises
     // a change request with no AI connected is not being redone: the same pill names it and the hand-off prompt shows
     const noAiChange = !aiLinked && !!changeGate && !open && !solving;
-    const ho = stShort === 'new' || aiPaused || noAiChange;
+    // after a solve the part prompt and its Copy stay under Loop steps until the part is signed off
+    const ho = stShort === 'new' || aiPaused || noAiChange || (['done', 'failed'].includes(stShort) && st.gate !== 'done' && hasBrief(b.brief) && !b.agent?.working);
     $('handoff').hidden = !ho;
     // after a change request it sits under the answered card in Questions, where the user just acted; otherwise under Loop steps
     const hoAt = noAiChange ? $('qlist') : $('msg');
     if ($('handoff').previousElementSibling !== hoAt) hoAt.after($('handoff'));
+    // "start" only before any model or setup exists: it names create_upload(part_id=...), the same prompt the results pane gives
+    aiPromptNow = stShort === 'new' && (!stg || stg === 'brief') && !hasModel(b) ? startPrompt() : continuePrompt();
     if (ho) {
       $('ho-t').innerHTML = `<b>Hand this part to your AI.</b> ${aiLinked ? 'Your AI is connected: paste this prompt into it.' : 'Connect your AI with the Ratchet connector (Your AI on the home page), then paste this prompt.'}`;
-      // "start" only before any model or setup exists: it names create_upload(part_id=...), the same prompt the results pane gives
-      const startNow = stShort === 'new' && (!stg || stg === 'brief') && !hasModel(b);
-      $('ho-prompt').innerHTML = idKeep(esc(startNow ? startPrompt() : `Use the Ratchet connector. Call get_workflow, then continue part ${P}.`));
+      $('ho-prompt').innerHTML = idKeep(esc(aiPromptNow));
     }
     // a step the agent finished on a part with no 3D model has nothing to solve yet: it is paused, not "Done"
     const noModelDone = stShort === 'done' && st.gate !== 'done' && !hasModel(b);   // a frame's model is its nodes and members
-    const pill = aiPaused ? `${answeredNow ? 'Answered' : 'Paused'} · ${AI_WAIT}`
+    const pill = aiPaused ? readyWord()
       : noModelDone ? `Paused · ${gname} · no 3D model`
       // a console solve (solve.json, running or newer than the agent's status) is not at the agent's gate: name the run, not "Brief"
       // a running or finished console solve reads like the home row ("Solving" + the timer beside it, then "Done"), not
       // "Done · console run"; the shorter pill also keeps the part name whole while solving
       : !open && !changeGate && !answeredNow && (stShort === 'solving' || svWait || (solveDone && stShort === sv.state)) ? stWord
-      : gname && st.gate !== 'done' ?`${open ? 'Waiting on you' : changeGate ? CHANGE_WORD : answeredNow ? 'Answered' : stWord} · ${changeGate ? GLABEL[changeGate] : gname}` : stWord;
+      : gname && namesStep(stShort, b) ?`${open ? 'Waiting on you' : changeGate ? CHANGE_WORD : answeredNow ? 'Answered' : stWord} · ${changeGate ? GLABEL[changeGate] : gname}` : stWord;
     // a finished run with no SF, fatigue or checks is not a clean Done: the home row's rule (app.js isUnver)
     const unver = pill === stWord && stShort === 'done' && !!b.results && b.results.pass !== false && sfMissing(b.results);
-    $('statebadge').textContent = noAiChange ? `${pill} · AI not connected` : unver ? 'Done · unverified' : pill;
-    $('statebadge').title = aiPaused ? `${gname || 'This'} step: nothing runs until your AI connects (Your AI panel on the home page).` : rqPend && inconsRun ? `Re-run requested, ${aiLinked ? 'waiting for the agent' : AI_WAIT}` : unver ? 'The run finished, but nothing checks the result against a limit: no safety factor, fatigue or checks' : svQ || stShort === 'queued' ? `Queued behind another part's run: this solve starts when that run ends.${queueAhead(sv.queue || st.queue)}` : '';
+    // an unconverged mesh is solved but not proven: amber, never a green Done beside "Not proven"
+    const unprov = !aiPaused && !noModelDone && !open && !changeGate && !answeredNow && resultUnproven(stShort, agentOn && !verdictFail, b);
+    $('statebadge').textContent = noAiChange ? `${pill} · AI not connected` : unprov ? notProven(stopOf(b.results)) : unver ? 'Done · unverified' : pill;
+    $('statebadge').title = aiPaused ? `${gname || 'This'} step: your AI runs it once it connects (Your AI panel on the home page). Without an AI you can set up and press Solve here.` : rqPend && inconsRun ? `Re-run requested, ${aiLinked ? 'waiting for the agent' : AI_WAIT}` : unver ? 'The run finished, but nothing checks the result against a limit: no safety factor, fatigue or checks' : svQ || stShort === 'queued' ? `Queued behind another part's run: this solve starts when that run ends.${queueAhead(sv.queue || st.queue)}` : '';
     // a job queued on the engine is not running yet: the grey idle pill, labelled Queued
-    $('statebadge').className = 'badge b-' + (open ? 'waiting' : solving && !svQ ? 'running' : answeredNow ? 'answered' : aiPaused || noModelDone || stShort === 'queued' ? 'idle' : unver ? 'unverified' : stShort);
+    $('statebadge').className = 'badge b-' + (open ? 'waiting' : solving && !svQ ? 'running' : answeredNow ? 'answered' : aiPaused || noModelDone || stShort === 'queued' ? 'idle' : unver || unprov ? 'unverified' : verdictFail ? 'failed' : stShort);
     // a setup gap that blocks Solve is named in the stage pill, linking to the FEA outline (Static Structural)
     // only from FEA inputs on: before that nobody has asked for an FEA setup, even with an earlier revision's results;
     // and not while the agent's step is next after an answer: the flag must never ask the user to act then
-    gapCtx = !open && !solving && !answeredNow && GATES.indexOf(stg) >= GATES.indexOf('setup'); syncSetupGap();
+    gapCtx = !open && !solving && !answeredNow && !(st.state === 'done' && st.gate === 'done') && GATES.indexOf(stg) >= GATES.indexOf('setup'); syncSetupGap();   // a signed-off part has no setup left to complete
     $('solvebar').hidden = !solving; $('solvelabel').hidden = !solving;
-    if (solving) {
-      // determinate bar: elapsed since solve.json "at" against the mean of this part's last solves (default 120 s), capped at 95% so it never claims done early
-      let past = []; try { past = JSON.parse(localStorage.getItem('fea-solve-secs:' + P) || '[]').filter((x) => x > 0); } catch { /* storage blocked */ }
-      const est = Number(sv.estimate_s); // server estimate for this build (bundle.solve.estimate_s) wins over past runs
-      // no measured past run for this part: show the elapsed time only, never a made-up total
-      const exp = est > 0 ? Math.round(est) : past.length ? Math.round(past.reduce((a, c) => a + c, 0) / past.length) : 0, at = Date.parse(sv.at || '');
-      const el = isNaN(at) ? 0 : Math.max(0, Math.round((Date.now() - at) / 1000)), pc = exp ? Math.min(95, Math.round(100 * el / exp)) : 0;
+    renderWorkbar(b, st, open, solving);
+    // P4 progress: the job's own percentage and label (mesh level, solve step, queue wording) drive the header bar and the Details line; the time estimate is only the fallback
+    if (!solving) solveSeen = null; else if (!solveSeen) solveSeen = Date.now();
+    // a queued run has no server clock yet (elapsed 0 or no start time): the wait counts from the run's start time, else from when this page first saw it
+    const waitEl = () => Math.max(0, Math.round((Date.now() - (Date.parse(sv.at || '') || solveSeen || Date.now())) / 1000));
+    const pgr = solving && b.progress ? b.progress : null;
+    if (pgr) {
+      const sb = $('solvebar'), pc = Math.round(Number(pgr.pct)), det = Number.isFinite(pc) && pgr.phase !== 'queued';
+      sb.classList.toggle('det', det);
+      if (det) { sb.setAttribute('aria-valuenow', String(pc)); sb.firstElementChild.style.width = pc + '%'; }
+      else { sb.removeAttribute('aria-valuenow'); sb.firstElementChild.style.width = ''; }
+      sb.setAttribute('aria-valuetext', pgr.label || '');
+      const pgEl = Number.isFinite(pgr.elapsed_s) && (pgr.elapsed_s > 0 || !svQ) ? pgr.elapsed_s : svQ ? waitEl() : null;
+      const pgTxt = `${pgr.label || ''}${pgEl != null ? ` · ${durTxt(pgEl)}` : ''}`;
+      $('solvelabel').textContent = pgTxt;
+      solveClock = { label: pgr.label || '', at: Date.now(), el: pgEl };   // the 1 s tick below counts on from this poll
+      for (const pg of document.querySelectorAll('.fea-prog')) {
+        const sp = pg.querySelector('span'), bar = pg.querySelector('progress');
+        if (sp) sp.textContent = `${pgTxt}.`;
+        if (bar) { if (det) bar.value = pc; else bar.removeAttribute('value'); }
+      }
+    } else if (solving) {
+      // determinate bar: elapsed since solve.json "at" against the server estimate, capped at 95% so it never claims done early
+      const est = Number(sv.estimate_s); // server estimate for this build (bundle.solve.estimate_s)
+      // no server estimate: show the elapsed time only, never a made-up total
+      const exp = est > 0 ? Math.round(est) : 0, at = Date.parse(sv.at || '');
+      const el = isNaN(at) ? waitEl() : Math.max(0, Math.round((Date.now() - at) / 1000)), pc = exp ? Math.min(95, Math.round(100 * el / exp)) : 0;
       // past the estimate the estimate stays put and the bar turns indeterminate: never "17 s of ~17 s" with a full bar
       const over = exp > 0 && el > exp;
       const sb = $('solvebar'); sb.classList.toggle('det', !!exp && !over && !svWait);
@@ -4313,10 +4491,12 @@ async function tick() {
       const dur = (s) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`);
       for (const pg of document.querySelectorAll('.fea-prog')) {
         const sp = pg.querySelector('span'), bar = pg.querySelector('progress');
-        if (sp) sp.textContent = svQ ? queuedText(el, sv.queue) : `Solving${isNaN(at) ? '' : ` (started ${new Date(at).toTimeString().slice(0, 5)})`}, ${dur(el)}${over ? `, taking longer than the usual ${dur(exp)}` : exp ? ` of about ${dur(exp)}` : ''}. Results appear here when it finishes.`;
-        if (sp && svPend) sp.textContent = `Submitting the solve: it starts when the solver takes it (${dur(el)}).`;   // no start confirmed yet
+        if (sp) sp.textContent = svQ ? queuedText(el, sv.queue, exp) : `Solving${isNaN(at) ? '' : ` (started ${new Date(at).toTimeString().slice(0, 5)})`}, ${dur(el)}${over ? `, taking longer than the usual ${dur(exp)}` : exp ? ` of about ${dur(exp)}` : ''}. Results appear here when it finishes.`;
         if (bar) { if (exp && !over && !svWait) bar.value = pc; else bar.removeAttribute('value'); }
       }
+    } else if (solveDone && sv.state === 'done') {
+      // the run ended: the bar reads full, not the last poll's 95 % (it stays hidden until the next solve)
+      const sb = $('solvebar'); sb.classList.add('det'); sb.setAttribute('aria-valuenow', '100'); sb.firstElementChild.style.width = '100%';
     }
     // poll every second while a solve runs and for 15 s after it ends, so the viewer and Details catch up within 2 s
     fastPoll = solving || Date.now() - svEnd < 15000;
@@ -4335,25 +4515,26 @@ async function tick() {
       $('feedincons').querySelector('.m').textContent = `The verdict does not match these results: the two stresses of the last run disagree. ${rq ? `Re-run requested at ${tm(rq.at)}, ${aiLinked ? 'waiting for the agent' : 'waiting for your AI to connect'}.` : 'Ask your AI to re-run the analysis.'}`;
     }
     else $('feedincons')?.remove();
-    renderMake(P, b.make);
+    renderMake(P, b.make, [lastBriefObj?.material || lastSetup?.material?.name, lastBriefObj?.process || b.make?.process].filter(Boolean).map((x, i) => (i ? plainProc(x) : plainMat(x))).join(', ')); filesEmpty(); $('getmade')?.classList.toggle('hide', $('makecard').classList.contains('hide'));   // the top-bar Get it made button shows only with a make card
     isArchived = !!b.archived; applyArch(); $('archivel').textContent = isArchived ? 'Unarchive part' : 'Archive part…';
     partCreated = b.brief?.created || ''; updFooter(st);
     const rv = st.revision ?? st.rev; $('tk-revv').textContent = rv != null ? `Rev ${rv}` : ''; $('tk-rev').classList.toggle('hide', rv == null);
     const dlt = downloadLabel(b);
-    $('dl').innerHTML = `${DLICON}<span class="lg">Download .zip</span>`;
+    $('dl').innerHTML = `${DLICON}<span class="lg">Download all files (.zip)</span>`;
     $('dl').setAttribute('aria-label', dlt.split(/[.:] /)[0]); $('dl').title = dlt; // short name; the details are the title (accessible description)
     $('dl').dataset.guide = zipGuide(b);
     $('dl').classList.toggle('hide', state !== 'done' && !b.results); // no analysis has run yet: nothing to download
     stopPend = state === 'running' && (b.notes || []).some((n) => n.stop && n.status === 'pending');
     const sp = stopPend ? (b.notes || []).filter((n) => n.stop && n.status === 'pending').pop() : null;
     // with no AI connected nothing runs, so there is nothing to stop
-    $('stopbtn').hidden = !['running', 'queued'].includes(state) || (aiPaused && !stopPend) || (!stopPend && !!stall(state, st.updated));
-    $('stopbtn').disabled = stopPend;
+    const stopLock = stopPend && !solving;
+    $('stopbtn').hidden = !['running', 'queued'].includes(state) || (aiPaused && !stopPend) || (!stopPend && !solving && !!stall(state, st.updated));
+    $('stopbtn').disabled = stopLock;   // a queued or running solver job can always be stopped from here (the earlier Note only reaches the agent)
     // no solver job queued or running (the agent at work): the button only asks the AI to stop, so it does not say "Stop job"
     const stopWord = st.agent ? 'Ask AI to stop' : 'Stop job';
-    $('stopbtn').querySelector('span').textContent = stopPend ? `Stop requested ${tm(sp.at)}` : stopWord;
-    $('stopbtn').setAttribute('aria-label', stopPend ? `Stop requested at ${tm(sp.at)}; waiting for the agent to reach a safe point` : stopWord);
-    $('stopbtn').title = stopPend ? 'The agent halts at its next safe point.' : '';
+    $('stopbtn').querySelector('span').textContent = stopLock ? `Stop requested ${tm(sp.at)}` : stopWord;
+    $('stopbtn').setAttribute('aria-label', stopLock ? `Stop requested at ${tm(sp.at)}; waiting for the agent to reach a safe point` : stopWord);
+    $('stopbtn').title = stopLock ? 'The agent halts at its next safe point.' : '';
     lastSt = st;
     const isDone = st.gate === 'done' && st.state === 'done';
     let bpClosed = null; try { bpClosed = localStorage.getItem('loop-ui-bpane-closed:' + P); } catch { /* storage blocked */ }
@@ -4405,7 +4586,7 @@ async function tick() {
       m.title = inconsRun ? 'This run is untrusted (its two stresses disagree), so this engine check is not the verdict. Re-run needed.' : m.dataset.raw;
       m.classList.toggle('superseded', inconsRun);
     }
-    $('live').innerHTML = `${state === 'running' && !aiPaused ? '<span class="pulse"></span>' : ''}${open ? 'Waiting on you' : aiPaused && !answeredNow ? 'Paused, waiting for your AI to connect' : changeGate ? (aiLinked ? `Changes requested, agent redoing ${esc(GLABEL[changeGate])}` : 'Changes requested, waiting for your AI to connect') : answeredNow ? ANS_WAIT() : (state === 'failed' ? failWord : sent(state)) || 'Idle'} · last checked ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    $('live').innerHTML = `${state === 'running' && !aiPaused ? '<span class="pulse"></span>' : ''}${open ? 'Waiting on you' : aiPaused && !answeredNow ? readyWord() : changeGate ? (aiLinked ? `Changes requested, agent redoing ${esc(GLABEL[changeGate])}` : 'Changes requested, waiting for your AI to connect') : answeredNow ? ANS_WAIT() : (state === 'failed' ? failWord : sent(state)) || 'Idle'} · last checked ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
     document.body.classList.toggle('frame', isFrame(b));   // a frame takes no STEP file: no upload prompts, no "no 3D model" to-dos (part.css)
     const targetEntry = renderViews(b.viz, b.extra_viz);
     if (targetEntry) {
@@ -4464,7 +4645,10 @@ function setExpanded(on) {
 }
 $('vexpand').addEventListener('click', () => setExpanded(!$('viewer').classList.contains('expanded')));
 // phones: the view toolbar keeps one row (Fit, Views, Iso, Reset, More); More shows the rest as a second row and closes after a pick
-{ const hud = $('vmore').closest('.vhud'), setMore = (on) => { hud.classList.toggle('more-open', on); $('vmore').setAttribute('aria-expanded', String(on)); };
+// the view toolbar shows text labels only when the 3D viewer itself is wide enough (the Files panel narrows it); below 800px it is icons with tooltips
+// (#viewer is display: contents, so its own box is empty: measure the 3D stage #canvas instead)
+if ($('canvas') && 'ResizeObserver' in window) new ResizeObserver(([e]) => $('viewer').classList.toggle('hud-icons', e.contentRect.width < 800)).observe($('canvas'));
+{ const hud = $('vmore').closest('.vhud'), setMore =(on) => { hud.classList.toggle('more-open', on); $('vmore').setAttribute('aria-expanded', String(on)); };
   $('vmore').addEventListener('click', () => setMore(!hud.classList.contains('more-open')));
   hud.addEventListener('click', (e) => { const b = e.target.closest('.hud-more'); if (b) setMore(false); });
   hud.addEventListener('keydown', (e) => { if (e.key === 'Escape' && hud.classList.contains('more-open')) { e.stopPropagation(); setMore(false); $('vmore').focus(); } }); }
@@ -4523,7 +4707,7 @@ const syncAnalysisRows = () => {
   const a = $('setupform').querySelector('[data-path="analysis"]')?.value;
   $('setupform').querySelectorAll('.fm-row[data-only]').forEach((r) => (r.hidden = r.dataset.only !== a));
 };
-const SEL_LABEL = { static: 'Static stress', modal: 'Vibration modes', buckle: 'Buckling' };
+const SEL_LABEL = { static: 'Static stress', modal: 'Vibration (modal)', buckle: 'Buckling' };
 // the value the agent uses when the field is left empty: the brief's SF for the criteria, "auto" otherwise
 const defaultVal = (path) => (path === 'criteria.sf_required' && lastBriefObj?.sf_required != null ? `${lastBriefObj.sf_required} (brief)` : path === 'fatigue.sf_required' && lastBriefObj?.sf_required != null ? `${lastBriefObj.sf_required} (brief)` : 'auto');
 const SETUP_SECS = [
@@ -4548,7 +4732,7 @@ function setupItems(s) {
   const out = [];
   (s.bcs || []).forEach((b, i) => out.push(['bcs', i, `Fixture ${regTxt(b.region)}`, b]));
   (s.loads || []).forEach((l, i) => out.push(['loads', i, `Load ${l.type} on ${regTxt(l.region)}`, l]));
-  (s.steps || []).forEach((st, j) => (st.loads || []).forEach((l, i) => out.push([`steps.${j}`, i, `Step ${st.name}: ${l.type} on ${regTxt(l.region)}`, l])));
+  (s.steps || []).forEach((st, j) => (st.loads || []).forEach((l, i) => out.push([`steps.${j}`, i, `Load case ${st.name}: ${l.type} on ${regTxt(l.region)}`, l])));
   (s.connections || []).forEach((c, i) => out.push(['connections', i, `Connection ${c.type} ${c.name || ''}`]));
   (s.mesh?.local || []).forEach((m, i) => out.push(['mesh.local', i, `Local mesh ${fmtLen(m.size_mm)} ${us().len.u} ${m.box ? 'in a box' : 'on Face ' + (m.faces || []).join(', ')}`]));
   return out;
@@ -4742,7 +4926,7 @@ function holdUndo(what, btn, reg, forTitle) {
     // Esc that closes a face menu, a tool mode or the expanded viewer does only that; it does not cancel the send
     const onKey = (e) => { if (e.key === 'Escape' && !fmState.open && toolMode === 'pick' && !$('viewer').classList.contains('expanded')) { e.stopImmediatePropagation(); done(true); } };
     const onLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
-    // leaving the page sends the held answer (keepalive) rather than cancelling it
+    // leaving the page sends the held FEA input change rather than cancelling it
     const onHide = () => done(false);
     undoBtn.addEventListener('click', () => done(true)); document.addEventListener('visibilitychange', onVis);
     tt = toast('', { kind: 'info', ms: UNDO_MS });
@@ -4761,7 +4945,7 @@ function syncSetupForm() {
 // #dl is a button, not a link: a link can be saved (middle click, "Save link as") without passing the sample bar warning
 function saveZip() {
   Object.assign(document.createElement('a'), { href: `/api/parts/${encodeURIComponent(P)}/deliverable.zip`, download: '' }).click();
-  toast(`Downloading the .zip. Unzip it. ${$('dl').dataset.guide || 'Read START_HERE.txt first'}.`, { ms: 10000 });
+  toast(`Downloading the report .zip (report, results and model). Unzip it. ${$('dl').dataset.guide || 'Read START_HERE.txt first'}.`, { ms: 10000 });
 }
 $('dl').addEventListener('click', async () => {
   if (!window.__sample) { saveZip(); return; }
@@ -4784,32 +4968,12 @@ const clickId = (id) => $(id)?.click();
 // one leave guard for every in-app way back to the parts list (keyboard g, palette); the back link and tab close use beforeunload
 let leaving = false;
 // an answer still in its undo window is unsent too: leaving would send it on the way out, so the leave prompt names it
-const unsentWork = () => !!(setupDirty || Object.values(holds).some((h) => h.undo) || [...document.querySelectorAll('#qlist textarea')].some((t) => { const v = t.value.trim(); return v && v !== STEP_ASK; }));
-// setup edits (the FEA draft in fea.js) that are not saved: an in-page confirm names them and Save or Discard runs before the leave
+const unsentWork = () => !!(setupDirty || Object.values(holds).some((h) => h.undo) || [...document.querySelectorAll('#qlist textarea')].some((t) => t.value.trim()));
+// setup edits (the FEA draft in fea.js) autosave; one not yet saved is saved before the page leaves, and a failed save keeps the page
 const setupUnsaved = () => !!window.fea?.dirty?.();
-const leafMap = (o, p = '') => (o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => leafMap(v, `${p}/${k}`)) : [[p, JSON.stringify(o)]]);
-function unsavedSetupCount() {
-  try {
-    // the draft is kept in localStorage while it is dirty: count the values that differ from the saved setup
-    const d = new Map(leafMap(JSON.parse(localStorage.getItem('fea-draft:' + P)))), s = new Map(leafMap(lastSetup));
-    return Math.max(1, new Set([...d.keys(), ...s.keys()].filter((k) => d.get(k) !== s.get(k))).size);
-  } catch { return 1; }
-}
-function confirmLeave(n) {
-  const d = $('leavedlg');
-  const names = window.fea?.changes?.() || [];
-  $('leave-txt').textContent = (names.length ? `Unsaved: ${names.slice(0, 3).join('; ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}.` : `${n} unsaved setup change${n === 1 ? '' : 's'}.`) + ' Save, Discard or Stay.';
-  d.returnValue = 'stay';
-  d.showModal(); $('leave-stay').focus();
-  // Esc (cancel) can clear returnValue: anything but an explicit Save or Discard is Stay, so the guard asks again next time
-  return new Promise((res) => d.addEventListener('close', () => res(['save', 'discard'].includes(d.returnValue) ? d.returnValue : 'stay'), { once: true }));
-}
 const go = (href) => { leaving = true; location.href = href; };
 async function leaveTo(href) {
-  const r = await confirmLeave(unsavedSetupCount());
-  if (r === 'stay') return;
-  if (r === 'save' && !(await window.fea.save())) return;   // a failed save shows its own error and keeps the page
-  if (r === 'discard') $('draftdiscard').click();
+  if (setupUnsaved() && !(await window.fea.save())) return;   // a failed save shows its own error and keeps the page
   if (unsentWork()) { ask('Leave this part?', 'Your unsent note, answer reason or FEA input changes will be lost.', 'Leave without sending').then((ok) => ok && go(href)); return; }
   go(href);
 }
@@ -4828,8 +4992,10 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   leaveTo(u.href);
 }, true);
-const copyLink = async () => {
-  try { await navigator.clipboard.writeText(location.href); toast('Link copied', { kind: 'success' }); }
+const copyLink = async (lbl) => {
+  // a menu click passes its label span (Copied shows there); a shortcut or the palette has no button, so it keeps the toast
+  const b = lbl instanceof HTMLElement ? lbl : null;
+  try { await navigator.clipboard.writeText(location.href); if (b) copied(b); else toast('Link copied', { kind: 'success' }); }
   catch { toast('Could not copy the link', { kind: 'error' }); }
 };
 const openQuestion = (qid) => {
@@ -4867,14 +5033,14 @@ shortcuts([
   { keys: 'g', label: 'Back to all parts', group: 'Go', run: goHome },
   { keys: 'c', label: 'Copy link', group: 'Go', run: copyLink },
   { keys: 'Mod+K', label: 'Command palette', group: 'Go' },
-  { keys: 'Alt+left-drag', label: 'Rotate (trackpad or laptop)', group: 'Viewer mouse' },
+  { keys: 'Left-drag', label: 'Rotate (trackpad fallback); left click selects', group: 'Viewer mouse' },
   { keys: 'Middle-drag', label: 'Rotate', group: 'Viewer mouse' },
-  { keys: 'Ctrl+Middle-drag', label: 'Pan', group: 'Viewer mouse' },
+  { keys: 'Ctrl+Middle-drag, Right-drag', label: 'Pan', group: 'Viewer mouse' },
   { keys: 'Scroll', label: 'Zoom toward the cursor', group: 'Viewer mouse' },
   { keys: 'Shift+Middle-drag', label: 'Zoom', group: 'Viewer mouse' },
   { keys: 'Left-click', label: 'Select a face (again, empty space or Esc: deselect)', group: 'Viewer mouse' },
 ]);
-const openPal = cmdPalette(() => [
+cmdPalette(() => [
   ...[...document.querySelectorAll('#qlist [data-qid]')].map((c) => ({ label: (c.querySelector('.qtitle')?.textContent || c.querySelector('.qsum-main')?.textContent || 'Question').trim(), hint: c.dataset.qid.toUpperCase() + ' · ' + (c.querySelector('.qtext')?.textContent || c.querySelector('summary')?.textContent || '').trim().slice(0, 70), group: 'Questions', run: () => openQuestion(c.dataset.qid) })),
   // every outline node (supports, loads, results...) by its label: picking one selects it and shows its Details
   ...[...document.querySelectorAll('#featree button.tn[data-fea]')].map((b) => ({ label: b.querySelector('span')?.textContent.trim() || 'Outline item', hint: 'Outline', group: 'Outline', run: () => { clickId('t-l-setup'); const n = document.querySelector(`#featree button.tn[data-fea="${CSS.escape(b.dataset.fea)}"]`); n?.click(); n?.focus(); } })),
@@ -4885,14 +5051,19 @@ const openPal = cmdPalette(() => [
   ...[['si', 'mm·MPa·N'], ['ips', 'in·psi·lbf'], ['ips_ksi', 'in·ksi·lbf']].map(([u, l]) => ({ label: `Units: ${l}`, hint: 'Display units', group: 'View', run: () => { unitEl.value = u; unitEl.dispatchEvent(new Event('change')); } })),
   ...[['t-l-model', 'Steps'], ['t-l-q', 'Questions'], ['t-l-notes', 'Notes'], ['t-l-setup', 'FEA inputs']].map(([id, l]) => ({ label: l, hint: 'Left pane', group: 'Panes', run: () => clickId(id) })),
   // the More menu's actions, by the same names
+  { label: 'Add a note', hint: 'Write a note for your AI to read', group: 'Actions', run: () => document.querySelector('#moremenu [data-go="note"]')?.click() },
   { label: 'Open report', hint: 'Final report for this part (opens a page)', group: 'Actions', run: () => document.querySelector('#moremenu [data-go="report"]')?.click() },
-  { label: 'Download .zip', group: 'Actions', run: () => clickId('dl') },
+  { label: 'Download all files (.zip)', group: 'Actions', run: () => clickId('dl') },
   { label: 'Copy link', group: 'Actions', run: copyLink },
   { label: 'Archive or unarchive part', group: 'Actions', run: () => clickId('archivebtn') },
   { label: 'All parts', group: 'Go', run: goHome },
   ...HELP_TOPICS.map(([id, label, hint]) => ({ label, hint, group: 'Help', run: () => loopHelp(id) })),
 ]);
-$('copylink').addEventListener('click', copyLink);
+$('m-ai').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(aiPromptNow || continuePrompt()); toast('AI prompt copied', { kind: 'success' }); }
+  catch { toast('Could not copy: open Loop steps and select the prompt by hand', { kind: 'error' }); }
+});
+$('copylink').addEventListener('click', () => copyLink($('copylink').querySelector('span')));
 // Skip to outline: opens the Steps tab and focuses the tree's current item (its one Tab stop)
 $('skipout')?.addEventListener('click', (e) => {
   e.preventDefault(); clickId('t-l-model');
@@ -4902,11 +5073,6 @@ $('skipout')?.addEventListener('click', (e) => {
 // a visible key hint while the Setup tree has focus
 $('featree')?.addEventListener('focusin', () => { const h = $('treehint'); if (h) h.hidden = false; });
 $('featree')?.addEventListener('focusout', (e) => { const h = $('treehint'); if (h && !$('featree').contains(e.relatedTarget)) h.hidden = true; });
-// the header fits by its CSS (the title shrinks first, the KPI row clips): no script measures and sheds labels
-{
-  // a new setup edit brings the draft bar back: the Discard toast for the edits already thrown away goes
-  new MutationObserver(() => { if ($('draftbar').hidden) return; document.querySelectorAll('.kb-toast').forEach((t) => { if (/^(Discarded \d+ unsaved change|Unsaved setup edits discarded)/.test(t.textContent)) t.remove(); }); }).observe($('draftbar'), { attributes: true, attributeFilter: ['hidden'] });
-}
 // phones: while a toast shows, the scroll areas reserve its height at the bottom (part.css), so the text they end with stays reachable above it
 setInterval(() => { const r = document.querySelector('.kb-toasts'), h = r && r.children.length ? r.offsetHeight : 0; document.body.classList.toggle('toast-on', h > 0); document.documentElement.style.setProperty('--toast-h', `${h}px`); }, 250);
 // archive hides the part from the home list and counts (files are kept); unarchive brings it back
@@ -4929,14 +5095,6 @@ function applyArch() { $('archbadge').hidden = !isArchived; $('statebadge').hidd
 $('unarchbtn').addEventListener('click', () => setArchived(false, true));
 // empty-state buttons: data-goto = click that tab id, data-focus = focus that field
 document.addEventListener('click', (e) => {
-  // both Reopen buttons come through REOPEN_SEL. The row's Reopen sits in the Question's summary: preventDefault keeps it from toggling the row
-  const rb = e.target.closest(REOPEN_SEL);
-  if (rb) {
-    e.preventDefault();
-    if (rb.hasAttribute('data-reopen-row')) rb.closest('.q')?.querySelector('[data-reopen]')?.click();
-    else { const r = $('qlist')?.querySelector('[data-reopen]'); if (r) r.click(); else clickId('t-l-q'); }   // "Answer it": focus lands on the open Question card
-    return;
-  }
   const b = e.target.closest('[data-goto],[data-focus]');
   if (!b) return;
   if (b.dataset.goto === 't-r-feed') { setJobs(true); return; } // the job feed is the header Jobs popover now
@@ -4945,13 +5103,9 @@ document.addEventListener('click', (e) => {
     // desktop draws Results inside the left column, so a collapsed column has to open too
     if (res) { $('rpane')?.classList.remove('collapsed'); if ($('lpane').classList.contains('collapsed')) clickId('lcollapse'); }
     clickId(b.dataset.goto);
-    if (res) $('rpane')?.scrollIntoView({ block: 'nearest' }); // stacked layouts: Results is below the viewport
+    if (res) { $('rpane')?.scrollIntoView({ block: 'nearest' }); const pn = $(b.dataset.goto.replace('t-r-', 'p-r-')); if (pn) { pn.scrollTop = 0; pn.scrollIntoView({ block: 'nearest' }); } } // stacked layouts: Results is below the viewport; an already-open Results tab still shows its top
   }
   if (b.dataset.focus) { $(b.dataset.focus)?.scrollIntoView({ block: 'nearest' }); $(b.dataset.focus)?.focus(); }
-  if (b.hasAttribute('data-focusq')) {
-    const go = () => { const q = $('qlist')?.querySelector('.q.open'); if (q) { q.scrollIntoView({ block: 'nearest' }); q.focus(); } };
-    go(); setTimeout(go, 60);
-  }
 });
 // results "Next step": points at the open question
 const syncNext = () => {
@@ -4973,6 +5127,7 @@ document.addEventListener('click', (e) => {
   else if (go === 'dl') $('dl').click();
   else if (go === 'img') saveImage();
   else if (go === 'home') location.href = '/';
+  else if (go === 'note') { clickId('t-l-notes'); showNoteForm(); $('ntext').focus(); }
 });
 // "File" and "More" menus: Esc / outside click / item click close them, arrows move focus, focus returns to the trigger
 for (const [bid, mid, wrap] of [['morebtn', 'moremenu', '#more'], ['filebtn', 'filemenu', '#filewrap']]) {
@@ -5018,17 +5173,21 @@ for (const [bid, mid, wrap] of [['morebtn', 'moremenu', '#more'], ['filebtn', 'f
   if (setupP && solveG) { const ro = new ResizeObserver(fitSetup); ro.observe(setupP); ro.observe(solveG); }
   const tabsHidden = () => !!tabs && getComputedStyle(tabs).display === 'none';
   let acts = [];
+  // a disabled control's tooltip opens with this note: the menu says it once in its header, not per item
+  const NOTE3D = /^Needs the 3D model: the CAD step builds it\.?\s*/;
+  // "Insert Bonded: Two bodies glued" becomes a bold name over one grey description line
+  const menuLabel = (t) => { const i = t.indexOf(': '); return i < 0 ? `<b>${esc(t)}</b>` : `<b>${esc(t.slice(0, i))}</b><span class="rbm-d">${esc(t.slice(i + 2))}</span>`; };
   const build = () => {
     acts = [];
     let h = '';
     const cs = clipped();
-    if (cs.length) { h += `<p class="rbm-h" aria-hidden="true">${cs.some((c) => c.closest('.rb-ovf')) ? 'More Setup commands' : 'Cut off here'}</p>`; cs.forEach((c) => { acts.push(() => { c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); c.tagName === 'SELECT' ? c.focus() : c.click(); }); h += `<button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${c.disabled ? ' disabled' : ''}>${esc(ctlName(c))}</button>`; }); }
+    if (cs.length) { h += `<p class="rbm-h" aria-hidden="true">${cs.some((c) => c.closest('.rb-ovf')) ? 'More Setup commands' : 'Cut off here'}</p>`; if (cs.some((c) => NOTE3D.test(c.title || ''))) h += '<p class="rbm-h">Needs a 3D model</p>'; cs.forEach((c) => { acts.push(() => { c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); c.tagName === 'SELECT' ? c.focus() : c.click(); }); h += `<button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${c.disabled ? ' disabled' : ''}>${menuLabel(ctlName(c).replace(NOTE3D, ''))}</button>`; }); }
     const off = !!document.querySelector('#viewer .vhud[inert]');
     // only the actions the viewport toolbar does not show at this width
     const views = [['vfit', 'Fit to window (F)'], ['vreset', 'Reset view'], ['vsave', 'Save image'], ['vexpand', $('viewer').classList.contains('expanded') ? 'Exit expanded view' : 'Expand the 3D view']].map(([id, t]) => [$(id), t]).filter(([c]) => c && !c.getClientRects().length);
     if (views.length) {
       h += '<p class="rbm-h" aria-hidden="true">View</p>';
-      views.forEach(([c, t]) => { acts.push(() => c.click()); h += `<button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${off ? ' disabled' : ''}>${esc(t)}</button>`; });
+      views.forEach(([c, t]) => { acts.push(() => c.click()); h += `<button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${off ? ' disabled' : ''}><b>${esc(t)}</b></button>`; });
       if (off) h += '<p class="rbm-h">No 3D model saved for this part, so these are off.</p>';
     }
     if (tabsHidden()) { h += '<p class="rbm-h" aria-hidden="true">Ribbon tab</p>'; tabs.querySelectorAll('[role=tab]').forEach((t) => { acts.push(() => t.click()); h += `<button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}">${esc(t.textContent.trim())}${t.getAttribute('aria-selected') === 'true' ? ' <span class="muted">(open)</span>' : ''}</button>`; }); }
@@ -5036,7 +5195,7 @@ for (const [bid, mid, wrap] of [['morebtn', 'moremenu', '#more'], ['filebtn', 'f
     const pb = $('vprobe-btn');
     if (pb) {
       acts.push(() => { if (!pb.disabled) pb.click(); else clickId('t-rb-inspect'); });
-      h += `<p class="rbm-h" aria-hidden="true">Inspect</p><button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${pb.disabled ? ' disabled' : ''}>Probe a point on the model${pb.disabled ? ' (needs results)' : ''}</button>`;
+      h += `<p class="rbm-h" aria-hidden="true">Inspect</p><button type="button" role="menuitem" tabindex="-1" data-i="${acts.length - 1}"${pb.disabled ? ' disabled' : ''}><b>Probe a point on the model</b>${pb.disabled ? ' <span class="rbm-d">Needs results</span>' : ''}</button>`;
     }
     // finders for every command and key, so Tools always holds an action
     h += '<p class="rbm-h" aria-hidden="true">Find a command</p>';
@@ -5184,12 +5343,16 @@ $('t-r-results').addEventListener('click', () => window.fea?.select('solution'))
 window.feaHost = {
   part: P, api, toast,
   refresh: () => tick(true),
+  setPickHint(t) { pickHint = t || ''; selPrompt(); },
+  setFastenerView(sel) { fastSel = sel || null; paintFasteners(); },   // a conn/N tree node highlights that connection's bolt or pin solids
   units: () => us(), unitSys: () => unitSys,
   fmtU: (v, kind) => `${fmt(conv(v, kind))} ${us()[kind].u}`,   // one stress string for the alert, Details and legend
   faces: () => lastFaces,
   faceWhere: (id) => faceWhere(faceGeo(id)),
+  previewFace: (id) => hoverFaceFn?.(id != null && id >= 0 ? id : null),   // a Details list row lights its face in 3D (null clears)
   faceNormal(id) { const i = faceGeo(id); return i && !i.curved && String(i.type).toLowerCase() !== 'cylinder' ? i.normal : null; },   // flat faces only
-  selection: () => [...selFaces],
+  selection: () => [...selFaces].filter((f) => f >= 0),
+  mateSelection: () => [...mateSel.values()].map(({ id, body, label, region }) => ({ id, body, label, region })),
   lookAtFace(id) {   // a face named by an error: zoom to it (same as Zoom to selection)
     const b = V?.data && faceBox(id);
     if (b) fitView(b);
@@ -5197,9 +5360,25 @@ window.feaHost = {
   // faces for the Details list picker: cached per mesh and unit system, faceGeo walks every triangle
   faceList() {
     if (!V?.data) return [];
-    if (V.data.faceList?.unit !== unitSys) V.data.faceList = { unit: unitSys, items: [...new Set(V.data.face_ids)].filter((f) => f >= 0).sort((a, b) => a - b).map((id) => { const info = faceGeo(id); return { id, where: faceWhere(info), curved: faceCurved(info), end: faceEnd(info) }; }) };
+    if (V.data.faceList?.unit !== unitSys) V.data.faceList = { unit: unitSys, items: [...new Set(V.data.face_ids)].filter((f) => f >= 0).sort((a, b) => a - b).map((id) => { const info = faceGeo(id); return { id, where: faceWhere(info), name: faceName(info), curved: faceCurved(info), end: faceEnd(info) }; }) };
     return V.data.faceList.items;
   },
+  // the round holes a bolt or pin can go through, listed under Connections in Setup (UX-039); cached per mesh and unit system
+  holes() {
+    if (!V?.data) return [];
+    if (V.data.holeList?.unit !== unitSys) {
+      const items = [];
+      for (const id of [...new Set(V.data.face_ids)].filter((f) => f >= 0).sort((a, b) => a - b)) {
+        const g = faceGeo(id);
+        if (!g || !(g.radius > 0 || String(g.type).toLowerCase() === 'cylinder')) continue;
+        const h = holeFromMesh(V.data, id);
+        if (h.ok) items.push({ id, d_txt: `${fmt(conv(h.d_mm, 'len'))} ${us().len.u}`, size: h.size || null });
+      }
+      V.data.holeList = { unit: unitSys, items };
+    }
+    return V.data.holeList.items;
+  },
+  addHole: (fid, kind) => addFromHole(kind, fid),   // the same route as a 3D click on the hole
   setSelection(ids) {
     ids = (ids || []).filter((f) => f != null && f >= 0);
     if (ids.length === selFaces.size && ids.every((f) => selFaces.has(f))) return; // no change: avoids an event loop with fea.js
@@ -5208,8 +5387,23 @@ window.feaHost = {
     if (V?.data) { pickFace(V, ids[ids.length - 1], false, false); selFaces = new Set(ids); updateOverlayGeom(V, picked); V.draw(); emitSel(); }
     else { picked = ids[ids.length - 1]; emitSel(); }
   },
+  setBCView(view) {   // which supports and loads show (see bcShown); the Mesh node shows the FEA mesh edges, and leaving it hides them
+    if (view?.step != null) setCurrentStep(view.step);
+    bcView = view ? { analysis: view.analysis, load: view.load, mesh: view.mesh } : null;
+    if (view?.mesh && !meshNodeOn) { meshNodeOn = true; userToggledMesh = true; showMesh = true; applyMeshVis(); }
+    else if (!view?.mesh && meshNodeOn) { meshNodeOn = false; showMesh = false; applyMeshVis(); }
+    const noFeaMsg = 'No FEA mesh for this revision yet. Run the FEA step to create it.';
+    if (view?.mesh && V && !V.hasFeaMesh) vmsg(noFeaMsg);   // the Mesh node with no mesh: say so, the view shows no mesh edges
+    else if ($('vmsg').textContent === noFeaMsg) vmsg('');
+    syncBCVisible(); if (V) V.draw();
+  },
   showScope(ids, color, pred) {   // pred(point): also highlight triangles whose three vertices satisfy it (geometric Named Selections)
     if (!V?.scene) return;
+    // the step and analysis views paint every loaded face of the current step in the Load colour, as a selected Load does
+    if (bcView?.analysis && !bcView.load && !bcView.mesh) {
+      const sf = stepLoadFaces.get(bcStep);
+      if (sf?.size) { if (!(ids?.length || pred)) color = '#991b1b'; ids = [...new Set([...(ids || []), ...sf])]; }
+    }
     if (V.scopeGroup) { V.scene.remove(V.scopeGroup); V.scopeGroup.traverse((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); }); V.scopeGroup = null; }
     const scoped = new Set(); // face ids the scope covers (faces of a geometric region count too): a Load node's arrows highlight from these
     if ((ids?.length || pred) && V.data) {
@@ -5224,10 +5418,11 @@ window.feaHost = {
       g.add(new V.T.Mesh(geo, new V.T.MeshBasicMaterial({ color: new V.T.Color(color || '#0284c7'), transparent: true, opacity: 0.75, side: V.T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, clippingPlanes: [V.plane] })));
       // an x-ray pass, so a scoped face the body hides (the inside of a bore in the isometric view) still shows filled, fainter, through the part
       const xr = new V.T.Mesh(geo, new V.T.MeshBasicMaterial({ color: new V.T.Color(color || '#0284c7'), transparent: true, opacity: 0.3, side: V.T.DoubleSide, depthTest: false, depthWrite: false, clippingPlanes: [V.plane] })); xr.renderOrder = 2; g.add(xr);
+      g.visible = !bcView?.mesh; // the Mesh node hides the scope overlay too
       V.scopeGroup = g; V.scene.add(g);
     }
     // the selected tree node is a Load when the scope is drawn in the Load colour (fea.js COLOR.load); its arrows light up
-    scopeFaces = scoped; scopeIsLoad = String(color || '').toLowerCase() === '#ef4444';
+    scopeFaces = scoped; scopeIsLoad = String(color || '').toLowerCase() === '#991b1b';
     for (const o of V.bcGroup?.children || []) if (o.userData.loadFaces) setLoadSel(o, scopeIsLoad && o.userData.loadFaces.some((f) => scoped.has(f)));
     V.draw();
   },
@@ -5248,18 +5443,29 @@ for (const [pane, k] of [['lpane', 't-l'], ['rpane', 't-r']]) {
 // a #questions link that only changes the hash (the in-page banner, or a navigation to this same page) opens the Questions tab at the open Question
 const goQuestions = () => { const w = document.querySelector('#qlist .q.open[data-qid]'); if (w) openQuestion(w.dataset.qid); else clickId('t-l-q'); };
 window.addEventListener('hashchange', () => { if (location.hash === '#questions') goQuestions(); });
+window.addEventListener('hashchange', () => { if (location.hash === '#get-made') clickId('getmade'); });
 Promise.resolve(window.__firstTick).finally(() => {
   const waiting = document.querySelector('#qlist .q.open');
   if (location.hash === '#questions') return goQuestions();
-  // phone: Questions and Notes first, also when nothing is waiting (answered items, Add note, Reopen this gate)
+  if (location.hash === '#get-made') return clickId('getmade'); // the parts list's "Get it made" link
+  // phone: Questions and Notes first, also when nothing is waiting (answered items, Add note)
   if (!waiting && matchMedia('(max-width: 600px)').matches && !location.hash) { const t = $('t-l-q'); if (t && t.getAttribute('aria-selected') !== 'true') { const prev = LS.get('t-l'); t.click(); LS.set('t-l', prev || ''); } return; }
   if (waiting) {
     if (matchMedia('(min-width: 900px)').matches) waiting.scrollIntoView({ block: 'start' }); // a short screen needs those pixels for the warning
     return;
   }
   // a part waiting to be handed to the AI opens on Loop steps, where its prompt is, whatever tab another part left remembered
-  if (!$('handoff').hidden) { if (!$('handoff').closest('#questions') && $('t-l-model')?.getAttribute('aria-selected') !== 'true') { const prev = LS.get('t-l'); clickId('t-l-model'); LS.set('t-l', prev || ''); } return; }
+  if (!$('handoff').hidden) {
+    if (!$('handoff').closest('#questions') && $('t-l-model')?.getAttribute('aria-selected') !== 'true') { const prev = LS.get('t-l'); clickId('t-l-model'); LS.set('t-l', prev || ''); }
+    // the ribbon opens on Setup too, as for any unfinished part (the left pane stays on Loop steps with the prompt)
+    if (!['done', 'failed', 'stopped'].includes(lastSt.state) && $('t-rb-setup')?.getAttribute('aria-selected') !== 'true') clickId('t-rb-setup');
+    return;
+  }
   for (const k of ['t-l', 't-r']) { const id = LS.get(k); if (id && id !== 't-l-setup' && id !== (k === 't-l' ? 't-l-model' : 't-r-results')) { const t = $(id); if (t && t.getAttribute('aria-selected') !== 'true') t.click(); } }
+  // an unfinished part whose support or load still needs a face opens on Setup, where that face is picked (not the Viewer)
+  if (!['done', 'failed', 'stopped'].includes(lastSt.state) && window.fea?.fixFirst?.()) { const t = $('t-l-setup'); if (t && t.getAttribute('aria-selected') !== 'true') { const prev = LS.get('t-l'); t.click(); LS.set('t-l', prev || ''); } }
+  // an unfinished part's ribbon opens on Setup too: its Fixed, Force and Solve buttons are what it needs next (finished parts keep the Viewer)
+  if (!['done', 'failed', 'stopped'].includes(lastSt.state) && $('t-rb-setup')?.getAttribute('aria-selected') !== 'true') clickId('t-rb-setup');
   // desktop shows Results only while a result node is current: finished, failed and stalled parts open on it
   if (matchMedia('(min-width: 900px)').matches && (['done', 'failed', 'stopped'].includes(lastSt.state) || stall(lastSt.state, lastSt.updated))) {
     const tab = LS.get('t-l');
@@ -5282,6 +5488,6 @@ function sinceTxt(t) { const m = Math.max(0, Math.round((Date.now() - new Date(t
 setInterval(() => document.querySelectorAll('[data-since]').forEach((e) => { e.textContent = sinceTxt(e.dataset.since); }), 30000);
 
 $('ho-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($('ho-prompt').textContent); toast('Prompt copied', { kind: 'success' }); }
+  try { await navigator.clipboard.writeText($('ho-prompt').textContent); copied($('ho-copy')); toast('Prompt copied', { kind: 'success' }); }
   catch { toast('Could not copy: select the prompt and copy it by hand', { kind: 'error' }); }
 });

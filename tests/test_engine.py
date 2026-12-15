@@ -153,6 +153,9 @@ okp = (cd(**sb, bfs=[-769.66, -176.81, 8996.3]) == [] and cd(**sb, bfs=[-0.5, 3.
        and cd(**sb, bfs=[-50.0, 0.8, 2.0]) == ["buckle"] and "bf2 0.8" in pl(100.0, bfs=[-50.0, 0.8, 2.0])[0]["msg"]
        and cd(**sb, bfs=[1e-5, -1e-4, 4.0]) == ["buckle_rigid"] and "reversed" in pl(100.0, bfs=[-0.5, 3.0])[0]["msg"])
 print(f"plausibility negative buckling factors: {'PASS' if okp else 'FAIL'}"); fails += not okp
+okp = (cd(**sane, freqs=[0.0, 120.0, 300.0]) == ["modal_rigid"] and cd(**sane, freqs=[0.0, 0.0]) == ["modal_rigid"] and cd(**sane, freqs=[float("nan"), 200.0]) == ["modal_rigid"]
+       and cd(**sane, freqs=[85.0, 120.0, 300.0]) == [] and "rigid body" in pl(100.0, freqs=[0.0, 120.0])[0]["msg"])  # a 0 Hz mode fails; a real first mode does not
+print(f"plausibility modal_rigid: {'PASS' if okp else 'FAIL'}"); fails += not okp
 # lowest_buckle is the one governing factor (lowest POSITIVE >= 0.01, with its mode); a negative factor is never it
 exec(re.search(r"def lowest_buckle.*?\n\n", src_e, re.S).group(0), ns)
 lb = ns["lowest_buckle"]
@@ -284,7 +287,30 @@ def test_faces_region_on_mating_body():  # a faces region with body NAME uses th
     assert 'fnb[mp["name"]] = {t: {x + off for x in ns} for t, ns in fn2.items()}' in src_e and 'fb = fnb.get(body or "PART", fn)' in src_e
 def test_pics_cleared_on_full_run():  # a full run starts with no pictures from the last run; they are set aside (.mcp/prev-pics) for jobs.keep_prev, not deleted
     assert 'os.replace(path("pics"), path(".mcp", "prev-pics"))' in src_e and 'mode == "full"' in src_e
-for _t in (test_region_errors_name_the_region_and_check_ids_and_bbox, test_fit_size_keeps_fine_level_under_the_limit, test_fit_size_uses_both_level_counts, test_fit_size_always_above_current_size, test_fit_size_scales_from_a_run_that_fitted, test_report_names_material_supports_loads, test_report_mesh_line_names_local_sizing, test_faces_region_on_mating_body, test_over_cap_ends_the_whole_run_at_once, test_memory_warning_says_at_risk_and_the_fix, test_memory_warning_not_raised_for_a_run_that_fits_a_finished_one, test_mesh_sensitive_names_both_runs, test_prev_result_reads_set_aside_then_results, test_mesh_inverted_warns_only_above_one_percent, test_pics_cleared_on_full_run):  # script run of these checks (pytest collects them too)
+def test_auto_passes_stop_reasons():  # Q2: after an unconverged pass the run refines again, or ends with one plain stop reason
+    ns2 = {"os": os, "math": _m, "mem_total": lambda: 0, "PEAK": [0]}
+    exec(re.search(r"def next_pass_nodes.*?\n\n\n", src_e, re.S).group(0), ns2); exec(re.search(r"def no_next_pass.*?\n\n\n", src_e, re.S).group(0), ns2)
+    f_ = ns2["no_next_pass"]; co, fi = {"nodes": 1000}, {"nodes": 2800}
+    os.environ.pop("MAX_NODES", None)
+    assert f_(1, 3, 6.0, 1.5, co, fi, {"tip_uz": 0.17}, 0.1, None, "sig") is None  # first pass, room left: refine
+    assert f_(3, 3, 6.0, 1.5, co, fi, {"tip_uz": 0.17}, 0.1, None, "sig")[0] == "pass_cap"
+    assert f_(2, 3, 6.0, 1.5, co, fi, {"sig": 9.0}, 0.1, {"worst": "sig", "mag": 8.0}, "sig")[0] == "singular"  # the stress peak keeps growing
+    assert f_(2, 3, 6.0, 1.5, co, fi, {"tip_uz": 0.2}, 0.1, {"worst": "tip_uz", "mag": 0.2}, "sig")[0] == "stalled"
+    assert f_(2, 3, 6.0, 1.5, co, fi, {"tip_uz": 0.1}, 0.1, {"worst": "tip_uz", "mag": 0.2}, "sig") is None  # halved: converging, refine again
+    os.environ["MAX_NODES"] = "3000"
+    try: assert f_(1, 3, 6.0, 1.5, co, fi, {"tip_uz": 0.17}, 0.1, None, "sig")[0] == "node_limit"
+    finally: os.environ.pop("MAX_NODES", None)
+def test_auto_passes_refine_a_real_solve():  # Q2 on cantilever-01: coarse 6 mm with a tight tolerance is not converged at pass 1; the engine refines by itself and records every pass
+    tmp = tempfile.mkdtemp(prefix="engine-q2-")
+    try:
+        def tight(s): s["mesh"]["size_mm"] = 6; s["mesh"]["auto_passes"] = 1; s["convergence"] = {"probes": ["tip_uz", "sig_mid"], "tol_pct": 0.001}
+        stage(tmp, os.path.join(APP, "parts", "cantilever-01"), "cantilever-01", tight); r = run(tmp, "cantilever-01")
+        mp = json.load(open(os.path.join(tmp, "cantilever-01", "results.json")))["mesh_passes"]
+        assert r.returncode == 1 and mp["run"] == 2 and mp["max"] == 2 and not mp["proven"] and mp["stop"] == "pass_cap" and mp["stop_reason"], (r.returncode, mp)
+        assert [p["pass"] for p in mp["passes"]] == [1, 2] and mp["passes"][1]["coarse_mm"] < mp["passes"][0]["coarse_mm"], mp["passes"]
+        assert "pass 2 of 2" in open(os.path.join(tmp, "cantilever-01", "log.jsonl")).read() and "Not proven yet" in r.stdout
+    finally: shutil.rmtree(tmp, ignore_errors=True)
+for _t in (test_region_errors_name_the_region_and_check_ids_and_bbox, test_fit_size_keeps_fine_level_under_the_limit, test_fit_size_uses_both_level_counts, test_fit_size_always_above_current_size, test_fit_size_scales_from_a_run_that_fitted, test_report_names_material_supports_loads, test_report_mesh_line_names_local_sizing, test_faces_region_on_mating_body, test_over_cap_ends_the_whole_run_at_once, test_memory_warning_says_at_risk_and_the_fix, test_memory_warning_not_raised_for_a_run_that_fits_a_finished_one, test_mesh_sensitive_names_both_runs, test_prev_result_reads_set_aside_then_results, test_mesh_inverted_warns_only_above_one_percent, test_pics_cleared_on_full_run, test_auto_passes_stop_reasons, test_auto_passes_refine_a_real_solve):  # script run of these checks (pytest collects them too)
     try: _t(); print(f"{_t.__name__}: PASS")
     except AssertionError as e: fails += 1; print(f"{_t.__name__}: FAIL {e}")
 if "pytest" not in sys.modules: sys.exit(1 if fails else 0)  # script run; pytest collects the test_ functions above

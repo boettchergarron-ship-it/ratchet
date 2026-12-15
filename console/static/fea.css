@@ -41,6 +41,8 @@ body.cad .otree .tn .tst { margin-left: auto; padding-right: 4px; }
 /* ---- Details of ... ---- */
 .fea-det { font-size: 12px; }
 .fea-title { padding: 2px 8px; font-weight: 600; line-height: 18px; background: var(--bg); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; }
+/* the Details title pins flush to the top of the panel: no top padding above it in the scrolling panel */
+body.cad #lbody:has(#feadetails) { padding-top: 0; }
 .fdg { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .fdg .fdg-grp th { padding: 0; background: var(--surface-2); border: 1px solid var(--border); border-width: 1px 0; text-align: left; }
 .fdg .fdg-grp button { appearance: none; display: block; width: 100%; height: 20px; padding: 0 6px; border: 0; border-radius: 0; background: none; box-shadow: none; font: 600 12px/20px var(--font-body); color: var(--text); text-align: left; cursor: default; }
@@ -54,7 +56,7 @@ body.cad .otree .tn .tst { margin-left: auto; padding-right: 4px; }
 .fdg input:hover, .fdg select:hover { border-color: var(--border-strong); }
 .fdg input:focus-visible, .fdg select:focus-visible, .fdg button:focus-visible { outline: 1px solid var(--accent-solid); outline-offset: -1px; background: var(--surface); }
 .fdg input[aria-invalid=true] { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.fdg input[type=checkbox] { width: auto; height: auto; min-height: 0; vertical-align: middle; }
+.fdg input[type=checkbox] { width: 16px; height: 16px; min-height: 16px; vertical-align: middle; }
 .fdg td { display: table-cell; }
 .fdg-u { margin-left: 4px; color: var(--text-3); white-space: nowrap; }
 /* a number with its unit stays on one line: the input gives up the unit's width ("205000 MPa", not "205000 / MPa") */
@@ -65,7 +67,10 @@ body.cad .otree .tn .tst { margin-left: auto; padding-right: 4px; }
 .fdg-ax b { font-weight: 600; color: var(--text-3); font-size: 11px; }
 .fdg-vec input { flex: 1 1 0; width: 0; min-width: 0; }
 .fdg-vec .fdg-u { margin-left: 2px; }
-.fdg-vec-ro { flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+/* editable components stack, one full-width box per axis: three side by side do not fit the Details column */
+.fdg-vec:not(.fdg-vec-ro) { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 1px 0; }
+.fdg-vec:not(.fdg-vec-ro) .fdg-ax { flex: none; }
+.fdg-vec-ro { flex-wrap: wrap;gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .fdg-vec-ro .fdg-ax { flex: 0 0 auto; gap: 4px; }
 .tst-suppressed { color: var(--text-3); }
 .tst-suppressed::before { content: "\2298"; }
@@ -77,12 +82,24 @@ body.cad .otree .tn .tst { margin-left: auto; padding-right: 4px; }
 .fdg-dofs { display: grid; grid-template-columns: repeat(3, max-content); gap: 2px 8px; padding: 2px 0; }
 .fdg-dofs label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .fdg .fdg-dofs input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; position: static; }
-.fdg-scope { display: inline-block; max-width: 100%; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fdg-scope { display: inline-block; max-width: 100%; vertical-align: middle; overflow: hidden; text-overflow: ellipsis;  }
+.fdg-scope .fdg-item, .fdg-item { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fdg-applied { margin-left: 6px; color: var(--success); font-weight: 600; white-space: nowrap; }
 .fdg .sm { height: 18px; min-height: 18px; margin-left: 4px; padding: 0 6px; font-size: 11px; }
 .fdg td select[data-t=nsel] { display: block; margin-top: 1px; }
-.fdg-faces { display: block; max-height: 9em; overflow-y: auto; margin-top: 1px; border: 1px solid var(--border); }
+/* a short list shows all of its faces; a long one scrolls, without pushing the rows below it out of view */
+.fdg-faces { display: block; max-height: 168px; overflow-y: auto; margin-top: 1px; border: 1px solid var(--border); }
+/* a face list takes the full panel width: renderDetails puts its Geometry label on a row of its own above it */
+.fdg .fdg-row th[colspan] { width: auto; }
+/* the Outline's status marks and their meanings */
+.tst-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 4px 6px; font-size: 11px; color: var(--text-3); }
+.tst-legend > span { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.tst-legend .tst { margin: 0; }
+.tst-legend .tst::before { min-width: 0; }
 .fdg-faces label { display: flex; gap: 6px; align-items: baseline; padding: 2px 4px; }
+.fdg .fdg-faces input[type=checkbox] { flex: none; width: 16px; height: 16px; min-height: 16px; margin: 0; align-self: center; }
+.fdg-faces .fdg-name { min-width: 0; }
+.fdg-faces .fdg-num { margin-left: auto; padding-left: 6px; color: var(--text-3); font-size: 11px; white-space: nowrap; }
 .fdg-hint { display: block; color: var(--text-3); font-size: 11px; line-height: 14px; }
 .fdg-err { display: block; margin-top: 2px; padding-left: 6px; border-left: 2px solid var(--danger); color: var(--text); font-size: 11px; line-height: 14px; }
 .fdg-ro { color: var(--text-2); }
@@ -110,8 +127,6 @@ body.cad .otree .tn .tst { margin-left: auto; padding-right: 4px; }
 .fea-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 4px 6px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .fea-confirm span { flex: 1 1 auto; font-weight: 600; }
 .fea-confirm.ask { border-color: var(--accent-solid); background: color-mix(in srgb, var(--accent-solid) 8%, transparent); }
-.fea-dirty { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 4px 6px; border-left: 4px solid var(--amber-text); background: var(--surface); box-shadow: 0 -4px 6px -4px rgb(0 0 0 / .18); }
-.fea-dirty span { flex: 1 1 auto; font-weight: 600; }
 .fea-incons { border-color: var(--amber-text); background: color-mix(in srgb, var(--amber-text) 10%, transparent); }
 
 .fea-errs .fea-errh { font-weight: 600; }
@@ -132,16 +147,11 @@ body.cad #viewer .rb:disabled { opacity: .45; }
 /* the Solve group is the last one and the strip is wider than a 1440 px screen: pin it to the right edge so Solve never scrolls out of view */
 body.cad #viewer #p-rb-setup #fea-solve { position: sticky; right: 0; z-index: 3; flex: none; background: var(--surface); box-shadow: -8px 0 8px -6px rgb(0 0 0 / .18); }
 body.cad #viewer #fea-solve .rb { min-width: 44px; padding-left: 4px; padding-right: 4px; }
-.fea-solvestat { align-self: center; width: 240px; max-width: 240px; font-size: 11px; line-height: 15px; max-height: 60px; color: var(--amber-text); white-space: normal; overflow-wrap: break-word; display: flex; flex-direction: column; align-items: flex-start; overflow: hidden; }
-.fea-solvestat .fs-t { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-/* "See all N reasons" always keeps its own line: the text above gives up its fourth line, never the button; 3 lines hold the full first reason */
-.fea-solvestat .fs-t:has(+ .linkbtn) { -webkit-line-clamp: 3; }
+/* the reason beside the buttons is never cut: it wraps within a 300 px column (two lines at most, the ribbon row holds them) */
+.fea-solvestat { align-self: center; width: 300px; max-width: 300px; font-size: 11px; line-height: 15px; min-height: 15px; color: var(--amber-text); white-space: normal; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fea-solvestat.is-result { color: var(--text); font-size: 12px; line-height: 15px; }
+.fea-solvestat .fs-t { min-width: 0; overflow-wrap: anywhere; }
 .fea-solvestat .linkbtn { flex: none; min-height: 0; height: 15px; padding: 0; font-size: 11px; line-height: 15px; }
-/* the no-model reason for the disabled support/load tools is its own visible line; the question words are an inline link */
-.fea-solvestat:has(.fs-nm) { max-height: 80px; }
-.fea-solvestat .fs-t:has(+ .fs-nm) { -webkit-line-clamp: 2; }
-.fea-solvestat .fs-nm { color: var(--text-2, inherit); }
-.fea-solvestat .fs-q { display: inline; height: auto; text-decoration: underline; color: inherit; }
 /* the status line keeps its width when empty, so the Solve group (and the Setup groups folded before it) never shift between states */
 .fea-solvestat:empty { visibility: hidden; }
 /* no model: the Setup ribbon says so next to the support and load buttons, with the way to get one */

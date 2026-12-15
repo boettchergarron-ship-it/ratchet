@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { logText, revStale, engineWords } from '../static/status.js';
+import { logText, revStale, engineWords, notProven, stopOf, meshPassLine, stopReasonOf, singularAt } from '../static/status.js';
 
 // F7: results of the current geometry are not "an earlier revision" once their analysis job is done
 const R = { pass: true, sf: { value: 3.2 } };
@@ -64,4 +64,27 @@ assert.equal(logText('SF 2.05 (required 2, criteria stress vm_max 121.7 MPa) PAS
   const app = readFileSync(new URL('./app.js', new URL('../static/', import.meta.url)), 'utf8');
   assert.match(app, /p\.sf_pass === false && \(p\.state === 'failed' \|\| isBelow\(p\)\) \? `Below SF/);
   assert.match(app, /\/\^\(Below SF\|Fail\) \\\(\/\.test\(bt\) \? 'b-failed'/);
+}
+
+// Round 2 Q2/Q3: the unproven first line, the engine's refinement line, and the singular-point label come from the result alone
+{
+  const mp = { run: 2, max: 3, proven: false, stop: 'node_limit', stop_reason: 'the next pass (element size 1.78 mm) would need about 32,346 nodes, over the node limit of 15,000', passes: [{ fine_mm: 4 }, { fine_mm: 2.667 }] };
+  const r = { converged: false, mesh_passes: mp };
+  assert.equal(notProven(stopOf(r)), 'Not proven yet: node limit reached');
+  assert.equal(notProven(stopOf({ converged: false })), 'Not proven yet: refine the mesh');
+  assert.equal(meshPassLine(r), 'Refined by the engine: 2 of 3 passes, element size 4 mm, then 2.67 mm.');
+  assert.equal(meshPassLine({ converged: false }), '');
+  assert.equal(stopReasonOf(r), mp.stop_reason);
+  assert.equal(stopReasonOf({ mesh_passes: { ...mp, proven: true } }), '');
+  const at = { connection: 'M8', connection_region: 'M8_HEAD' };
+  const res = { converged: false, sf: { pass: false, at } };
+  const su = { connections: [{ name: 'M8', type: 'bolt', head: 'M8_HEAD', thread: 'M8_THREAD' }] };
+  const s = singularAt(res, su);
+  assert.equal(s.label, 'singular point at bolt head M8'); assert.equal(s.raw, 'M8_HEAD');
+  assert.equal(singularAt({ ...res, sf: { pass: false, at: { ...at, connection_region: 'M8_THREAD' } } }, su).label, 'singular point at bolt thread M8');
+  assert.equal(singularAt(res, { ...su, connections: [{ name: 'M8', type: 'bonded' }] }).label, 'singular point at bonded joint M8');
+  assert.equal(singularAt(res, { ...su, criteria: { exclude: ['M8_HEAD'] } }), null);   // already excluded: no button
+  assert.equal(singularAt({ converged: true, sf: { pass: true, at } }, su), null);       // proven pass: nothing to say
+  assert.equal(singularAt({ converged: false, sf: { at: { connection: 'M8' } } }, su), null);   // no region to exclude
+  assert.equal(singularAt(res, { ...su, connections: [] }).label, 'singular point at connection M8');
 }

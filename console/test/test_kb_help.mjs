@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const kb = readFileSync(new URL('../static/kb.js', import.meta.url), 'utf8');
-assert.match(kb, /const shown = d\.querySelectorAll\('form > p\.muted:not\(\[hidden\]\):not\(#lh-empty\), /);
-assert.match(kb, /d\.querySelector\('#lh-empty'\)\.hidden = !q \|\| shown > 0;/);
+assert.match(kb, /for \(const s of d\.querySelectorAll\('\.lh-start, \.lh-sec'\)\)/);
+assert.match(kb, /d\.querySelector\('#lh-empty'\)\.hidden = !q \|\| shown;/);
 
 console.log('PASS test_kb_help.mjs');

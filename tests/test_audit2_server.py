@@ -1,6 +1,6 @@
 """Regression checks for the round 36-50 audit of the server area. Run from the repository folder: pixi run python tests/test_audit2_server.py
 A1 the buckling judgement (criteria.buckle_required) reaches the verdict through one rule for a frame and a buckle run."""
-import importlib.util, json, os, subprocess, sys, tempfile, time
+import importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]

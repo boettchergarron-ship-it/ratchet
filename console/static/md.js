@@ -1,3 +1,4 @@
+import { esc } from './status.js';
 // Markdown subset for report.md (shared by part.js and report.js)
 // SF pictures made before pics.py used the viewer's ramp colour the lowest SF red and the highest green: such a picture
 // (green pixels found) says so under it, so its colours are not read as the 3D view's ramp, where the lowest SF is the hot cream end
@@ -56,7 +57,6 @@ function recolor(im) {
   im.dataset.ramp = 'redrawn'; im.src = c.toDataURL('image/png');
   return true;
 }
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CLS = { t: '', n: ' class="num"', c: ' class="ctr"' };
 const yn = (b) => `<span class="badge${b ? ' b-pass' : ' b-failed'}">${b ? 'Pass' : 'Fail'}</span>`;
 function inline(s, base) {

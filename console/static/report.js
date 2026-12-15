@@ -1,21 +1,15 @@
 // Printable report page: report.md plus the verdict numbers from results.json.
 // The header, the verdict sentences and the Pass/Fail marks all come from the one results.json record.
 import { md } from './md.js';
-import { reportSource, verdict } from './report-text.js';
-import { engineWords, revStale, CHANGE_WORD } from './status.js';
-import { frameMargins, stageOf, redoGate, meshCheck, sfMissing, overallLine, dfmWhy, failAdvice, lowestFreq, dfmAdvice, failReasons, tidy, vmPeakName, exNames, governingBuckle, bucklingReq, solveErrWord, sfName } from './fea-model.js';
+import { reportSource, verdict, f1, f2, rq } from './report-text.js';
+import { $, esc, sent, engineWords, revStale, CHANGE_WORD, namesStep, resultUnproven, notProven, stopOf, meshPassLine, stopReasonOf, singularAt } from './status.js';
+import { frameMargins, stageOf, redoGate, meshCheck, sfMissing, overallLine, dfmWhy, failAdvice, lowestFreq, dfmAdvice, failReasons, tidy, vmPeakName, exNames, governingBuckle, bucklingReq, solveErrWord, sfName, notProven as isNotProven } from './fea-model.js';
 const q = new URLSearchParams(location.search);
 const P = q.get('part') || q.get('p');
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const f2 = (v) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(2));
-const rq = (v) => (v == null || isNaN(v) ? '–' : String(+Number(v).toFixed(2))); // required SF as the part page prints it: 1.5, not 1.50
-const f1 = (v) => (v == null || isNaN(v) ? '–' : (+Number(v).toPrecision(4)).toLocaleString('en-US', { maximumFractionDigits: 20 })); // stresses: 4 significant figures, as the part page prints them
 // FAIL only when the value is below the required value; null when either is missing
 const meets = (v, req) => (Number.isFinite(v) && Number.isFinite(req) ? v >= req : null);
 // the part header's status words (part.js tick: the statebadge pill). Same inputs, same strings, so the subtitle never disagrees with the header
 const GLABEL = { brief: 'Brief', concepts: 'Concepts', cad: 'CAD', cad_review: 'CAD review', setup: 'FEA inputs', analysis: 'Analysis', optimize: 'Optimize', report: 'Report', done: 'Done' };
-const sent = (s) => { s = String(s ?? '').replace(/_/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
 function headerStatus(b, aiLinked) {
   const st = b.status || {}, qs = b.questions || [], state = st.state || '';
   const open = qs.filter((q) => !q.answer && q.blocking !== false).length;
@@ -32,11 +26,20 @@ function headerStatus(b, aiLinked) {
   const inconsRun = !!b.consistency;
   const rqPend = (b.notes || []).some((n) => n.status === 'pending' && /^Re-run request from the console:/.test(n.text || ''));
   const failWord = inconsRun ? (rqPend ? 'Re-run requested' : 'Re-run needed') : b.results?.sf?.pass === false ? 'Below SF' : solveErrWord(sv);   // part.js rule
-  const stWord = stShort === 'failed' ? failWord : (stShort === 'running' || (stShort === 'done' && st.gate !== 'done')) && st.agent && !answeredNow ? 'Agent working' : sent(stShort); // part.js rule (a finished job before set_status reads Agent working there too)
+  // a finished solve whose verdict fails reads as the failure, never as a plain Done beside FAIL (UX-130)
+  const r0 = b.results, verdictFail = !inconsRun && !!r0 && (r0.pass === false || b.dfm?.pass === false);
+  const agentOn = (stShort === 'running' || (stShort === 'done' && st.gate !== 'done')) && !!st.agent && !answeredNow;
+  const stWord = stShort === 'failed' ? failWord : stShort === 'done' && verdictFail ? (r0.sf?.pass === false ? 'Below SF' : 'Fail')
+    : agentOn ? 'Agent working' : sent(stShort); // part.js rule (a finished job before set_status reads Agent working there too)
   const aiPaused = !aiLinked && !open && !solving && !changeGate && (answeredNow || stShort === 'running' || stShort === 'new');
   const noAiChange = !aiLinked && !!changeGate && !open && !solving;
-  const pill = aiPaused ? `${answeredNow ? 'Answered' : 'Paused'} · waiting for your AI to connect`
-    : gname && st.gate !== 'done' ? `${open ? 'Waiting on you' : changeGate ? CHANGE_WORD : answeredNow ? 'Answered' : stWord} · ${changeGate ? GLABEL[changeGate] : gname}` : stWord;
+  // part.js rules: a console solve or its finished run names the run, not the workflow gate; an unconverged mesh is solved, not proven
+  const direct = !open && !changeGate && !answeredNow && (stShort === 'solving' || (solveDone && stShort === sv.state));
+  const unprov = !open && !changeGate && !answeredNow && resultUnproven(stShort, agentOn && !(stShort === 'done' && verdictFail), b);
+  const pill = aiPaused ? 'No AI connected: set up and Solve here'
+    : unprov ? notProven(stopOf(b.results))
+    : direct ? stWord
+    : gname && namesStep(stShort, b) ? `${open ? 'Waiting on you' : changeGate ? CHANGE_WORD : answeredNow ? 'Answered' : stWord} · ${changeGate ? GLABEL[changeGate] : gname}` : stWord;
   return noAiChange ? `${pill} · AI not connected` : pill;
 }
 
@@ -84,17 +87,32 @@ else {
     { const gb = r?.analysis === 'buckle' ? governingBuckle(r.levels?.fine) : null, bq = bucklingReq(b.setup); if (gb) rows.push(['Buckling factor (lowest positive)', bq != null ? `${f2(gb.factor)} (mode ${gb.mode}) / ${rq(bq)} req` : `${f1(gb.factor)} (mode ${gb.mode}); not judged against a required value`, meets(gb.factor, bq)]); }
     if (r?.sf?.stress_MPa != null) rows.push(['Verdict stress (outside excluded zones)', `${f1(r.sf.stress_MPa)} MPa`]);
     if (r?.fatigue) rows.push(['Fatigue SF', `${f2(r.fatigue.n_min)} / ${rq(r.fatigue.required)} req`, meets(r.fatigue.n_min, r.fatigue.required)]);
-    if (b.dfm) rows.push(['DFM (manufacturability)', dfmWhy(b.dfm) || 'no Hard Rule violations', b.dfm.pass !== false]);
-    { const fw = failReasons(r, b.dfm); if (r && !c && (r.pass === false || b.dfm?.pass === false) && fw.length) rows.unshift(['Overall', `FAIL (${fw.join('; ')})`]); else if (r && !c && r.pass === true && b.dfm?.pass !== false) rows.unshift(['Overall', sfMissing(r) ? 'SF NOT COMPUTED (nothing checked against a limit)' : `${oldWord ? 'was ' : ''}PASS${oldWord ? ` (${oldWord})` : ''}`]); }   // every report leads with its verdict, a pass too // the summary leads with the verdict, every failed check named
+    if (b.dfm) rows.push(['DFM (manufacturability)', dfmWhy(b.dfm) || 'no Hard Rule violations', b.dfm.pass !== false, true]);
+    { const fw = failReasons(r, b.dfm); if (r && !c && (r.pass === false || b.dfm?.pass === false) && fw.length) rows.unshift(['Overall', `${isNotProven(r, b.dfm) ? notProven(stopOf(r)) : 'FAIL'} (${fw.join('; ')})`]); else if (r && !c && r.pass === true && b.dfm?.pass !== false) rows.unshift(['Overall', sfMissing(r) ? 'SF NOT COMPUTED (nothing checked against a limit)' : isNotProven(r, b.dfm) ? notProven(stopOf(r)) : `${oldWord ? 'was ' : ''}PASS${oldWord ? ` (${oldWord})` : ''}`]); }   // every report leads with its verdict, a pass too // the summary leads with the verdict, every failed check named
     if (r?.fdm?.n_min != null) rows.push(['Layer SF (across print layers)', `${f2(r.fdm.n_min)} / ${rq(r.fdm.required)} req`, meets(r.fdm.n_min, r.fdm.required)]);
     // the modal result's lowest natural frequency: the same probe as the table, named in lower case (f1), never "F1"
     const lf = lowestFreq(r);   // one rule with the part page header
     if (lf) { const [mk, mv] = lf; rows.push(['Lowest frequency', `${f2(mv)} Hz (${mk})`]); }
     // the mesh row follows the part page's rule: no convergence probes = "Not checked", with the verdict stress change
     const mc = r ? meshCheck(r) : null, mch = mc && Object.values(mc.probed ? mc.judged : mc.pct);
-    if (mch?.length) { const top = mch.reduce((a, x) => (Math.abs(x) > Math.abs(a) ? x : a)); rows.push(['Mesh change coarse→fine', mc.probed ? `${top.toFixed(2)} % (${((k) => engineWords(k || '').replace(/_/g, ' '))(Object.keys(mc.judged).find((k) => mc.judged[k] === top))}, largest judged)` : `${(r.mesh_note || 'mesh not checked').replace(/^mesh /, '').replace(/^./, (c) => c.toUpperCase())} · verdict stress ${top > 0 ? '+' : ''}${top.toFixed(1)} %`, mc.probed ? mc.converged : null]); }
+    if (mch?.length) { const top = mch.reduce((a, x) => (Math.abs(x) > Math.abs(a) ? x : a)); rows.push(['Mesh change coarse→fine', mc.probed ? `${top.toFixed(2)} % (${((k) => engineWords(k || '').replace(/_/g, ' '))(Object.keys(mc.judged).find((k) => mc.judged[k] === top))}, largest judged)` : `${(r.mesh_note || 'mesh not checked').replace(/^mesh /, '').replace(/^./, (c) => c.toUpperCase())} · verdict stress ${top > 0 ? '+' : ''}${top.toFixed(1)} %`, mc.probed ? mc.converged : null, true]); }
+    // the verdict banner leads the headline: red for a fail or an untrusted run, green for a pass; the figures below are the detail
+    const vfail = r && !c ? failReasons(r, b.dfm) : [];
+    const vb = !r ? null
+      : c ? ['UNTRUSTED: re-run needed', 'rp-verdict-fail']
+      : isNotProven(r, b.dfm) ? [`${notProven(stopOf(r))}${vfail.length ? `: ${vfail.join('; ')}` : ''}`, 'rp-verdict-warn']
+      : (r.pass === false || b.dfm?.pass === false) ? [`FAIL${vfail.length ? `: ${vfail.join('; ')}` : ''}`, 'rp-verdict-fail']
+      : sfMissing(r) ? ['SF NOT COMPUTED: nothing checked against a limit', 'rp-verdict-warn']
+      : r.pass === true ? ['PASS', 'rp-verdict-pass'] : null;
+    // under the first line: the engine's refinement (passes, element sizes), why it stopped, and a singular peak at a connection (the part page has the button that excludes it)
+    const sing = r && !c ? singularAt(r, b.setup) : null, notes = vb && r && !c ? [meshPassLine(r), stopReasonOf(r), sing?.label && sing.label[0].toUpperCase() + sing.label.slice(1)].filter(Boolean).map((t) => `<small>${esc(t)}</small>`).join('') : '';
+    $('verdict').className = `rp-verdict${vb ? ` ${vb[1]}` : ''}`;
+    $('verdict').innerHTML = vb ? `${esc(vb[0])}${notes}${oldWord ? `<small>These results are out of date (${esc(oldWord)}).</small>` : ''}` : '';
+    $('verdict').hidden = !vb;
+    // a pass read off an unconverged mesh is not one; rows flagged `own` (DFM, mesh check) do not depend on the solved result
+    const unsure = (own) => r?.converged === false && !own;
     if (rows.length) {
-      $('sum').innerHTML = rows.map(([k, val, ok]) => `<div><dt>${esc(k)}</dt><dd>${esc(val)}${ok == null ? '' : c ? ' <span class="badge">Untrusted</span>' : ` <span class="badge${stale ? '' : ok ? ' b-pass' : ' b-failed'}">${stale ? `was ${ok ? 'Pass' : 'Fail'} (${oldWord})` : ok ? 'Pass' : 'Fail'}</span>`}</dd></div>`).join('');
+      $('sum').innerHTML = rows.map(([k, val, ok, own]) => `<div><dt>${esc(k)}</dt><dd>${esc(val)}${ok == null ? '' : c ? ' <span class="badge">Untrusted</span>' : ` <span class="badge${stale ? '' : !ok ? ' b-failed' : unsure(own) ? ' b-waiting' : ' b-pass'}">${stale ? `was ${ok ? 'Pass' : 'Fail'} (${oldWord})` : !ok ? (k.startsWith('Mesh') ? 'Not converged' : 'Fail') : unsure(own) ? 'Not proven' : 'Pass'}</span>`}</dd></div>`).join('');
       $('sum').hidden = false;
     }
     if (b.report) {
@@ -123,8 +141,14 @@ else {
       const html = md(src, `/parts/${enc}/files/`);
       $('body').innerHTML = oldWord ? html.replace(/<span class="badge b-(?:pass|failed)">(Pass|Fail)<\/span>/g, (m, w) => `<span class="badge">was ${w} (${oldWord})</span>`) : html;
     } else {
-      $('body').innerHTML = `<div class="rp-empty"><b>No report yet.</b> The loop writes the report after the analysis passes. ${rows.length ? 'The numbers above come from the last solve.' : ''} <a href="part.html?p=${enc}">Back to the part</a></div>`;
-      if (!r) { $('zip').setAttribute('aria-disabled', 'true'); $('zip').removeAttribute('href'); $('print').disabled = true; }
+      // no written report yet: a results report from the solve itself (verdict, SF, max stress, max deflection); the summary table above lists the rest
+      const lv = r?.levels?.fine || r?.levels?.coarse, pv = (x) => (x && typeof x === 'object' ? x.value : x), umax = pv(lv?.probes?.umax);
+      const verdict = !r ? '' : r.converged === false ? `${notProven(stopOf(r))} (safety factor ${f2(r.sf?.value)} is an estimate: the mesh did not converge)` : (r.pass === false || b.dfm?.pass === false) ? 'FAIL' : 'PASS';
+      $('body').innerHTML = r ? `<div class="rp-empty"><b>Results report</b> <p><b>Verdict:</b> ${esc(verdict)}</p>${r.sf?.value != null ? `<p><b>Safety factor:</b> ${f2(r.sf.value)}</p>` : ''}${r.sf?.stress_MPa != null ? `<p><b>Max stress:</b> ${f1(r.sf.stress_MPa)} MPa</p>` : ''}${umax != null ? `<p><b>Max deflection:</b> ${f2(umax)}</p>` : ''}<p>No written report yet. The numbers above come from the last solve. <a href="part.html?p=${enc}">Back to the part</a></p></div>`
+        : `<div class="rp-empty">${b.status?.gate === 'done' ? `<b>Signed off, but no solve results are stored with this part.</b> ${esc(String(b.status.msg || '').replace(/^Signed off:?\s*/i, '').replace(/([^.!?])$/, '$1.'))}` : '<b>Nothing to report yet.</b>'} Run a Full check to create the report.${b.solve?.mode === 'coarse' && b.coarse?.sf != null ? ` The quick look (safety factor ${f2(b.coarse.sf)}) is not a report.` : ''} <a href="part.html?p=${enc}">Back to the part</a></div>`;
+      // part.js rule for the same button: no analysis has run and the part is not done = nothing to download, so the zip is hidden
+      $('zip').classList.toggle('hide', !r && b.status?.state !== 'done');
+      if (!r) { $('zip').title = 'No results yet, so the zip holds only the part, its setup and your notes. Run a Full check to add the results and report.'; $('print').disabled = true; $('print').title = 'Nothing to print yet: run a Full check first'; }
     }
     // the status words follow the part as it moves on (the part header polls too), so the two pages never show different states
     const subTick = async () => {

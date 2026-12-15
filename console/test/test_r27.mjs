@@ -35,8 +35,8 @@ assert.match(fea, /const held = \/\^\(bc\|load\)/);
 assert.match(part, /const lockReason = \(q, qs\) => lockReasonOf\(q, qs, lastSt\.gate\);/);   // r45 F4: the rule moved to fea-model.js
 assert.equal(M.lockReasonOf({ id: 'q-001', answer: { at: 1 } }, [{ id: 'q-001', answer: { at: 1 } }], 'done'), 'the agent marked the part done');
 assert.match(part, /Locked\$\{lockWhy\[q\.id\] \?/);
-// F1: the redo gate (status redo_from) still counts for reopening, as on the server
-assert.match(part, /lastSt\.redo_from === q\.step && lastSt\.gate === REDO\[q\.step\]/);
+// F1 (P5): reopening left the console with the question answers, so the redo-gate rule is gone from part.js too
+assert.doesNotMatch(part, /lastSt\.redo_from === q\.step && lastSt\.gate === REDO\[q\.step\]/);
 // F3: the step after the queue reads starting
 assert.match(fea, /start: 'starting the solver'/);
 // F7: after a stop the agent's line is its last report

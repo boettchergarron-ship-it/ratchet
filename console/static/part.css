@@ -8,6 +8,10 @@ body.cad .top .back .brand { color: var(--accent); flex: none; }
 body.cad .top h1 { font-size: 20px; line-height: 28px; font-weight: 600; }
 body.cad .top .pid { white-space: nowrap; font-size: 12px; color: var(--text-2); }
 body.cad .top-id { flex-wrap: nowrap; gap: 8px; }
+/* the part title gets the header's width first: it stays on one line, and the status chips give way to it */
+body.cad .top h1#title { flex: 1 1 auto; min-width: 12ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.cad .top-id { flex: 0 1 auto; min-width: 0; }
+body.cad .top #getmade { white-space: nowrap; flex: none; }
 body.cad .top-meta { flex-wrap: nowrap; gap: 0 16px; }
 body.cad .top .cost, body.cad .top .upd { font-size: 12px; color: var(--text-2); }
 body.cad .top .unit-sel { min-height: var(--ctl); height: var(--ctl); padding-block: 0; }
@@ -63,11 +67,8 @@ body.cad .q.locked > summary { padding: 4px 0; }
 body.cad .q.open .opts { gap: 8px; }
 
 /* results: hairline rows, no nested boxes */
-body.cad .notyet { display: grid; grid-template-columns: 20px 1fr; column-gap: 12px; align-items: start; padding: 16px; margin: 0 0 12px; background: var(--surface-2); border: 0; border-radius: var(--radius-lg); font-size: 13px; line-height: 20px; color: var(--text-2); }
-body.cad .notyet svg { grid-row: 1 / 3; margin-top: 0; color: var(--text-3); }
-body.cad .notyet b { font-size: 14px; font-weight: 600; color: var(--text); }
-body.cad .notyet span { grid-column: 2; font-variant-numeric: tabular-nums; }
-body.cad .verdict { border-radius: var(--radius-sm); }
+body.cad .pane .verdict, body.cad .verdict { border-radius: var(--radius-sm); padding: 8px 12px; display: flex; align-items: center; gap: 6px; min-height: 36px; box-sizing: border-box; }   /* equal top and bottom padding: the sign-off text sat on the top edge */
+html body.cad #viewer .vstage #legend:not(.lgon) { background: var(--surface); border-radius: var(--radius-sm); }   /* "Geometry only" on a white chip, readable over the model */
 body.cad .kpis { gap: 0; margin: 0 0 12px; border-top: 1px solid var(--border); }
 body.cad .kpi { padding: 8px 0; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 body.cad .kpi.fail { background: transparent; }
@@ -252,7 +253,6 @@ body.cad .sfsum .sf-r { grid-column: 1; font-size: 12px; line-height: 16px; colo
 body.cad .sfsum .sfchip { grid-column: 2; grid-row: 1 / 4; align-self: center; padding: 4px 12px; border-radius: var(--radius-pill); font-size: 12px; line-height: 16px; font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); }
 body.cad .sfsum .sfchip.pass { background: var(--success-soft); border-color: var(--success); color: var(--success); }
 body.cad .sfsum .sfchip.fail { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
-body.cad #resbody > .sfsum + .notyet { padding: 12px; }
 body.cad #resbody > * + h2, body.cad #resbody > * + details { margin-top: 16px; }
 body.cad #resbody > h2 { padding-top: 16px; border-top: 1px solid var(--border); }
 body.cad #resbody > .sfsum + h2, body.cad #resbody > :first-child { padding-top: 0; border-top: 0; }
@@ -547,10 +547,6 @@ body.cad .banner a:hover { text-decoration: underline; text-underline-offset: 3p
   body.cad .banner a { margin: -4px -8px -4px 0; padding: 0 8px; }
 }
 
-/* right-pane duplicate of the viewport "Previous revision" chip */
-body.cad .notyet { background: transparent; border: 1px solid var(--border); color: var(--text-2); }
-body.cad .notyet b { color: var(--text); }
-
 /* viewer: thin frosted legend, vignette */
 body.cad .legend { background: var(--frost); backdrop-filter: blur(8px); border: 1px solid var(--border); }
 body.cad .legend .lg-bar, body.cad #canvas .legend .lg-bar { width: 8px; border-radius: var(--radius-xs); }
@@ -573,7 +569,6 @@ body.cad .hud-selwrap::after { content: ""; position: absolute; right: 8px; widt
 }
 
 /* ribbon: Section group label, 32px 13px radius-6 controls */
-body.cad .rsec-lbl { flex: none; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
 body.cad #viewer .rfield select, body.cad #viewer .rb, body.cad #viewer .rfield .vflip { height: 32px; min-height: 32px; border-radius: var(--radius-sm); font-size: 13px; }
 body.cad #viewer .rfield .vflip { min-width: 32px; padding: 0; }
 body.cad #viewer .ribbon .tabbtn { height: 32px; min-height: 32px; align-self: center; margin: 0 2px; border-bottom: 0; border-radius: var(--radius-sm); font-size: 13px; }
@@ -639,11 +634,12 @@ body.cad .jobs-note { margin: 0; padding: 0 12px 8px; font-size: 12px; }
 body.cad .jobs-pop[hidden] { display: none; }
 body.cad .jobs-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: min(380px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.35); }
 body.cad .jobs-pop .card { border: 0; box-shadow: none; background: transparent; }
-body.cad .jobs-pop .feed { max-height: min(60vh, 420px); overflow: auto; padding: 0 12px 10px; }
+body.cad .jobs-pop .feed { max-height: min(60vh, 420px); overflow: auto; padding: 0 12px 10px; font-family: var(--font-body); }
+body.cad .jobs-pop { width: min(640px, calc(100vw - 32px)); }
 body.cad .jobs-pop .cardhead { padding: 10px 12px 4px; }
 
 /* question card: lighter amber tint, 2px rule, Approve + Request changes on one row */
-body.cad .q.open { background: var(--amber-card); padding: 12px; }
+body.cad .q.open { background: var(--surface); padding: 12px; }
 body.cad .q.open > .opts { flex-wrap: nowrap; gap: 8px; }
 body.cad .q.open > .opts button { height: 36px; min-height: 36px; padding: 0 12px; font-weight: 500; white-space: nowrap; }
 body.cad .q.open > .opts button.primary { padding: 0 16px; font-weight: 600; }
@@ -653,12 +649,6 @@ body.cad .qsum-main { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overf
 body.cad .qsum-main .mono { color: var(--text-2); }
 body.cad .qsum-ans { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; padding: 0 8px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 12px; line-height: 20px; font-weight: 500; }
 body.cad .qhint { margin: 0; padding: 12px 0; font-size: 12px; line-height: 20px; color: var(--text-3); }
-
-/* results: one short line for the not-analysed note */
-body.cad .notyet { grid-template-columns: 20px 1fr; align-items: center; padding: 12px; }
-body.cad .notyet svg { grid-row: auto; }
-body.cad .notyet span { grid-column: 2; }
-body.cad .notyet b { font-size: 13px; }
 
 /* legend: 4px tick line next to the bar, quiet */
 .legend .lg-ticks span::before { width: 4px; margin: 0 8px 0 0; border-top-color: var(--border-strong); }
@@ -686,9 +676,6 @@ body.cad #canvas {
 }
 @media (max-width: 600px) { body.cad .q.open { padding: 12px 12px 12px 16px; } }
 @media (max-width: 600px) { body.cad .q.open .opts button { height: 44px; min-height: 44px; } body.cad .q-ack { min-height: 44px; } body.cad .q-ack input { width: 24px; height: 24px; } }
-@media (min-width: 601px) and (max-width: 899px) {
-  body.cad #viewer .rsec-lbl { display: none; }
-}
 @media (min-width: 900px) {
 }
 body.cad .q .opts button:not(.primary):not(.to3d):hover:not(:disabled) { background: var(--hover); }
@@ -717,10 +704,6 @@ body.cad .top-kpis .tk-sub { font-size: 12px; font-weight: 500; color: var(--tex
 @media (max-width: 600px) {
   body.cad .q.open > .opts { position: static; margin: 12px 0 0; padding: 0; border-top: 0; box-shadow: none; background: transparent; }
 }
-
-/* stale card copy */
-body.cad .notyet { text-wrap: balance; }
-body.cad .notyet svg { color: var(--text-2); }
 
 /* ribbon controls: one height */
 @media (min-width: 601px) {
@@ -839,6 +822,7 @@ body.cad .top .back { justify-content: flex-start; }
 }
 /* stale results read as stale: dimmed value, required line kept */
 body.cad .sfsum.stale .sf-v { color: var(--text-3); }
+body.cad .sfsum .sf-v.prev { color: var(--text-2); }   /* an unproven result: the number is an estimate, grey as the header tile */
 
 /* ---- round 19: More menu, calmer header, left tabs, quiet amber, pane-empty ---- */
 body.cad .top-id .ltrack, body.cad #hdtrack { display: none; }
@@ -874,10 +858,10 @@ body.cad .pane-l { width: 320px; }
   body.cad .pane-l.collapsed .pcollapse::after { display: none; }
 }
 
-/* amber: quiet 8% tint + hairline, never muddy in dark */
-body.cad .banner { background: color-mix(in srgb, var(--amber-solid) 8%, var(--surface)); border: 0; border-bottom: 1px solid color-mix(in srgb, var(--amber-solid) 25%, transparent); color: var(--text-2); }
+/* amber: hairline border on the near-black surface, no tinted fill */
+body.cad .banner { background: var(--surface); border: 0; border-bottom: 1px solid color-mix(in srgb, var(--amber-solid) 25%, transparent); color: var(--text-2); }
 body.cad .banner b { color: var(--amber-text); }
-body.cad #viewer #viewstale { background: color-mix(in srgb, var(--amber-solid) 8%, var(--surface)); border-bottom: 1px solid color-mix(in srgb, var(--amber-solid) 25%, transparent); color: var(--text-2); }
+body.cad #viewer #viewstale { background: var(--surface); border-bottom: 1px solid color-mix(in srgb, var(--amber-solid) 25%, transparent); color: var(--text-2); }
 body.cad #viewer #viewstale b { color: var(--amber-text); }
 body.cad #viewer #viewstale::before { background: var(--amber-text); }
 body.cad .q.open { background: color-mix(in srgb, var(--amber-solid) 6%, var(--surface)); border-radius: var(--radius-md); }
@@ -987,7 +971,7 @@ body.cad #resbody > .verdict:first-child, body.cad .verdict { margin-top: var(--
 
 
 /* in-card warning when the viewer cannot show the revision being approved */
-.q-warn { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--tint-amber); color: var(--text); font-size: 13px; line-height: 20px; border: 1px solid var(--tint-amber-line); }
+.q-warn { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface); color: var(--text); font-size: 13px; line-height: 20px; border: 1px solid var(--tint-amber-line); }
 @media (min-width: 600px) { body.cad #viewer #viewstale .vs-long { display: inline; } }
 
 /* stale-revision strip sits in normal flow under the ribbon, never over it */
@@ -1000,15 +984,11 @@ body.cad .vstage:has(#viewstale:not(.hide)) .legend, body.cad #viewer:has(#views
 }
 /* while a question card is open it carries the stale warning; banner + next step step aside */
 body.cad .shell:has(#p-l-q:not([hidden]) #qlist .q.open) #nextstep { display: none; }
-body.cad .q-warn { margin: 8px 0; padding: 8px 12px; background: var(--amber-card); border-radius: var(--radius-sm); font-size: 13px; line-height: 20px; color: var(--text); }
+body.cad .q-warn { margin: 8px 0; padding: 8px 12px; background: var(--surface); border-radius: var(--radius-sm); font-size: 13px; line-height: 20px; color: var(--text); }
 body.cad .q-warn p { margin: 0 0 8px; }
 body.cad .q-warn a { color: var(--accent); font-weight: 600; }
 body.cad .q-ack { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 600; cursor: pointer; }
 body.cad .q-ack input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
-/* clicking the locked Approve flashes the hint under the checkbox it just focused */
-body.cad .ap-hint.flash { animation: aphflash 1.2s ease-out; border-radius: 4px; }
-@keyframes aphflash { 0%, 40% { background: var(--amber-bg, rgb(255 190 80 / .35)); } 100% { background: transparent; } }
-@media (prefers-reduced-motion: reduce) { body.cad .ap-hint.flash { animation: none; font-weight: 600; } }
 /* the visually hidden group captions never take a click meant for the status line or its "See all" link */
 body.cad .rcap { pointer-events: none; }
 body.cad .opts > button:disabled, body.cad .opts > button.locked { opacity: .55; cursor: not-allowed; }
@@ -1037,8 +1017,8 @@ body.cad .legend > .muted { white-space: nowrap; }
 @media (min-width: 1280px) {
   body.cad #viewer #view { min-width: 224px; }
   /* HUD toolbar: text labels next to icons when there is room */
-  body.cad #viewer .vhud .hud-btn span:not(.sr-only) { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-left: 4px; font-size: 12px; line-height: 16px; }
-  body.cad #viewer .vhud .hud-btn:has(span:not(.sr-only)) { width: auto; min-width: 32px; padding: 0 8px; }
+  body.cad #viewer:not(.hud-icons) .vhud .hud-btn span:not(.sr-only) { position: static; width: auto; height: auto; overflow: visible; clip-path: none; margin-left: 4px; font-size: 12px; line-height: 16px; }
+  body.cad #viewer:not(.hud-icons) .vhud .hud-btn:has(span:not(.sr-only)) { width: auto; min-width: 32px; padding: 0 8px; }
   body.cad #viewer .hud-selwrap .hud-sel { width: 96px; padding: 0 20px 0 32px; color: var(--text); } /* "Views" stays readable */
 }
 @media (max-width: 600px) {
@@ -1096,13 +1076,12 @@ body.cad #setupform .vs-lines { margin: 8px 0; padding-left: 20px; font-family: 
 }
 
 /* failed / stopped run: reason, last agent message */
-.failbox { padding: 12px; border: 1px solid var(--tint-danger-line); border-radius: var(--radius-md); background: var(--tint-danger); color: var(--text); }
+.failbox { padding: 12px; border: 1px solid var(--tint-danger-line); border-radius: var(--radius-md); background: var(--surface); color: var(--text); }
 .failbox p { margin: 0 0 8px; }
 .failbox .opts { margin-top: 8px; }
 .qnext { margin: 8px 0; }
 .linkbtn { min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 .linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ro-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 13px; line-height: 20px; }
 .fm-hint { display: block; margin-top: 4px; color: var(--text-2); font-size: 12px; line-height: 16px; }
 
 /* CAD review gate without a web view of this revision: placeholder over the viewport */
@@ -1160,11 +1139,6 @@ body.cad .faildet p { margin: 4px 0 0; font-size: 12px; line-height: 16px; color
   body.cad.nodata .shell:has(#qlist .q.open) .pane-l { order: 1; }
 }
 
-/* done part without a 3D result: placeholder that says why the viewport is missing */
-body.cad .no3d { display: none; }
-body.cad.nodata-done .no3d { display: flex; gap: 12px; align-items: flex-start; margin-top: 16px; padding: 12px 16px; border: 1px dashed var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); }
-body.cad.nodata-done .no3d svg { flex: none; margin-top: 2px; }
-body.cad.nodata-done .no3d p { margin: 0; }
 body.cad .vs-sum { margin: 0 0 8px; color: var(--text); font-weight: 600; }
 
 /* header "More" menu: visible text label next to the dots */
@@ -1177,6 +1151,8 @@ body.cad #viewer .rb-more .tabbtn { display: inline-flex; align-items: center; g
 body.cad #viewer .rb-more .menu { top: calc(100% + 4px); bottom: auto; max-height: 60vh; overflow-y: auto; }
 body.cad #viewer .rb-more .menu button[role=menuitem] { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 8px; }
 body.cad #viewer .rb-more .menu .rbm-h { margin: 0; padding: 8px 12px 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); }
+body.cad #viewer .rb-more .menu button[role=menuitem]:has(.rbm-d) { flex-direction: column; align-items: flex-start; gap: 2px; padding-top: 6px; padding-bottom: 6px; }
+body.cad #viewer .rb-more .menu .rbm-d { display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--text-3); white-space: normal; }
 @media (max-width: 899px) { body.cad #viewer .rb-more .menu { top: auto; bottom: calc(100% + 4px); } }
 
 body.cad .qbrief { margin: 4px 0 8px; font-size: 13px; line-height: 20px; color: var(--text-2); }
@@ -1266,7 +1242,7 @@ body:not(.nodata) :is(#resbody, #msg) .if-nomodel, body.nodata :is(#resbody, #ms
 /* no model: Section/Display/Inspect act on a model, so they read as unavailable like the HUD (same labels as with a model) */
 body.cad.nodata #viewer .tabbtn[aria-disabled="true"] { color: var(--text-3); opacity: .5; cursor: not-allowed; }
 /* answered elsewhere during this tab's 8 s hold: say so on the redrawn card and keep the typed reason */
-.q .elsewhere { margin: var(--space-sm) 0; padding: var(--space-sm) 12px; border: 1px solid var(--danger); border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--text); }
+.q .elsewhere { margin: var(--space-sm) 0; padding: var(--space-sm) 12px; border: 1px solid var(--danger); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
 .q .elsewhere p { margin: 0 0 var(--space-sm); }
 .q .elsewhere label { display: block; font-size: 13px; color: var(--text-2); margin-bottom: var(--space-xs); }
 .q .elsewhere textarea { width: 100%; min-height: 64px; }
@@ -1330,13 +1306,12 @@ body.nodata #viewer .vhud::before { content: 'No 3D model saved'; align-self: ce
 
 /* ---- UI fix pass 2026-12-03: sticky Approve row, neutral info, full borders, empty states, contrast ---- */
 /* Approve row sticks to the bottom of the Details pane so it is always reachable */
-body.cad .q.open { padding: 12px; background: color-mix(in srgb, var(--amber-solid) 6%, var(--surface)); border: 1px solid var(--tint-amber-line); border-radius: var(--radius-md); }
+body.cad .q.open { padding: 12px; background: var(--surface); border: 1px solid var(--tint-amber-line); border-radius: var(--radius-md); }
 body.cad .q.open > .opts { position: sticky; bottom: 0; z-index: 7; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px -12px -12px; padding: 8px 12px 12px; background: var(--surface); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-md) var(--radius-md); box-shadow: none; }
 body.cad .q.open > .qlock { margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--text); }
 /* the CAD tick and its hint lead the sticky button row: each takes a full line above the buttons */
 body.cad .q.open > .opts:has(> .q-ack) { flex-wrap: wrap; }
 body.cad .q.open > .opts > .q-ack { flex: 1 0 100%; margin: 0; min-height: 28px; font-size: 13px; line-height: 20px; }
-body.cad .q.open > .opts > .ap-hint { flex: 1 0 100%; margin: 0; }
 @media (max-width: 600px) {
   body.cad .q.open > .opts { position: sticky; margin: 12px -12px -12px; padding: 8px 12px 12px; border-top: 1px solid var(--border); background: var(--surface); }
 }
@@ -1367,7 +1342,7 @@ body.cad table, body.cad .tk, body.cad .sfsum, body.cad .pane-r { font-variant-n
 }
 
 /* ---- 2026-12-04 critique pass: first-run strip, open Question leads, stalled feed line, phone targets ---- */
-body.cad .intro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--accent-soft); font-size: 13px; color: var(--text); }
+body.cad .intro { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 13px; color: var(--text); }
 body.cad .intro[hidden] { display: none; }
 body.cad .intro p { flex: 1 1 320px; margin: 0; }
 body.cad #qlist .q.open { outline: 1px solid var(--accent-solid); outline-offset: -1px; }
@@ -1404,7 +1379,18 @@ body:has(#viewmismatch:not(.hide)) .kb-toasts { bottom: 56px; } /* toasts sit ab
   body.toast-on #lbody, body.toast-on .pbody { padding-bottom: calc(var(--toast-h, 0px) + 16px) !important; }
 }
 .solvebar.det > span { animation: none; transition: width 0.9s linear; }
-.solvelabel { flex: none; align-self: center; font-size: 12px; color: var(--text-muted, inherit); white-space: nowrap; }
+.solvelabel { flex: none; align-self: center; max-width: 360px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-muted, inherit); white-space: nowrap; }
+/* agent strip under the header: an indeterminate bar while the AI works (mode run), text only when it waits on the user */
+.workbar { display: grid; gap: 6px; padding: 8px 16px 9px; border-bottom: 1px solid var(--border); background: var(--tint-accent); font-size: 13px; }
+.workbar[hidden] { display: none; }
+.workbar .wb-row { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.workbar .wb-msg { font-weight: 600; }
+.workbar .wb-time { color: var(--text-muted, inherit); font-size: 12px; }
+.workbar .wb-track { position: relative; height: 4px; border-radius: 2px; overflow: hidden; background: var(--tint-accent); }
+.workbar:not([data-mode="run"]) .wb-track { display: none; }
+.workbar .wb-track > span { position: absolute; top: 0; bottom: 0; left: 0; width: 32%; border-radius: 2px; background: var(--accent); animation: wb-slide 1.5s ease-in-out infinite; }
+@keyframes wb-slide { from { left: -32%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .workbar .wb-track > span { animation: none; left: 0; width: 100%; opacity: 0.5; } }
 .solvelabel[hidden] { display: none; }
 .peakrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0 8px; font-size: 13px; }
 .peakrow .pass { color: var(--success); } .peakrow .fail { color: var(--danger); }
@@ -1438,25 +1424,13 @@ body.cad #gatemap .gate-tag.is-na { border-style: dashed; color: var(--text-3); 
   body.cad #viewer .rpanel .rrow { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
 }
 /* Notes listed under the Questions: id, face, status, text, reply */
-/* unsaved setup edits show in the header on every tab and at phone width, with Save and Discard */
-.draftbar { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--amber-line); border-radius: var(--radius-pill); background: var(--amber-soft); font-size: 12px; line-height: 16px; color: var(--text); white-space: nowrap; }
-.draftbar[hidden] { display: none; }
-.draftbar button { min-height: 24px; padding: 0 10px; font-size: 12px; }
-/* the Details pane's own Save row is the one visible Save while it shows; the header keeps its text and Discard */
-body:has(#p-l-fea:not([hidden]) .fea-dirty) #draftsave { display: none; }
-@media (max-width: 600px) { body.cad .top .top-id:has(.draftbar:not([hidden])) { flex-wrap: wrap; } .draftbar { order: 9; } }
 /* results that are out of date or untrusted carry no Pass/Fail colour */
-.verdict.untrusted { background: var(--amber-soft); border-color: var(--amber-line); color: var(--text); }
+.verdict.untrusted { background: var(--surface); border-color: var(--amber-line); color: var(--text); }
 .verdict.untrusted b { color: var(--amber-text); }
 .peakrow .prev { color: var(--amber-text); }
-/* the solve confirm opens at the Solve button */
-body.cad .solvepop.fea-confirm.ask { position: fixed; margin: 0; background-color: var(--bg); }
-.solvepop > span { flex: 1 1 100%; }
-.solvepop { position: fixed; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: min(420px, calc(100vw - 16px)); margin: 0; padding: 8px 10px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-md); font-size: 13px; }
 /* File opens a menu (report, .zip, image, all parts) instead of leaving the part */
 body.cad #viewer .ribbon-tabs .rb-filewrap { position: relative; display: inline-flex; }
-body.cad #viewer .ribbon-tabs .rb-file { border: 0; cursor: pointer; }
-body.cad .filemenu { left: 0; right: auto; }
+body.cad #viewer .ribbon-tabs .rb-file { border: 0; cursor: pointer; }body.cad .filemenu { left: 0; right: auto; }
 /* the viewer strip lives inside the 3D viewport, clear of the view cube */
 body.cad #viewer .vstage .vstale { max-width: calc(100% - 216px); }
 @media (max-width: 600px) { body.cad #viewer .vstage .vstale { max-width: calc(100% - 24px); } }
@@ -1473,7 +1447,7 @@ body.cad .mobfail { display: none; }
 /* menu items (File, More, Tools) read as a left-aligned column: icon then label on one left edge */
 html body.cad :is(#filemenu, #moremenu, #rbmenu) [role="menuitem"] { justify-content: flex-start; text-align: left; gap: 8px; }
 /* CAD review card when the 3D view is not the revision under review */
-body.cad .q .qwarn { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid var(--amber-line); background: var(--amber-soft); font-size: 13px; line-height: 18px; color: var(--text); }
+body.cad .q .qwarn { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid var(--amber-line); background: var(--surface); font-size: 13px; line-height: 18px; color: var(--text); }
 /* the part title keeps ~20 characters; with the draft bar shown, Download .zip drops to its icon (aria-label and File menu keep the words) */
 /* from 1366 px the title truncates first, so Mass and the labelled Download stay while edits are unsaved */
 /* the header fits by its own layout, not by a script that sheds labels: the title keeps a floor and shrinks first,
@@ -1485,10 +1459,12 @@ body.cad .q .qwarn { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid
 }
 /* every header pill keeps its words on one line; the setup flag's separator is decoration, not part of its name */
 body.cad header.top .top-id .badge, body.cad header.top #setupgap { white-space: nowrap; flex: none; }
-body.cad header.top #setupgap::before { content: "·" / ""; display: inline-block; margin-right: 6px; text-decoration: none; color: var(--muted, inherit); }
+body.cad header.top #verdictchip { flex: none; white-space: nowrap; }
+/* below 1600 px the fatigue sentence goes (the Results tab keeps it) so the Mass readout and the part title keep their room */
+@media (min-width: 1024px) and (max-width: 1599px) { body.cad header.top #tk-sfmean { display: none; } body.cad header.top { gap: 0 6px; } body.cad header.top .top-id { gap: 6px; flex: none; } body.cad header.top .top-kpis { gap: 12px; padding-left: 12px; } body.cad header.top .top-kpis .tk { padding-left: 8px; padding-right: 8px; } body.cad header.top .top-kpis .tk-q { padding-left: 8px; } body.cad header.top h1#title { flex: none; } }
 @media (min-width: 900px) and (max-width: 1365px) { body.cad header.top #draftl .dl-x { display: none; } }
-/* the header height is fixed so a wrapped KPI or chip never pushes the ribbon tab down */
-@media (min-width: 901px) { body.cad header.top { height: 64px; } }
+/* the header is 64px tall, and wraps onto a second row (min-height) when the KPIs and chips do not fit, so the Mass readout is never dropped */
+@media (min-width: 901px) { body.cad header.top { height: auto; min-height: 64px; flex-wrap: wrap; } body.cad header.top .top-kpis { flex-wrap: wrap; row-gap: 4px; } }
 /* the solve progress runs along the header's bottom edge, so it takes no width from the title while a solve runs */
 @media (min-width: 901px) {
   body.cad header.top { position: relative; }
@@ -1502,20 +1478,11 @@ body.cad header.top #setupgap::before { content: "·" / ""; display: inline-bloc
   body.cad header.top .top-kpis .tk-l:has(.tk-why) { display: inline-flex; flex-direction: column; justify-content: center; font-size: 11px; line-height: 13px; }
   body.cad header.top .top-kpis .tk-l .tk-why { white-space: nowrap; }
 }
-/* from 1024 px the words stay visible (a bare ↻ needed a hover); only narrower headers fold them */
-@media (min-width: 601px) and (max-width: 1023px) {
-  body.cad header.top:has(#draftbar:not([hidden])) .tk-why { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  body.cad header.top:has(#draftbar:not([hidden])) :is(.tk-l, #verdictchip):has(.tk-why)::after { content: " ↻" / ""; }
-  body.cad header.top:has(#draftbar:not([hidden])) #units { width: 124px; min-width: 124px; }
-  body.cad header.top:has(#draftbar:not([hidden])), body.cad header.top:has(#draftbar:not([hidden])) .top-id { column-gap: 6px; }
-}
 /* every focusable item of the outline and the Questions/Notes tabs wears the same 2px accent ring, offset 2px (tree rows included) */
 html body.cad .tabbtn:focus-visible, html body.cad li.gate[role=button]:focus-visible, html body.cad .otree :is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* phones have one "More" (the header); the view toolbar's menu reads "View" there */
 #vmore .vm-n { display: none; }
 @media (max-width: 600px) { #vmore .vm-w { display: none; } #vmore .vm-n { display: inline; } }
-/* below 1200 px the SF readout steps aside for the draft bar; the Results chip and Details keep the SF */
-@media (min-width: 900px) and (max-width: 1199px) { body.cad header.top:has(#draftbar:not([hidden])) .top-meta { display: none; } }
 /* the ribbon View select keeps its full label ("CAD geometry") at tablet and laptop widths */
 body.cad #viewer .rfield #view { min-width: 140px; }
 /* the Legend vs verdict strip explains a gap: it wraps to two lines instead of cutting the reason off */
@@ -1699,7 +1666,6 @@ html body.cad .q:has([data-change]:not(.hide)) > .opts button[data-opt="change"]
 /* arrow-key hint under the Setup tree while it has focus */
 .otree .treehint, body.cad .otree details > .treehint { margin: 6px 8px 4px; padding: 4px 8px; font-size: 11px; line-height: 15px; color: var(--text-2); background: var(--surface-2, transparent); border: 0; border-radius: 4px; }
 /* the contour max line under the verdict line, one short line so the legend keeps its card */
-body.cad #viewer .vstage > #legend .lg-cm { font-size: 11px; line-height: 14px; margin: 0; }
 /* header pills stay one line (24 px) on phones; the row wraps between pills, never inside one */
 .top-id > .badge { white-space: nowrap; }
 /* the Results chip is a pill like its neighbour: 24 px (WCAG 2.2 target minimum), not the 40 px phone button height */
@@ -1717,17 +1683,23 @@ body.cad .steps-group { padding-left: 8px; }
 /* blocked ribbon commands stay focusable and say why (fea.js writes the reason to #fea-solvestat) */
 body.cad .rb[aria-disabled="true"] { color: var(--text-3); cursor: not-allowed; }
 body.cad .rb[aria-disabled="true"]:hover { background: none; }
+/* a disabled Full check drops its orange outline (fea.css loads after this file, so the html prefix wins) */
+html body.cad #viewer .rb-solve[aria-disabled="true"] { border-color: var(--border-strong); }
+/* orange stays on the one next action: a disabled primary button goes neutral */
+html body.cad button.sm.primary:is(:disabled, [aria-disabled="true"]) { background: var(--surface-2); border-color: var(--border); color: var(--text-3); }
 /* no face picked yet: the viewport says what to do next */
-body.cad .selprompt { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 2px solid #f59e0b; font-size: 15px; font-weight: 600; line-height: 20px; width: max-content; max-width: calc(100% - 24px); text-align: center; pointer-events: none; z-index: 2; }
+body.cad .selprompt { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 2px solid #f59e0b; font-size: 15px; font-weight: 600; line-height: 20px; width: max-content; max-width: calc(100% - 24px); text-align: center; pointer-events: none; z-index: 3; }
 body.cad .selprompt[hidden] { display: none; }
-/* FEA tree: the disclosure is a separate summary at the row's left edge, so the row button is not nested in it */
-body.cad #featree details[data-fid] { position: relative; }
-body.cad #featree summary.tn-caret { position: absolute; left: 0; top: 0; width: 22px; height: 32px; list-style: none; cursor: pointer; border-radius: var(--radius-sm); }
-body.cad #featree summary.tn-caret::-webkit-details-marker { display: none; }
-body.cad #featree summary.tn-caret::before { content: ''; position: absolute; left: 8px; top: 12px; width: 5px; height: 5px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 120ms; }
-body.cad #featree details[open] > summary.tn-caret::before { transform: rotate(45deg); }
-body.cad #featree .tn-row { display: contents; }
-body.cad #featree details[data-fid] > .tn-row > .tn { padding-left: 24px; }
+/* FEA tree: each row is a fixed caret column (18 px, a toggle button or an empty gap) then the label button, so a toggle never overlaps a label */
+body.cad :is(#featree, #otree) .tn-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: stretch; }
+body.cad :is(#featree, #otree) .tn-row > .tn { min-width: 0; }
+body.cad :is(#featree, #otree) .tn-gap { display: block; width: 18px; }
+body.cad :is(#featree, #otree) .tn-caret { display: flex; align-items: center; justify-content: center; width: 18px; min-width: 18px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
+body.cad :is(#featree, #otree) .tn-caret:hover { background: var(--hover); }
+body.cad :is(#featree, #otree) .tn-caret svg { transition: transform 120ms; }
+body.cad :is(#featree, #otree) .tn-caret[aria-expanded="true"] svg { transform: rotate(90deg); }
+body.cad :is(#featree, #otree) .tn-kids { margin-left: 8px; border-left: 1px dotted var(--border-strong); }
+body.cad :is(#featree, #otree) .tn-kids[hidden] { display: none; }
 /* a frame part (solve_frame) takes no STEP file: no upload prompts or "no 3D model" to-dos */
 body.frame :is(#resbody, #msg) :is(.if-nomodel, .if-model), body.frame .fea-nomodel { display: none; }
 body.frame.nodata #viewer .vhud::before { content: 'Frame: no 3D model'; }
@@ -1770,7 +1742,6 @@ html body.cad .badge.b-running.b-paused { border-color: var(--border-strong); }
 html body.cad .badge.b-done { border-color: var(--success); }
 html body.cad .badge.b-failed, html body.cad .badge.b-stall { border-color: var(--danger); }
 html body.cad .badge.b-arch { background: var(--surface); border-style: dashed; }
-html body.cad .draftbar { background: var(--surface); border: 2px solid var(--amber-solid); border-radius: var(--radius-md); color: var(--text); font-weight: 600; }
 html body.cad .sfsum .sfchip { background: var(--surface); border: 2px solid var(--border-strong); border-radius: var(--radius-md); color: var(--text); font-weight: 600; }
 html body.cad .sfsum .sfchip.pass { background: var(--surface); border-color: var(--success); color: var(--text); }
 html body.cad .sfsum .sfchip.fail { background: var(--surface); border-color: var(--danger); color: var(--text); }
@@ -1779,6 +1750,9 @@ html body.cad .sfsum .sfchip.prev { background: var(--surface); border-color: va
 /* ---- the stress legend is bare: colour bar, ticks, title and unit on the canvas, no box, with a text-shadow for legibility ---- */
 html body.cad #viewer .vstage #legend.legend { background: none; backdrop-filter: none; box-shadow: none; border: 0; border-radius: 0; padding: 0; max-height: none; overflow: visible; text-shadow: 0 0 3px var(--bg), 0 0 2px var(--bg); }
 html body.cad #viewer .vstage > #legend.lgon { padding: 0; border-width: 0; background: none; }
+/* "Geometry only" (no contour yet) sits on a white chip, so the text reads over the model in either theme */
+html body.cad #viewer .vstage > #legend:not(.lgon) { background: #FFFFFF; border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); padding: 4px 8px; text-shadow: none; }
+html body.cad #viewer .vstage > #legend:not(.lgon) .muted { color: #1A1D22; }
 
 /* ---- Files dock: a SOLIDWORKS-style task pane on the right of the viewer (desktop). Closed = a 36 px tab strip; open = a 320 px pane that takes width from the viewer ---- */
 @media (min-width: 900px) {
@@ -1799,3 +1773,9 @@ html body.cad #viewer .vstage > #legend.lgon { padding: 0; border-width: 0; back
   html body.cad #bpane:not(.bopen) .bptog span { writing-mode: vertical-rl; }
 }
 @media (max-width: 899px) { html body.cad .bptog { display: none; } }
+
+/* round 4.4: ribbon buttons never break mid-word; solve summary stays in its box; legend readable on the grey viewport */
+.rb, .rb span, #vconn { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.fea-solvestat { max-height: 4.2em; overflow-y: auto; overflow-wrap: anywhere; }
+.legend { background: var(--surface, #fff); color: var(--text, #111); }
+.legend .lg-title, .legend .lg-unit, .legend .lg-ticks span { color: var(--text, #111); }

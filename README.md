@@ -35,7 +35,7 @@ On Linux, Gmsh and build123d load the system's OpenGL and X11 libraries. Most de
 
 ## Run
 
-Start everything (the console on http://localhost:8080 and the MCP server on http://127.0.0.1:8081/mcp, opens your browser, Ctrl+C stops both):
+Start everything (the console on http://localhost:8080 and the MCP server on http://127.0.0.1:8081/mcp, opens the console in a Ratchet window (add `--browser` for your web browser), closing the window or Ctrl+C stops both):
 
     pixi run start
 
@@ -69,6 +69,10 @@ The longer walkthrough is in [MCP.md](MCP.md).
 ## Update check
 
 At start, `ratchet.py` fetches `https://ratchetdesign.com/version.json` to see whether a newer version exists. It reads the version number only and sends no part data. Set `RATCHET_NO_UPDATE_CHECK=1` to turn it off.
+
+When a newer version exists, the console shows a banner with an **Update now** button. The button runs `POST /api/update`: it fetches the release tags from `origin` and checks out `v<latest>` in this folder. It refuses (409, with the reason) while a solve or AI run is going, when this folder is not a git checkout, when tracked files are modified, or when no newer version exists. A failed fetch or checkout returns 502 with git's last error line.
+
+After a successful update, `ratchet.py` restarts both servers by itself (the console exits with code 75 and `ratchet.py` starts it again) when `pixi.lock` did not change. If `pixi.lock` changed, close Ratchet and run `pixi run start` again. Restart your AI client if it starts Ratchet over stdio.
 
 ## Where data lives
 
@@ -124,7 +128,7 @@ The engine runs `viz.py` after each mesh level; a viz failure is logged, never f
 
 ## Manufacturing referrals
 
-Affiliate disclosure: Ratchet earns its keep from manufacturing referrals. When the console or the MCP server lists where a part can be made, each vendor link goes through `https://ratchetdesign.com/go/<vendor>?process=<slug>` (`referrals.py`), which redirects to the vendor and may earn a referral fee. The link carries only the vendor and the short process name (e.g. `?process=cnc`, `?process=fdm`). The site counts clicks by vendor, process and month, with no cookies and no personal data (see the [disclosures](https://ratchetdesign.com/disclosures.html)). The vendors are OSH Cut, SendCutSend, Xometry, Craftcloud, eMachineShop, JLC3DP, PCBWay and Ponoko. Every list, in the console and in the MCP tool output, shows this disclosure:
+Affiliate disclosure: Ratchet earns its keep from manufacturing referrals. When the console or the MCP server lists where a part can be made, each vendor link goes through `https://ratchetdesign.com/go/<vendor>?process=<slug>` (`referrals.py`), which redirects to the vendor and may earn a referral fee. The link carries only the vendor and the short process name (for example `?process=cnc` or `?process=fdm`); the site counts those clicks by vendor, process and month, with no cookies and no personal data (see the [disclosures](https://ratchetdesign.com/disclosures.html)). The vendors are OSH Cut, SendCutSend, Xometry, Craftcloud, eMachineShop, JLC3DP, PCBWay and Ponoko. Every list, in the console and in the MCP tool output, shows this disclosure:
 
 > Ratchet may earn a referral fee if you order through these links. Your order, price and contract are with the manufacturer.
 
@@ -169,6 +173,7 @@ These are the classic cases. The full table (50 cases, 94 checks) is in [BENCH.m
 - Size: 0 confirmed; 1 nothing confirmed; 2 tool failure; 5 invalid `optimize` block. Topology: 0 converged; 1 stopped at max_iter (outputs written); 2 tool failure; 5 invalid `topology` block.
 - Recon: 0 ok; 2 tool failure; 5 missing or invalid topo input. DFM: 0 clean; 1 Hard Rule violation; 2 tool failure; 5 invalid input. Export: 0 ok; 1 IR rebuild mismatch (no native scripts written); 2 tool or re-import failure; 5 invalid input or IR.
 - `tests/test_engine.py`: 0 all pass, 1 any failure.
+- Console (`console/server.py`): 75 after an applied update, so `ratchet.py` starts both servers again (any other exit stops Ratchet).
 
 ## License
 
