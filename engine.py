@@ -1218,7 +1218,12 @@ def level_connections(SU, tag, Z):
     Z.nl, Z.free = nl, free
 
 def level_deck(SU, tag, Z):
-    used, X, conn, row, fid, brow, bel, mats, sets, extra, tr, bc, rb, cx, AN, stp, sl, rbs, nl, bolted = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra, Z.tr, Z.bc, Z.rb, Z.cx, Z.AN, Z.stp, Z.sl, Z.rbs, Z.nl, Z.bolted
+    level_mesh_files(SU, tag, Z)
+    level_deck_job(SU, tag, Z)
+
+def level_mesh_files(SU, tag, Z):  # part-<tag>.inp and surface-<tag>.json: all a mesh-only run needs for its drawing (viz.py reads them)
+    used, X, conn, row, fid, brow, bel, mats, sets, extra = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra
+    cx = getattr(Z, "cx", None)  # no connections before level_connections: a mesh-only run has none
     os.makedirs(path("mesh"), exist_ok=True)
     cc = conn.copy()
     if not Z.sh: cc[:, [8, 9]] = cc[:, [9, 8]]  # gmsh tet10 vs C3D10 midside order
@@ -1250,6 +1255,9 @@ def level_deck(SU, tag, Z):
     with open(path("mesh", f"surface-{tag}.json"), "w", encoding="utf-8") as f: f.write('{\n  "tris": [\n' + ",\n".join(["    [\n      %d,\n      %d,\n      %d,\n      %d\n    ]" % tuple(t) for t in tr_]) + "\n  ]\n}" if tr_ else '{\n  "tris": []\n}')  # json.dump(indent=2) byte for byte, minus its pure-Python encoder
     log("mesh", f"[{tag}] {len(used)} nodes, {len(conn)} {'S6' if Z.sh else 'C3D10'} elements, {len(T)} boundary triangles, " + " ".join(f"{k}={len(v)}" for k, v in sets.items()))
 
+
+def level_deck_job(SU, tag, Z):
+    used, X, conn, row, fid, brow, bel, mats, sets, extra, tr, bc, rb, cx, AN, stp, sl, rbs, nl, bolted = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra, Z.tr, Z.bc, Z.rb, Z.cx, Z.AN, Z.stp, Z.sl, Z.rbs, Z.nl, Z.bolted
     d = path("fea", tag); os.makedirs(d, exist_ok=True)
     for stale_ in ("fatigue.json", "fdm.json"):  # node ids of an earlier mesh; viz.py would map them onto this one (fdm.json)
         if os.path.exists(os.path.join(d, stale_)): os.remove(os.path.join(d, stale_))
@@ -1642,7 +1650,8 @@ def contact_boxes(pt, rf, nmax=5e4):  # mesh.local box entries for the contact p
 def level_build(SU, tag, size, curv, split):  # everything up to the solve: mesh, regions, loads, connections, the deck files (mesh/part-<tag>.inp); a mesh-only run stops after meshing/regions
     Z = level_regions(SU, tag, size, curv, split)
     Z.bs = BS
-    if not MESH_ONLY[0]:
+    if MESH_ONLY[0]: level_mesh_files(SU, tag, Z)
+    else:
         level_loads(SU, tag, Z); level_connections(SU, tag, Z); level_deck(SU, tag, Z)
     return Z
 

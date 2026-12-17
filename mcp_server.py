@@ -589,7 +589,7 @@ def job_pid_is_ours(job, pd):
     names this part folder. False when the pid is gone, is not an int, or was reused by another process."""
     pid = job.get("pid") if isinstance(job, dict) else None
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1: return False
-    return oskit.cmdline_has(pid, "jobs.py", str(pd))
+    return oskit.cmdline_has(pid, "jobs.py", str(Path(pd).resolve()))  # launch() got the resolved folder (console.PARTS); a caller's 8.3 short Windows path (C:\\Users\\RUNNER~1) names the same folder
 
 
 @mcp.tool(structured_output=False)
