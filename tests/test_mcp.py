@@ -75,6 +75,23 @@ def test_tail_strips_ansi():
     assert ms.tail(f) == ["ok", "Total number of loaded entities 73.", "bare leftover", "[mesh] [coarse] 10 nodes"]
 
 
+def test_job_pid_is_ours_any_path_form():
+    """The command line holds the folder in one form, the caller's path in another (8.3 short vs long, slash, case): same folder, same answer; a sibling folder never matches."""
+    pdx = Path(tempfile.mkdtemp()) / "p-form"; pdx.mkdir(); (pdx.parent / "p-form2").mkdir()
+    forms = [str(pdx), str(pdx).replace("\\", "/"), str(pdx).swapcase() if os.name == "nt" else str(pdx)]
+    if os.name == "nt":
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(pdx), buf, 1024) and buf.value: forms.append(buf.value)  # stays out when the drive has 8.3 names off
+    for launched in forms:
+        own = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "jobs.py", launched])
+        try:
+            time.sleep(0.5)
+            for asked in forms: assert ms.job_pid_is_ours({"pid": own.pid}, Path(asked)), (launched, asked)
+            assert not ms.job_pid_is_ours({"pid": own.pid}, pdx.parent / "p-form2")
+        finally: own.kill(); own.wait()
+
+
 def test_job_pid_is_ours():
     pdx = Path(tempfile.mkdtemp()) / "p-pid"; pdx.mkdir()
     own = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "jobs.py", str(pdx)])
