@@ -1,3 +1,4 @@
+import { AI_NAME, AI_NAME_CAP } from './names.js';
 // "Update available" banner. GET /api/version -> {version, latest}; latest is null when the server is offline.
 // Pure helpers are exported for the tests; the DOM part runs only in a browser.
 const parts = (v) => String(v ?? '').trim().replace(/^v/i, '').split(/[-+]/)[0].split('.').map((x) => parseInt(x, 10));
@@ -20,7 +21,7 @@ export function bannerHTML(info) {
   if (!info || !isNewer(info.version, info.latest)) return '';
   return `<span class="ub-t">Update available: Ratchet ${esc(info.latest)} is out (you have ${esc(info.version)}).</span> `
     + '<button type="button" class="sm ub-u" id="ub-u">Update now</button> '
-    + '<span class="ub-h">Restart your AI client if it starts Ratchet over stdio.</span> '
+    + '<span class="ub-h">Restart ' + AI_NAME + ' client if it starts Ratchet over stdio.</span> '
     + '<button type="button" class="sm ub-x" id="ub-x" aria-label="Dismiss the update banner">Dismiss</button>'
     + '<span class="ub-msg" id="ub-msg"></span>';
 }

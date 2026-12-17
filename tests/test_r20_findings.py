@@ -49,7 +49,7 @@ check("F1: plausibility heading matches the rule", "a FAILS flag on the fine lev
       and 'if f_["code"] not in WARN_ONLY]' in src and "a flagged fine level fails the overall result, except free_body" not in src)
 
 # SF NOT COMPUTED in the engine report, the console verdict line and job_results
-check("F3: engine writes SF NOT COMPUTED for a static run that judged nothing", 'nosf = ok and SU.get("analysis", "static") == "static" and not sf and not fat and not fdl and not checks' in src and "**SF NOT COMPUTED**" in src)
+check("F3: engine writes SF NOT COMPUTED for a static run that judged nothing", 'nosf = ok and SU.get("analysis", "static") == "static" and not sf and not fat and not fdl and not [c for c in checks if c["pass"] is not None]' in src and "**SF NOT COMPUTED**" in src)
 sys.path.insert(0, os.path.join(HERE, "console"))
 try:
     import server as S

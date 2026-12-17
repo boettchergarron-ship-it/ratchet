@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+// the source with the AI helper's name constants (static/names.js) written out, so pins read the words
+const readSrc = (u, e) => readFileSync(u, e).replace(/\$\{AI_NAME_CAP\}|' \+ AI_NAME_CAP \+ '/g, 'Your AI').replace(/\$\{AI_NAME\}|' \+ AI_NAME \+ '/g, 'your AI');
 
 // the work bar, the solve progress bar and the pins are DOM-bound, so their wording and rules are checked in the sources
-const read = (f) => readFileSync(new URL(`../static/${f}`, import.meta.url), 'utf8');
+const read = (f) => readSrc(new URL(`../static/${f}`, import.meta.url), 'utf8');
 const part = read('part.js'), fea = read('fea.js'), css = read('style.css'), pcss = read('part.css'), html = read('part.html');
 
 // (1) work bar: shown after a brief is submitted and while P4 agent.working is true
 assert.match(html, /<div class="workbar" id="workbar" data-mode="" hidden>/, 'work bar markup');
-assert.match(part, /Waiting for your AI: paste the prompt into your AI chat/, 'no AI activity yet');
+assert.doesNotMatch(part, /or paste the prompt into your AI|Waiting for your AI: paste/, 'the hand-off box carries the prompt, not the strip');
 assert.match(part, /Your AI asked you a question in the chat: answer it there/, 'open question wording');
 assert.match(part, /const working = !!ag\?\.working && !open/, 'working comes from P4 agent.working');
 assert.match(part, /ag\.msg \|\| 'Your AI is working'/, 'agent msg shown');
@@ -17,9 +19,9 @@ assert.match(pcss, /\.workbar \.wb-track > span \{[^}]*animation: wb-slide/, 'in
 assert.match(pcss, /@media \(prefers-reduced-motion: reduce\) \{ \.workbar \.wb-track > span \{ animation: none;/, 'work bar stops under reduced motion');
 
 // (2) solve progress: determinate bar from P4 progress (pct, label, elapsed, queued)
-assert.match(part, /const pgr = solving && b\.progress \? b\.progress : null;/, 'solve bar reads P4 progress');
-assert.match(part, /pgr\.phase !== 'queued'/, 'queued state has no fill value');
-assert.match(fea, /if \(p4\?\.label && Number\.isFinite\(p4\.pct\)\)/, 'Details line reads P4 progress');
+assert.match(part, /runIn = solving \? \{ solve: sv, status: st, progress: b\.progress \} : null;/, 'solve bar reads P4 progress through the one run status');
+assert.match(part, /r\.state === 'running' && \(r\.pct != null/, 'queued state has no fill value');
+assert.match(fea, /const r = rstat\(\);/, 'Details line reads the same run status');
 assert.match(pcss, /@media \(prefers-reduced-motion: reduce\) \{ \.solvebar > span \{ animation: none;/, 'solve bar reduced motion');
 
 // (4) pins: solid opaque fill, white bold text, a border and shadow, a pointer; a distinct glyph per kind

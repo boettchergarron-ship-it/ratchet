@@ -33,13 +33,13 @@ assert.match(fea, /const held = \/\^\(bc\|load\)/);
 
 // F6: an answer that locks while the page is open says why
 assert.match(part, /const lockReason = \(q, qs\) => lockReasonOf\(q, qs, lastSt\.gate\);/);   // r45 F4: the rule moved to fea-model.js
-assert.equal(M.lockReasonOf({ id: 'q-001', answer: { at: 1 } }, [{ id: 'q-001', answer: { at: 1 } }], 'done'), 'the agent marked the part done');
+assert.equal(M.lockReasonOf({ id: 'q-001', answer: { at: 1 } }, [{ id: 'q-001', answer: { at: 1 } }], 'done'), 'your AI marked the part done');
 assert.match(part, /Locked\$\{lockWhy\[q\.id\] \?/);
 // F1 (P5): reopening left the console with the question answers, so the redo-gate rule is gone from part.js too
 assert.doesNotMatch(part, /lastSt\.redo_from === q\.step && lastSt\.gate === REDO\[q\.step\]/);
 // F3: the step after the queue reads starting
-assert.match(fea, /start: 'starting the solver'/);
-// F7: after a stop the agent's line is its last report
+assert.match(readFileSync(new URL('../static/runstatus.js', import.meta.url), 'utf8'), /start: 'starting the solver'/);
+// F7: after a stop your AI's line is its last report
 assert.match(part, /\['stopped', 'failed'\]\.includes\(st\.state\)\) \? `Last report/);
 // F8: an agent run's time, not the console solve's
 assert.match(fea, /s\.agent_run \? \(s\.run_took_s > 0/);
@@ -55,7 +55,7 @@ assert.equal(changeStatus(M.redoGate('cad_review', 'change'), 'CAD'), 'Changes r
 assert.equal(changeStatus(M.redoGate('report', 'rerun with finer mesh'), 'Analysis'), 'Changes requested · Analysis');
 assert.equal(changeStatus(M.redoGate('report', 'accept'), 'Done'), '', 'an accept is no change request');
 assert.equal(CHANGE_WORD, 'Changes requested');
-assert.match(app, /const bt = isAns\(p\) && p\.change_gate \? changeStatus\(p\.change_gate, gateLabel\(p\.change_gate\)\)/);
+assert.match(app, /isAns\(p\) && p\.change_gate \? changeStatus\(p\.change_gate, gateLabel\(p\.change_gate\)\)/);
 assert.match(part, /const m = changeGate \? \['running', CHANGE_WORD\]/);
 assert.match(part, /changeGate \? CHANGE_WORD : answeredNow/);
 console.log('test_r27: all passed');

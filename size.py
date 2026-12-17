@@ -1,6 +1,7 @@
 """Size optimizer: setup.json "optimize" block -> coarse engine runs, response surfaces, lightest feasible design, full confirm run.
 Usage: python size.py <part_dir>   Exit: 0 confirmed, 1 nothing confirmed (or no sensitivity: part.py ignores the params), 2 tool failure, 5 invalid optimize block."""
 import sys, os, json, subprocess, datetime, shutil
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contract import splice_report

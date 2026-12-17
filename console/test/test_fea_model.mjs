@@ -110,9 +110,10 @@ assert.ok(M.buildTree(M.defaultSetup({}), {})[0].children.at(-1).children.find((
   assert.equal(M.details(cs2, 'material/mp/0').title, cs2.mating_parts[0].name);   // a mating row opens that part's details
 }
 
-// steps: with no loads yet, the first Load Step makes ONE step; with loads they move into Step 1 and a second is added
+// steps (UX-935): with no loads the first Load case click adds ONE case; with existing loads they are wrapped into Load case 1 plus one new case
 r = M.insert(M.defaultSetup({}), 'step');
 assert.deepEqual(r.setup.steps.map((x) => x.name), ['Load case 1']);
+assert.equal(r.setup.steps[0].loads.length, 0);
 assert.equal(r.nodeId, 'step/0');
 assert.equal(M.insert(r.setup, 'step').nodeId, 'step/1');
 let s =M.insert(M.defaultSetup({}), 'force', { faces: [1] }).setup;
@@ -210,7 +211,7 @@ assert.equal(M.validate(load('conn-bolt-01')).filter((v) => v.level === 'error')
 const bad = M.setProp(M.setProp(cl, 'mesh', 'mesh.refine', 1), 'material', 'material.E_MPa', 0);
 assert.ok(msgs(bad, 'mesh').length && msgs(bad, 'material').length);
 assert.ok(M.validate({ ...cl, bcs: [{ region: 'NOPE', dofs: [1, 2, 3] }] }).some((v) => /Unknown region/.test(v.msg)));
-assert.ok(M.validate({ ...cl, fatigue: { Sf_MPa: 1, Sut_MPa: 2 } }).some((v) => v.nodeId === 'fatigue' && /2 load steps/.test(v.msg)));
+assert.ok(M.validate({ ...cl, fatigue: { Sf_MPa: 1, Sut_MPa: 2 } }).some((v) => v.nodeId === 'fatigue' && /2 load cases/.test(v.msg)));
 const zero = M.setProp(M.insert(cl, 'force', { faces: [1] }).setup, 'load/1', 'vector', [0, 0, 0]);
 assert.ok(M.validate(zero).some((v) => v.nodeId === 'load/1' && v.level === 'warn'));
 
@@ -563,8 +564,8 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
 // a governing peak in a connection region names the region and criteria.exclude
 {
   const conv = M.failAdvice({ pass: false, converged: false, sf: { value: 3.56, required: 2, pass: true }, change_pct: { umax: 26.83, vm_max: 1.2 } });
-  assert.match(conv, /mesh did not converge \(umax changed \+26\.83 %/);
-  assert.match(conv, /refine the mesh/);
+  assert.match(conv, /mesh did not converge \(max displacement changed \+26\.83 %/);
+  assert.match(conv, /refine the mesh/i);
   assert.doesNotMatch(conv, /Thicken/);
   const sing = M.failAdvice({ pass: false, converged: true, sf: { value: 1.13, required: 2, pass: false, at: { node: 304, connection: 'M8' } } });
   // r24 F2: the connection name M8 is not a region criteria.exclude takes: never "Add M8"
@@ -640,7 +641,7 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
   const first = (x) => M.overallLine(x, false, '', null).split('\n');
   assert.equal(first(mp('node_limit', 'the next pass would need 32,346 nodes'))[0], 'Overall: **Not proven yet: node limit reached** (layer SF 1.4 below 1.5 (across print layers); mesh not converged)');
   assert.equal(first(mp('node_limit', 'the next pass would need 32,346 nodes'))[1], 'the next pass would need 32,346 nodes');
-  assert.match(first(mp('singular', 'peak keeps growing'))[0], /^Overall: \*\*Not proven yet: singular peak\*\*/);
+  assert.match(first(mp('singular', 'peak keeps growing'))[0], /^Overall: \*\*Not proven yet: the peak keeps growing as the mesh gets finer\*\*/);
   assert.match(first(mp('stalled', 'x'))[0], /^Overall: \*\*Not proven yet: result still changing\*\*/);
   assert.match(first(mp('pass_cap', 'x'))[0], /^Overall: \*\*Not proven yet: refine the mesh\*\*/);
   assert.equal(first(mp(null, null)).length, 1);
@@ -760,7 +761,7 @@ assert.equal(M.overallLine({ pass: true, sf: { value: 19.3, required: 1.5 } }, f
   assert.equal(M.dfmAdvice(null), '');
   // DFM fails, mesh not converged: the mesh advice and the DFM line both show, mesh first
   const meshDfm = M.failAdvice({ pass: false, converged: false, change_pct: { umax: 4 } }, dfm3);
-  assert.match(meshDfm, /^The mesh did not converge[\s\S]*refine the mesh[\s\S]* Fix the 3 DFM Hard Rule violations for cnc_3axis \(see Manufacturability\)\.$/);
+  assert.match(meshDfm, /^The mesh did not converge[\s\S]*refine the mesh[\s\S]* Fix the 3 DFM Hard Rule violations for cnc_3axis \(see Manufacturability\)\.$/i);
   // DFM fails, result passes: only the DFM line (no generic "Thicken" advice)
   assert.equal(M.failAdvice({ pass: true, converged: true, sf: { value: 3, required: 2, pass: true } }, dfm3), 'Fix the 3 DFM Hard Rule violations for cnc_3axis (see Manufacturability).');
   // DFM fails with a failing SF: the thicken advice then the DFM line, not the thicken advice alone

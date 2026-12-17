@@ -384,7 +384,7 @@ def test_queue_then_cancel_then_real_run(server, box_step):
     lk = oskit.open_lock(ENV["ENGINE_LOCK"]); assert oskit.try_lock(lk)
     try:
         e, t2, _ = call("submit_job", part_id=pid, setup=SETUP); assert not e and "Submitted" in t2, t2
-        e, t2, _ = call("submit_job", part_id=pid, setup=SETUP); assert e and "already running" in t2
+        e, t2, _ = call("submit_job", part_id=pid, setup=SETUP); assert e and re.search(r"a job is already (queued|starting|running) for this part \(one at a time\)", t2), t2   # the phase word is the live one: the first job may still be starting
         st = ""
         for _ in range(60):
             _, st, _ = call("job_status", part_id=pid)

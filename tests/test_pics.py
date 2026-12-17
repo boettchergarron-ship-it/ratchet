@@ -33,20 +33,20 @@ def test_pics_numbers_come_from_viz_extremes():
         for fld, e in vz["extremes"].items():
             lab = pics.labels(vz, fld)
             assert lab["min"] == e["min"] and lab["max"] == e["max"]
-            assert f"{e['min']['value']:.4g}" in lab["suptitle"] and f"node {e['min']['node']}" in lab["suptitle"], lab["suptitle"]
-            if fld in ("sf", "fatigue_n"):  # capped at 10 in viz.py: no node on the capped max
-                assert ", capped at 10 (" in lab["suptitle"] and f"node {e['max']['node']}" not in lab["suptitle"], lab["suptitle"]
+            assert f"min {e['min']['value']:.4g}" in lab["suptitle"] and "node" not in lab["suptitle"] and "mesh" not in lab["suptitle"], lab["suptitle"]  # short title: no node numbers (W2a)
+            if fld in ("sf", "fatigue_n"):  # capped at 10 in viz.py
+                assert ", shown up to 10" in lab["suptitle"], lab["suptitle"]
             else:
-                assert f"max {e['max']['value']:.4g} (node {e['max']['node']})" in lab["suptitle"], lab["suptitle"]
+                assert f"max {e['max']['value']:.4g}" in lab["suptitle"], lab["suptitle"]
         sf = pics.labels(vz, "sf")
-        assert sf["lo"] == 1.5 and abs(sf["hi"] - 7.5) < 1e-9 and "clipped" not in sf["suptitle"], sf  # the colour range fits the top value under the cap of 10 (fields 7.5, 6, 5, 4.3), not the capped max of 10: a black SF plot otherwise
-        assert ", step s2" in pics.labels(vz, "mises")["suptitle"] and "step" not in pics.labels(vz, "fatigue_n")["suptitle"]
+        assert sf["lo"] == 1.5 and abs(sf["hi"] - 10.0) < 1e-9 and "clipped" not in sf["suptitle"], sf  # the bar runs to the cap of 10 (top tick "10+"); the top colour is light moss, so no black SF plot (tests/test_sf_ramp.py)
+        assert "step s2" in pics.labels(vz, "mises")["suptitle"] and "step" not in pics.labels(vz, "fatigue_n")["suptitle"]
         m = pics.labels(vz, "mises")
         assert m["lo"] == 40.0 and m["hi"] == 200.0 and "clipped" not in m["suptitle"], m
         import copy  # SF 10 or more at every node (all capped): no "min 10 (node 1)", which reads as the safety factor
         vc = copy.deepcopy(vz); vc["extremes"]["sf"]["min"].update(value=10.0, node=1); vc["extremes"]["sf"]["max"].update(value=10.0)
         t_ = pics.labels(vc, "sf")["suptitle"]
-        assert "10 or more everywhere (display capped at 10)" in t_ and "min 10" not in t_ and "node" not in t_, t_
+        assert "10 or more everywhere (capped at 10)" in t_ and "min 10" not in t_ and "node" not in t_, t_
         print("pics_numbers_come_from_viz_extremes: PASS")
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -185,7 +185,85 @@ def test_capped_sf_draws_cap_colour_at_bar_top():  # every node at the SF cap (1
     print("capped_sf_draws_cap_colour_at_bar_top: PASS")
 
 
+def _cube_vz():  # a 10 mm cube, stress 1..8 at its corners, the max at a point on face 1 (z = 0.3)
+    V = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]]
+    T = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]
+    return {"vertices": [c for v in V for c in v], "triangles": [i for t in T for i in t], "tag": "fine", "face_ids": [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6],
+            "fields": {"mises": [1.0, 2, 3, 4, 5, 6, 7, 8]}, "excluded": [], "step": "static",
+            "extremes": {"mises": {"min": {"value": 1.0, "node": 0, "xyz": V[0]}, "max": {"value": 179.0, "node": 8237, "xyz": [5, 5, 0.3]}}}}
+
+
+def test_plot_font_title_and_label_placement():  # W2a / UX-726: page font, short title without node numbers, one value label that sits outside the part
+    assert pics.matplotlib.rcParams["font.family"][0] == "Barlow", pics.matplotlib.rcParams["font.family"]  # the console page's font (app/fonts/barlow-400.ttf), not DejaVu
+    vz, grabbed, real = _cube_vz(), [], pics.plt.close
+    pics.plt.close = lambda fig: grabbed.append(fig)
+    try: pics.render(vz, "mises", os.path.join(tempfile.mkdtemp(prefix="w2a-"), "m.png"), pics.shared(vz))
+    finally: pics.plt.close = real
+    fig = grabbed[0]
+    title = fig._suptitle.get_text()
+    assert "node" not in title.lower() and "8237" not in title and "mesh" not in title and "max 179" in title, title
+    notes = [(ax, t) for ax in fig.axes for t in ax.texts if hasattr(t, "xyann")]
+    assert len(notes) == 1, [t.get_text() for _, t in notes]  # the value is written once, not once per view
+    ax, t = notes[0]
+    assert t.get_text() == "max 179" and "hidden" not in t.get_text()
+    ys = np.concatenate([np.asarray(c.get_paths()[i].vertices)[:, 1] for c in ax.collections if type(c).__name__ == "PolyCollection" for i in range(len(c.get_paths()))])
+    y0, y1 = ys.min(), ys.max()  # the part's extent on screen (data units)
+    assert t.xyann[1] > y1 or t.xyann[1] < y0, (t.xyann, y0, y1)  # the label's anchor is outside the part's outline, so it does not cover the model
+    print("plot_font_title_and_label_placement: PASS")
+
+
+test_plot_font_title_and_label_placement()
+
+def test_title_is_one_short_line_and_the_rest_is_the_caption():  # W4: "Safety factor, min 3.3" on top; the range, grey note and circled spot sit under the picture
+    vz = _cube_vz()
+    lab = pics.labels(vz, "mises")
+    assert lab["head"] == "von Mises stress, max 179 MPa", lab["head"]
+    assert "\n" not in lab["head"] and len(lab["head"]) <= 40 and "step" not in lab["head"] and "grey" not in lab["head"] and "up to" not in lab["head"]
+    sf = {**vz, "fields": {**vz["fields"], "sf": [1.5, 6, 5, 4, 10, 10, 10, 10]}, "extremes": {**vz["extremes"], "sf": {"min": {"value": 1.5, "node": 0, "xyz": [0, 0, 0]}, "max": {"value": 10.0, "node": 4, "xyz": [0, 0, 10]}}}, "excluded": [7]}
+    ls = pics.labels(sf, "sf")
+    assert ls["head"] == "Safety factor, min 1.5", ls["head"]
+    assert ls["caption"] == "Min 1.5, shown up to 10 (grey = excluded)", ls["caption"]
+    grabbed, real = [], pics.plt.close
+    pics.plt.close = lambda fig: grabbed.append(fig)
+    try: pics.render(sf, "sf", os.path.join(tempfile.mkdtemp(prefix="w4-"), "s.png"), pics.shared(sf))
+    finally: pics.plt.close = real
+    fig = grabbed[0]
+    assert fig._suptitle.get_text() == "Safety factor, min 1.5", fig._suptitle.get_text()  # one line on the picture
+    cap = fig.texts[-1].get_text()
+    assert "shown up to 10" in cap and "grey = excluded" in cap and "circled" in cap, cap  # and the rest is the caption under it
+    print("title_one_short_line: PASS")
+
+
+test_title_is_one_short_line_and_the_rest_is_the_caption()
+
 test_collapsed_range_gets_one_value_label()
 test_deflection_keeps_criteria_excluded_nodes()
 test_capped_sf_draws_cap_colour_at_bar_top()
 print("test_pics OK")
+
+
+def test_every_picture_text_lands_on_the_report_type_scale():  # R19m / UX-984: at the size the report shows a picture, none of its text is above the body text
+    import re, struct, matplotlib.figure, matplotlib.text
+    js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "console", "static", "md.js"), encoding="utf-8").read()
+    density = float(re.search(r"export const PIC_DENSITY = ([\d.]+);", js).group(1))  # the report shows a picture at 1/density of its pixels
+    body_px = 13.0  # the smallest body text that shows a picture (part page report tab); the report page's is 14
+    seen = []
+    orig = matplotlib.figure.Figure.savefig
+    def spy(self, fname, *a, **k):
+        if isinstance(fname, str): seen.append((self.dpi, [(t.get_text(), t.get_fontsize()) for t in self.findobj(matplotlib.text.Text) if t.get_text().strip() and t.get_visible()]))
+        return orig(self, fname, *a, **k)
+    matplotlib.figure.Figure.savefig = spy
+    vz, d = synth(), tempfile.mkdtemp(prefix="pics-")
+    try:
+        sh = pics.shared(vz); done = []  # in this process: the worker processes of pics.run would not carry the spy
+        for fld in ("sf", "fatigue_n", "mises", "umag"):
+            done.append(f"{fld}.png"); pics.render(vz, fld, os.path.join(d, f"{fld}.png"), sh)
+        assert len(seen) == 4, seen
+        for dpi, texts in seen:
+            for t, pt in texts:
+                assert pt * dpi / 72 / density <= body_px + 0.01, f"picture text {t[:30]!r} is {pt * dpi / 72 / density:.1f} px at display size, above the {body_px:g} px body text"
+        for n in done:
+            b = open(os.path.join(d, n), "rb").read(); w, h = struct.unpack(">II", b[16:24])
+            assert w / density <= 720 and h / density <= 400, f"{n} shows at {w / density:.0f} x {h / density:.0f} px: a card, not a figure"
+    finally:
+        matplotlib.figure.Figure.savefig = orig; shutil.rmtree(d, ignore_errors=True)

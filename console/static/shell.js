@@ -97,6 +97,7 @@ setInterval(() => {
 // Outline dropdowns (Loop steps, Questions, Notes): the caret shows or hides its own kids.
 document.getElementById('otree')?.addEventListener('click', (e) => {
   const c = e.target.closest('[data-ot-caret]'); if (!c) return;
+  c.dataset.touched = '1';   // the user chose: the Questions caret no longer follows the open-question count
   const open = c.getAttribute('aria-expanded') !== 'true';
   c.setAttribute('aria-expanded', String(open));
   document.getElementById(c.getAttribute('aria-controls')).hidden = !open;
@@ -129,13 +130,22 @@ document.getElementById('otree')?.addEventListener('click', (e) => {
       const row = document.createElement('div'); row.className = 'tn-row ot-row';
       const gap = document.createElement('span'); gap.className = 'tn-gap';
       const b = document.createElement('button'); b.type = 'button'; b.className = 'tn ot-item'; b.dataset.otItem = it.key;
-      b.append(it.label);
+      const name = document.createElement('span'); name.textContent = it.label; b.append(name); b.title = it.label;   // the name truncates, never the state
       if (it.state) { const st = document.createElement('span'); st.className = 'ot-state'; st.textContent = ' ' + it.state; b.append(st); }
       row.append(gap, b); box.append(row);
     }
     const hint = box.querySelector(':scope > p.hint'); if (hint) hint.style.display = items.length ? 'none' : '';   // the hint shows only while there are no rows
   };
-  const refresh = () => { build('q'); build('n'); };
+  // Loop steps, Questions and Notes start closed so the model tree (Loads, Supports) sits at the top of the Outline; Questions opens by itself
+  // while one waits on you, until the user opens or closes it
+  const qCaret = otree.querySelector('[data-ot-caret][aria-controls="ok-q"]');
+  const syncQ = () => {
+    if (!qCaret || qCaret.dataset.touched) return;
+    const open = rows.q().some((r) => r.state === 'open');
+    if (qCaret.getAttribute('aria-expanded') === String(open)) return;
+    qCaret.setAttribute('aria-expanded', String(open)); kids.q.hidden = !open;
+  };
+  const refresh = () => { build('q'); build('n'); syncQ(); };
   otree.addEventListener('click', (e) => {
     const b = e.target.closest('[data-ot-item]'); if (!b) return;
     const kind = b.dataset.otItem[0], id = b.dataset.otItem.slice(2);

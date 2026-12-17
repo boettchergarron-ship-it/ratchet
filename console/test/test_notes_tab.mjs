@@ -21,7 +21,7 @@ assert.doesNotMatch(panel, /founder|admin|account|sign.?in|log.?in/i);
 // list shows status, the AI's reply, and Withdraw for pending notes only
 assert.match(js, /class="badge st-\$\{esc\(n\.status \|\| 'pending'\)\}"/);
 assert.match(js, /noteReply\(n, 'note-reply muted'\)/);
-assert.match(js, /Agent \(\$\{esc\(n\.status \|\| 'replied'\)\}\): \$\{esc\(n\.reply\)\}/);
+assert.match(js, /\$\{AI_NAME_CAP\} \(\$\{esc\(n\.status \|\| 'replied'\)\}\): \$\{esc\(n\.reply\)\}/);
 assert.match(js, /\(n\.status \|\| 'pending'\) === 'pending' \? `<button[^`]*data-withdraw/);
 assert.match(js, /\$\('nlist'\)\.addEventListener\('click'[\s\S]{0,200}window\.fea\.withdrawNote\(/);
 

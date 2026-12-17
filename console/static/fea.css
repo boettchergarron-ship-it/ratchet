@@ -22,8 +22,8 @@
 .tst-na { color: var(--text-3); }   /* a result a failed solve never produced: no check mark, no cross */
 .tst-running, .tst-stale { color: var(--amber-text); }
 .tst-running::before { content: "\26A1\FE0E"; }
-.tst-queued { color: var(--text-2); }
-.tst-queued::before { content: "\25F7\FE0E"; }   /* clock face: waiting for another part's run */
+.tst-queued, .tst-starting { color: var(--text-2); }
+.tst-queued::before, .tst-starting::before { content: "\25F7\FE0E"; }   /* clock face: waiting for another part's run */
 .tst-stale::before { content: "\21BB\FE0E"; font-weight: 700; } /* out of date: refresh arrow; the bolt means running only (loop steps, solve) */
 
 /* ---- tree icons: drawn SVG from part.html's sprite, coloured by kind (base .ti in mechanical.css) ---- */
@@ -48,7 +48,7 @@ body.cad #lbody:has(#feadetails) { padding-top: 0; }
 .fdg .fdg-grp button { appearance: none; display: block; width: 100%; height: 20px; padding: 0 6px; border: 0; border-radius: 0; background: none; box-shadow: none; font: 600 12px/20px var(--font-body); color: var(--text); text-align: left; cursor: default; }
 .fdg .fdg-grp button span { display: inline-block; width: 12px; font-family: var(--font-mono); }
 .fdg .fdg-row[hidden] { display: none; }
-.fdg .fdg-row th { width: 45%; padding: 1px 6px; border: 1px solid var(--border); border-width: 0 1px 1px 0; font-weight: 400; text-align: left; vertical-align: middle; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--surface); }
+.fdg .fdg-row th { width: 45%; padding: 1px 6px; border: 1px solid var(--border); border-width: 0 1px 1px 0; font-weight: 400; text-align: left; vertical-align: middle; line-height: 20px; overflow-wrap: anywhere; background: var(--surface); }
 .fdg .fdg-row th label { font: inherit; margin: 0; color: var(--text); }
 .fdg .fdg-row td { padding: 0 4px; min-height: 20px; border-bottom: 1px solid var(--border); vertical-align: middle; line-height: 20px; word-break: break-word; }
 .fdg .fdg-row.fdg-warn th, .fdg .fdg-row.fdg-warn td { background: color-mix(in srgb, var(--amber-text) 18%, transparent); }
@@ -92,6 +92,7 @@ body.cad #lbody:has(#feadetails) { padding-top: 0; }
 /* a face list takes the full panel width: renderDetails puts its Geometry label on a row of its own above it */
 .fdg .fdg-row th[colspan] { width: auto; }
 /* the Outline's status marks and their meanings */
+#otree .tst-legend { margin-top: 8px; border-top: 1px solid var(--border); }
 .tst-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 4px 6px; font-size: 11px; color: var(--text-3); }
 .tst-legend > span { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
 .tst-legend .tst { margin: 0; }
@@ -122,7 +123,7 @@ body.cad #lbody:has(#feadetails) { padding-top: 0; }
 .fea-raw small { display: block; margin-top: 2px; }
 .fea-below .sm { margin-top: 4px; }
 .fea-prog { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 6px 8px; border: 1px solid var(--accent-solid); background: color-mix(in srgb, var(--accent-solid) 8%, transparent); }
-.fea-prog progress { width: 100%; height: 6px; }
+.fea-prog progress { width: 100%; height: 6px; accent-color: var(--accent); }   /* the app's own colour, not the browser blue */
 .fea-acts .sm.danger, .fea-confirm .sm.danger { border-color: var(--danger); color: var(--danger); }
 .fea-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; padding: 4px 6px; border: 1px solid var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .fea-confirm span { flex: 1 1 auto; font-weight: 600; }
@@ -142,34 +143,33 @@ body.cad #lbody:has(#feadetails) { padding-top: 0; }
 
 /* ---- ribbon: Setup tab and Solve group ---- */
 body.cad #viewer .rb-solve { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent-solid); font-weight: 600; min-width: 56px; }
+body.cad #viewer .rb-solve.rb-current { background: none; border-color: var(--border); color: var(--text); }
 body.cad #viewer .rb-solve[aria-disabled="true"] { background: none; color: var(--text-3); }
 body.cad #viewer .rb:disabled { opacity: .45; }
 /* the Solve group is the last one and the strip is wider than a 1440 px screen: pin it to the right edge so Solve never scrolls out of view */
 body.cad #viewer #p-rb-setup #fea-solve { position: sticky; right: 0; z-index: 3; flex: none; background: var(--surface); box-shadow: -8px 0 8px -6px rgb(0 0 0 / .18); }
 body.cad #viewer #fea-solve .rb { min-width: 44px; padding-left: 4px; padding-right: 4px; }
-/* the reason beside the buttons is never cut: it wraps within a 300 px column (two lines at most, the ribbon row holds them) */
-.fea-solvestat { align-self: center; width: 300px; max-width: 300px; font-size: 11px; line-height: 15px; min-height: 15px; color: var(--amber-text); white-space: normal; display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* the solve status has its own full-width line under the ribbon (Setup tab only): never cut, never squeezed beside the buttons */
+body.cad #viewer .fea-solveline { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 12px; border-top: 1px solid var(--border); }
+body.cad #viewer .fea-solveline:has(.fea-solvestat:empty):has(#fea-nextstep.hide) { display: none; }
+.fea-solvestat { flex: 1 1 240px; min-width: 0; font-size: 12px; line-height: 16px; min-height: 15px; color: var(--amber-text); white-space: normal; display: block; }
 .fea-solvestat.is-result { color: var(--text); font-size: 12px; line-height: 15px; }
 .fea-solvestat .fs-t { min-width: 0; overflow-wrap: anywhere; }
-.fea-solvestat .linkbtn { flex: none; min-height: 0; height: 15px; padding: 0; font-size: 11px; line-height: 15px; }
-/* the status line keeps its width when empty, so the Solve group (and the Setup groups folded before it) never shift between states */
+/* the link runs on after the reason, in the same text flow: on its own row it was pushed under the group caption */
+.fea-solvestat .linkbtn { min-height: 0; height: 15px; margin-left: 6px; padding: 0; font-size: 11px; line-height: 15px; vertical-align: top; }
 .fea-solvestat:empty { visibility: hidden; }
-/* no model: the Setup ribbon says so next to the support and load buttons, with the way to get one */
-body:not(.nodata) .fea-nomodel { display: none; }
-.fea-nomodel p { width: 200px; margin: 0; font-size: 11px; line-height: 13px; color: var(--amber-text); }
-.fea-nomodel-acts { display: grid; grid-template-columns: auto auto; gap: 4px; }
-.fea-nomodel-acts .primary { grid-column: 1 / -1; }
-.fea-nomodel-acts[hidden] { display: none; }
-body.cad #viewer #p-rb-setup { overflow-x: auto; }
+/* no model: the tools are off with their reason (title) and the ribbon line says why; the way to get a model is in the 3D view, once */
+/* the strip is as wide as the ribbon (not its content): part.js fitSetup then folds what does not fit into Tools, and the rest scrolls with a visible bar */
+body.cad #viewer #p-rb-setup { width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 /* the Setup strip fits a 1440 px screen so the pinned Solve group covers nothing: tighter group gutters, two-line labels on long names */
 body.cad #viewer #p-rb-setup .rgroup { padding: 8px 8px; }
 body.cad #viewer #p-rb-setup .rgroup:first-child { padding: 8px 8px 8px 4px; }
 body.cad #viewer #p-rb-setup .rb { min-width: 40px; padding-left: 3px; padding-right: 3px; }
-body.cad #viewer #p-rb-setup .rb > span { max-width: 62px; white-space: normal; text-align: center; line-height: 13px; }
-/* insert buttons: one word per line ("Remote / Force"), a single long word ("Displacement") keeps its full width */
-body.cad #viewer #p-rb-setup .rb[data-insert] > span { width: min-content; max-width: none; }
-/* groups that would sit under the pinned Solve group move into Tools (part.js fitSetup), as a ribbon collapses in Ansys or Office */
-body.cad #viewer #p-rb-setup .rgroup.rb-ovf { display: none; }
+body.cad #viewer #p-rb-setup .rb > span { align-self: stretch; max-width: 62px; white-space: normal; text-align: center; line-height: 13px; }
+/* insert buttons: a label wraps over at most two lines of the button's width ("Add load / case"); a single long word ("Displacement") keeps its full width. Never one word per line: three lines are cut by the two-line clamp */
+body.cad #viewer #p-rb-setup .rb[data-insert] > span { min-width: min-content; max-width: none; }
+/* tools that would sit under the pinned Solve group move into Tools (part.js fitSetup, by data-pri, the same order in every state); a group with none left hides */
+body.cad #viewer #p-rb-setup .rb.rb-ovf, body.cad #viewer #p-rb-setup .rgroup:not(:has(.rb:not(.rb-ovf))) { display: none; }
 /* setup undecided: supports and loads lead, the rest recede (still clickable) */
 body.cad #viewer #p-rb-setup.fea-undecided [data-insert] { opacity: .6; }
 body.cad #viewer #p-rb-setup.fea-undecided [data-insert].rb-key { opacity: 1; border-color: var(--accent-solid); background: color-mix(in srgb, var(--accent-solid) 14%, transparent); }
@@ -183,3 +183,10 @@ body.cad #viewer #p-rb-setup.fea-undecided [data-insert].rb-key { opacity: 1; bo
   .fea-menu { max-width: calc(100vw - 8px); }
   #p-rb-setup { overflow-x: auto; }
 }
+
+/* an edited row that is not saved yet does not also read applied */
+body.cad .fdg td:has(.fdg-chg) .fdg-applied { display: none; }
+/* state still on the way: the 3D model is being built */
+.tst-building, .tst-preparing { color: var(--text-3); }
+.tst-building::before, .tst-preparing::before { content: "\2026"; }
+.fea-msgs .fea-ml { display: block; }

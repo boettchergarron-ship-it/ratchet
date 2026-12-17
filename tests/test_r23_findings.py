@@ -41,7 +41,7 @@ try:
          "min_uncapped": {"value": 11.936, "node": 20373, "xyz": [3.234, 48.828, 35.976]}}
     vz = {"extremes": {"sf": e}, "tag": "fine"}
     lab = pics.labels(vz, "sf"); gm = pics.governing_mark(vz, "sf", [10.0])
-    check("F4: capped SF picture names the real min", "min 11.94 (node 20373" in lab["suptitle"] and gm["word"] == "min 11.94 (node 20373)"
+    check("F4: capped SF picture names the real min", "min 11.94" in lab["suptitle"] and "node" not in lab["suptitle"] and gm["word"] == "min 11.94 (node 20373)"
           and list(gm["xyz"]) == [3.234, 48.828, 35.976], (lab["suptitle"], gm))
 except ImportError as x:
     print(f"F4 pics: skipped on this host ({x})")

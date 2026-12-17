@@ -1,13 +1,13 @@
 {
  "status": "confirmed",
  "objective": "mass",
- "params": {"t": [3, 8], "w": [30, 50]},
+ "params": {"t": [3, 8], "w": [8, 12]},
  "constraints": [
   {"name": "sf", "kind": "min", "required": 1.5, "source": "criteria vm_max"}
  ],
- "baseline": {"params": {"t": 5.5, "w": 40}, "mass_kg": 0.31, "margins": {"sf": 1.46}},
- "runs": [{"id": "r01", "params": {"t": 5.5, "w": 40}, "mass_kg": 0.31, "values": {"sf": 1.46}, "margins": {"sf": 0.97}, "feasible": false, "rc": 0, "level": "coarse"}],
- "best": {"params": {"t": 5.3, "w": 40}, "mass_kg": 0.298, "mass_change_pct": -3.9, "values": {"sf": 1.53},
+ "baseline": {"params": {"t": 5, "w": 10}, "mass_kg": 0.0027, "margins": {"sf": 3.3}},
+ "runs": [{"id": "r01", "params": {"t": 5, "w": 10}, "mass_kg": 0.0027, "values": {"sf": 3.3}, "margins": {"sf": 2.2}, "feasible": true, "rc": 0, "level": "coarse"}],
+ "best": {"params": {"t": 3.4, "w": 10}, "mass_kg": 0.001836, "mass_change_pct": -32, "values": {"sf": 1.53},
           "margins": {"sf": 1.02}, "converged": true, "level": "fine"},
  "confirm_attempts": []
 }

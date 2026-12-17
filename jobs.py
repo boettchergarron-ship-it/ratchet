@@ -90,8 +90,9 @@ def main(argv):
         except (OSError, NameError): why = ""
         lead = (contract.refusal(pd) if chained else contract.REFUSED) if rc == 5 else "Run failed"  # "before any solve" only when nothing solved
         console.append_log(pd, f"{lead} (exit {rc}{', stage ' + stage if stage != 'engine' else ''})" + (f": {why}" if why else ""))
-    solved_setup(pd, rc)
-    keep_static(pd, args, rc)
+    if args[:1] != ["mesh"]:  # a mesh-only run solved nothing: the setup of the last result and its static copy stay as they are
+        solved_setup(pd, rc)
+        keep_static(pd, args, rc)
     if not (rc in (2, 5) and keep_prev(pd)): shutil.rmtree(pd / ".mcp" / "prev-pics", ignore_errors=True)
     if rc in (0, 1): contract.write_progress(pd, 100, "Done", "done")  # P1: the last write of a job
     else: contract.write_progress(pd, None, "Run failed", "failed")

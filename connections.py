@@ -7,6 +7,7 @@ distributing coupling is a weighted-average *EQUATION: translations hold the are
 rotation of the region about `at`. Reactions of such a coupling = sum of the RF of the region nodes. Units mm, N, MPa."""
 import re, math
 from collections import Counter
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 
 FACES = ((0, 1, 2), (0, 3, 1), (1, 3, 2), (2, 3, 0))  # C3D10 face k = 1..4 by corner nodes (same as engine.py)

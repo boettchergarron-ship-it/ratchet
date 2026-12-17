@@ -1,4 +1,1 @@
-{"t": "2026-11-28T15:12:00", "step": "setup", "msg": "Setup written: 3 load cases"}
-{"t": "2026-11-28T15:20:00", "step": "analysis", "msg": "Meshing coarse (184k nodes)"}
-{"t": "2026-11-28T15:33:00", "step": "analysis", "msg": "Coarse solve done, SF 1.62"}
-{"t": "2026-11-28T15:41:00", "step": "analysis", "msg": "Fine solve running"}
+{"t": "2026-11-28T15:12:00", "step": "brief", "msg": "Example brief saved. No model, setup or results ship with this example."}

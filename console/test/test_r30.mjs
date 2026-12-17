@@ -9,7 +9,7 @@ const app = readFileSync(new URL('./app.js', new URL('../static/', import.meta.u
 // F3: the part page's Results panel gives the fail advice (near-excluded singularity: "Widen BORE") for a FAIL
 const r = { pass: false, converged: false, change_pct: { verdict: 10.09 }, sf: { value: 18.7, required: 1.5, pass: true, exclude: ['BORE'], at: { xyz: [18, 80, 23], near_excluded: { region: 'BORE', name: 'BORE', gap_mm: 0.7, limit_mm: 1.5 } } } };
 assert.match(M.failAdvice(r, null, { regions: { BORE: { faces: [6] } }, criteria: { exclude: ['BORE'] } }), /0\.7 mm from the excluded region BORE.*Widen BORE/);
-assert.match(part, /const adv = failAdvice\(r, dfm, lastSetup\); if \(adv\) h \+= `<p class="sf-cap fail-advice">\$\{r\.converged === false \? [^/]*What to change: /);
+assert.match(part, /const adv = failAdviceList\(r, dfm, lastSetup\); if \(adv\.length\) h \+= `<div class="sf-cap fail-advice">\$\{r\.converged === false \? [\s\S]{0,200}What to change:/);
 
 // F4: a queued solve reads queued in the Results panel and the Details progress, not "Solving" or "Running for"
 assert.equal(M.queuedText(101), "Queued behind another part's run for 1 min 41 s: this solve starts when that run ends. Results appear here when it finishes.");
@@ -22,7 +22,7 @@ for (const t of [M.waitText(101), M.waitText(NaN), M.waitText(7, { limit_min: 30
 assert.equal(M.waitText(101), "Now waiting in the queue: another part's run must finish first. Waiting for 1 min 41 s.");
 assert.equal(M.waitText(NaN), "Now waiting in the queue: another part's run must finish first.");
 assert.match(M.waitText(7, { limit_min: 30, head_min: 4 }), /Waiting for 7 s\. The run ahead has held the queue for 4 min; a run is stopped at its 30 min time limit\.$/);
-assert.match(part, /sp\.textContent = svQ \? queuedText\(el, sv\.queue, exp\) :/);
+assert.match(part, /if \(sp\) sp\.textContent = r\.long;/);
 
 // F5: the home row names the unconverged mesh beside the DFM failure
 assert.match(app, /`Fail \(\$\{p\.res_pass === false && p\.res_why \? `\$\{p\.res_why\}; ` : ''\}DFM/);

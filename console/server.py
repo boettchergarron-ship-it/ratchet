@@ -29,6 +29,8 @@ import contract
 import oskit
 import referrals
 
+AI_NAME = "your AI"   # the one name of the AI helper in user-visible text (static/names.js has the same two constants)
+AI_NAME_CAP = "Your AI"
 HERE = Path(__file__).resolve().parent
 APP_DIR = HERE.parent
 STATIC = HERE / "static"
@@ -110,6 +112,26 @@ def read_memo():
     prev = getattr(_MEMO, "d", None); _MEMO.d = {}
     try: yield
     finally: _MEMO.d = prev
+
+
+TAIL_BYTES = 128 * 1024
+
+
+def tail_text(path, n=TAIL_BYTES):
+    """The last n bytes of a run's output file as text ("" when unreadable), read once per request (read_memo). A running solve's
+    output grows by megabytes; the status reads (newest [step] line, queue lines) need only its end, and the parts list reads
+    it for every running or queued part on every poll, so reading it whole made that list take over 30 s while a solve ran."""
+    d = getattr(_MEMO, "d", None); key = ("tail", str(path), n)
+    if d is not None and key in d: return d[key]
+    text = ""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2); size = f.tell(); f.seek(max(0, size - n))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        pass
+    if d is not None: d[key] = text
+    return text
 
 
 def read_file(path, errors="strict"):
@@ -383,21 +405,50 @@ def queue_info():
     try: t = float(Path(str(oskit.lock_path()) + ".run").read_text().strip())
     except (OSError, ValueError): return q
     holder = queue_holder(t)
-    return {**q, "head_min": max(0, int((time.time() - t) // 60)), **({"part": holder} if holder else {})}
+    return {**q, "since": t, "head_min": max(0, int((time.time() - t) // 60)), **({"part": holder} if holder else {"outside": True})}
+
+
+def _ts(v):
+    """Parse an ISO timestamp string to a UTC-comparable float epoch, or None."""
+    if not isinstance(v, str) or not v.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(v)
+        return dt.timestamp()
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def iso_gt(a, b):
+    """True when ISO timestamp a is strictly newer than b (parsed when possible; falls back to string compare)."""
+    if not a:
+        return False
+    if not b:
+        return True
+    ta, tb = _ts(a), _ts(b)
+    if ta is not None and tb is not None:
+        return ta > tb
+    return str(a) > str(b)
 
 
 def queue_holder(t):
-    """The console part whose run holds the queue, named from the lock's start time t: the latest console solve that started at or
-    before t and is not itself waiting in the queue (a heuristic: the lock file holds no part). None when no part matches."""
+    """The console part whose run holds the queue, named from the lock's start time t: the latest console solve, mesh build, or MCP
+    job that started at or before t and is not itself waiting in the queue (or still starting). None when no part matches."""
     best = None
     for pd in (PARTS.iterdir() if PARTS.is_dir() else []):
-        s = rj(pd / ".console" / "solve.json")
-        if not isinstance(s, dict) or s.get("state") != "running" or not s.get("at"):
-            continue
-        try: st = datetime.fromisoformat(s["at"]).timestamp()
-        except (ValueError, TypeError): continue
-        out = read_file(pd / ".console" / "solve.out", "replace") or ""
-        if st <= t + 5 and out.rfind(contract.QUEUE_WAIT) <= out.rfind(contract.QUEUE_TURN) and (best is None or st > best[0]):
+        for fname in ("solve.json", "meshrun.json"):
+            s = rj(pd / ".console" / fname)
+            if not isinstance(s, dict) or s.get("state") != "running" or not s.get("at"):
+                continue
+            try: st = datetime.fromisoformat(s["at"]).timestamp()
+            except (ValueError, TypeError): continue
+            out = tail_text(pd / ".console" / "solve.out")
+            if st <= t + 5 and out.rfind(contract.QUEUE_WAIT) <= out.rfind(contract.QUEUE_TURN) and (best is None or st > best[0]):
+                best = (st, pd.name)
+    for pd in (PARTS.iterdir() if PARTS.is_dir() else []):  # an AI's job holds the same queue
+        j, mj = rj(pd / ".mcp" / "job.json"), mcp_job(pd)
+        st = j.get("started") if isinstance(j, dict) else None
+        if mj and mj[0] == "running" and worker_answered(pd, pd / ".mcp" / "engine.out") and isinstance(st, (int, float)) and st <= t + 5 and (best is None or st > best[0]):
             best = (st, pd.name)
     return best[1] if best else None
 
@@ -431,8 +482,30 @@ def mcp_job(pd):
     if rc is not None:
         at = datetime.fromtimestamp((m / "rc").stat().st_mtime).astimezone().isoformat(timespec="seconds")
         return ("done" if rc in (0, 1) else "failed"), at
-    out = (m / "engine.out").read_text(encoding="utf-8", errors="replace") if (m / "engine.out").is_file() else ""
+    out = tail_text(m / "engine.out")
     return ("queued" if out.rfind(contract.QUEUE_WAIT) > out.rfind(contract.QUEUE_TURN) else "running"), ""
+
+
+ENGINE_LINE = re.compile(r"^\[(queue|cad|faces|setup|mesh|fea|results|viz)\]", re.M)
+
+
+def worker_answered(pd, out_file):
+    """The one proof that a run's worker is alive and past the queue, read from the run itself, never from a clock: the worker's own
+    state write (jobs.py writes .mcp/progress.json when it leaves the queue; every launch clears the last run's file first, so a file is
+    this run's), or any line the engine printed to out_file. A run with neither is "Starting". It ends the moment the worker writes progress,
+    for every run kind: a console full / coarse / mesh run, an AI job, a topology chain, and a frame job (which has no queue and prints no line)."""
+    return (pd / ".mcp" / "progress.json").is_file() or (out_file.is_file() and bool(ENGINE_LINE.search(tail_text(out_file))))
+
+
+def run_phase(pd):
+    """starting | queued | running while the part has a run in flight (a console solve or mesh build, or an AI job), else None. The one
+    place that tells the three apart: the status the API serves (queue_state), the parts list (phase) and job_status read it."""
+    s = solve_state(pd)
+    if isinstance(s, dict) and s.get("state") == "running":
+        return "queued" if s.get("queued") else "starting" if s.get("starting") else "running"
+    mj = mcp_job(pd)
+    if not mj or mj[0] not in ("queued", "running"): return None
+    return "queued" if mj[0] == "queued" else "running" if worker_answered(pd, pd / ".mcp" / "engine.out") else "starting"
 
 
 def queue_of(pd):
@@ -442,7 +515,8 @@ def queue_of(pd):
     mj = mcp_job(pd)
     if not mj: return None
     if mj[0] == "queued": return "queued"
-    out = (pd / ".mcp" / "engine.out").read_text(encoding="utf-8", errors="replace") if (pd / ".mcp" / "engine.out").is_file() else ""
+    if mj[0] == "running" and not worker_answered(pd, pd / ".mcp" / "engine.out"): return "starting"  # submitted, the worker has not answered yet
+    out = tail_text(pd / ".mcp" / "engine.out")
     if mj[0] == "stopped" and out.rfind(contract.QUEUE_WAIT) > out.rfind(contract.QUEUE_TURN): return "stopped-in-queue"
     return "started"
 
@@ -487,10 +561,10 @@ def job_status_body(pd, st):
         # a run that gave no result with the earlier one kept (kept-prev) is failed, as list_parts and the part header say, even when the agent's
         # status says done at the gate; a newer agent status ("running" at a later gate) still wins below
         # the agent marking the part done (gate done) AFTER that failed run is the agent accepting the kept result: Done wins then
-        if state == "failed" and st.get("state") == "done" and (pd / ".mcp" / "kept-prev").exists() and not (st.get("gate") == "done" and str(st.get("updated") or "") > str(at)):
+        if state == "failed" and st.get("state") == "done" and (pd / ".mcp" / "kept-prev").exists() and not (st.get("gate") == "done" and iso_gt(st.get("updated"), at)):
             return {**st, "state": "failed", **({"cause": c} if (c := mcp_fail_note(pd)) else {})}
         # an ended job wins only over a status set before it ended: set_status after the job (e.g. report) is the agent at work
-        if str(at) > str(st.get("updated") or ""):
+        if iso_gt(at, st.get("updated")):
             return {**st, "state": state, "updated": at, **({"cause": "The job was stopped before it finished (Stop job or cancel_job)."} if state == "stopped" else {}),
                     **({"cause": c} if state == "failed" and (c := mcp_fail_note(pd)) else {}),  # the Solve error box names the cause, not the agent's last status
                     # the run is done but the agent, which was at work, has not moved the part on yet: the console says Agent working at this gate, not "Done at X"
@@ -504,7 +578,7 @@ def job_status_body(pd, st):
         if isinstance(s, dict) and s.get("queued"): return {**st, "state": "queued", "queue": queue_info()}  # a console solve waiting for the engine
         return st if (isinstance(s, dict) and s.get("state") == "running") or (mj and mj[0] in ("queued", "running")) else {**st, "agent": True}
     at = s.get("end") or s.get("at") or ""
-    if not at or str(at) <= str(st.get("updated") or ""):
+    if not at or not iso_gt(at, st.get("updated")):
         return {**st, "agent": True}
     return {**st, "state": s["state"], "updated": at, **({"agent": True} if s["state"] == "done" else {})}
 
@@ -518,11 +592,18 @@ def summary(pd):
             "archived": (pd / ".console" / "archived").exists(), "needs_rerun": consistency(own_results(pd)) is not None,
             # the console's re-run request is a pending Note: home says "Re-run requested" until the AI answers it
             "rerun_requested": any(n.get("status") == "pending" and str(n.get("text", "")).startswith("Re-run request from the console:") for n in notes_with_status(pd)),
+            "phase": run_phase(pd),  # starting | queued | running | None: the one function every count and filter of parts by run state reads
             "by": brief.get("by", ""),  # "user" = New part form, "mcp" = the user's AI
             "sample": bool(brief.get("sample")),  # a seeded example, not the user's own work
             "make": referrals.options(pd),  # where the part can be made: process, files, vendors and the disclosure line
             "kept_prev": (pd / ".mcp" / "kept-prev").exists() and own_results(pd) is not None,
             **verdict_summary(pd), **solve_summary(pd, st, brief)}
+    # a console solve that is queued or running with no gate set is the Analysis step (gate_of's rule for an agent job), not Requirements
+    if row["state"] in ("queued", "running") and row.get("solving", row["state"] == "queued") and not gate_of(pd, st):
+        row["gate"] = "analysis"
+    # solved by hand: no agent ever set a gate, so there is no step it stopped at. The finished part sits at Done, not at the Brief default
+    if row["state"] == "done" and not gate_of(pd, st):
+        row["gate"] = "done"
     return {**row, **detail_fields(pd, row["state"])}
 
 
@@ -539,7 +620,7 @@ def detail_fields(pd, state):
             if not isinstance(l, dict):
                 continue
             m = str(l.get("msg") or "")
-            if re.match(r"solve started", m, re.I) or (l.get("step") == "setup" and re.match(r"read ", m, re.I)):
+            if re.match(r"(solve|mesh build) started", m, re.I) or (l.get("step") == "setup" and re.match(r"read ", m, re.I)):
                 at = l.get("t") or at  # the newest run start in the feed: the run that failed
         out.update(solve_msg=str(s.get("msg") or "") if isinstance(s, dict) else "", solve_code=(s or {}).get("code") if isinstance(s, dict) else None, solve_limit=(s or {}).get("limit") if isinstance(s, dict) else None, run_at=at)
     if state == "done":
@@ -548,9 +629,14 @@ def detail_fields(pd, state):
         sf = R.get("sf") if isinstance(R.get("sf"), dict) else {}
         has_model = bool(rj(pd / "cad" / "props.json") or rj(pd / "cad" / "faces.json") or is_frame(pd) or R.get("analysis") == "frame")
         # sfMissing: a static run with no safety factor, no fatigue and no checks is unverified
-        no_sf = R.get("analysis") == "static" and not isinstance(sf.get("value"), (int, float)) and not R.get("fatigue") and not R.get("checks")
+        no_sf = R.get("analysis") == "static" and not isinstance(sf.get("value"), (int, float)) and not R.get("fatigue") and not _judged(R)
         out.update(no_model=not has_model, no_sf=bool(no_sf))
     return out
+
+
+def _judged(R):
+    """The analytical checks of a result that were compared (pass null = the setup changed since the hand calc: shown, never judged; fea-model.js judgedChecks)."""
+    return [c for c in R.get("checks") or [] if c.get("pass") is not None]
 
 
 def verdict_summary(pd):
@@ -615,7 +701,7 @@ def sf_missing(R):
     """A static result that judged nothing (no SF, fatigue, layer or analytical check) and so reads 'SF NOT COMPUTED', never PASS (fea-model.js sfMissing)."""
     R = R or {}
     return bool(R.get("sf_missing")) or (R.get("pass") is True and (R.get("analysis") or "static") == "static" and not isinstance((R.get("sf") or {}).get("value"), (int, float))
-                                          and not R.get("fatigue") and not R.get("fdm") and not R.get("checks"))
+                                          and not R.get("fatigue") and not R.get("fdm") and not _judged(R))
 
 
 def dfm_why(d):
@@ -721,7 +807,7 @@ def solve_tol(pd):
 
 
 NOT_PROVEN_BY = {None: "Not proven yet: refine the mesh", "pass_cap": "Not proven yet: refine the mesh", "node_limit": "Not proven yet: node limit reached",
-                 "singular": "Not proven yet: singular peak", "stalled": "Not proven yet: result still changing"}  # the same four strings as console/static/status.js notProven(stop)
+                 "singular": "Not proven yet: the peak keeps growing as the mesh gets finer", "stalled": "Not proven yet: result still changing"}  # the same four strings as console/static/status.js notProven(stop)
 
 
 def not_proven(R):
@@ -737,7 +823,9 @@ def mesh_passes_line(R):
     mp = (R or {}).get("mesh_passes") if isinstance((R or {}).get("mesh_passes"), dict) else {}
     ps = [q for q in mp.get("passes") or [] if isinstance(q, dict) and isinstance(q.get("fine_mm"), (int, float))]
     if len(ps) < 2: return ""
-    return f"Mesh refined by the engine: {len(ps)} passes, element size " + ", then ".join(f"{q['fine_mm']:.3g} mm" for q in ps) + (" (proven)" if mp.get("proven") else "")
+    line = f"Mesh refined by the engine: {len(ps)} passes, element size " + ", then ".join(f"{q['fine_mm']:.3g} mm" for q in ps) + (" (proven)" if mp.get("proven") else "")
+    own = mp.get("start_size_mm")
+    return line + (f"; these are the finer mesh of each pass, smaller than your Element size of {own:.3g} mm" if isinstance(own, (int, float)) and ps[0]["fine_mm"] < own else "")
 
 
 def check_fail_msg(R, tol_pct=2):
@@ -757,8 +845,28 @@ def check_fail_msg(R, tol_pct=2):
     return (not_proven(R).replace("\n", ". ") + ". " if R.get("converged") is False else "") + "Solved, but a check failed: " + ("; ".join(w) or "the engine judged the result FAIL")
 
 
+# A mesh-only build ("Build mesh") has its own record, .console/meshrun.json: written by start_solve and its watcher and stop_solve, read by
+# mesh_run_state, cleared by the next solve. It never touches solve.json, so no mesh outcome (built, failed, stopped) changes what the page says about the last solve.
+def run_file(pd, mode):
+    return pd / ".console" / ("meshrun.json" if mode == "mesh" else "solve.json")
+
+
+def mesh_run_live(pd):
+    mr = rj(run_file(pd, "mesh"))
+    return mr if isinstance(mr, dict) and mr.get("state") == "running" and (_alive(SOLVES, pd.name) or SOLVE_WATCH.get(pd.name, threading.Thread()).is_alive()) else None
+
+
+def mesh_run_state(pd):
+    """The last mesh-only build that did not succeed ({state failed|stopped, ...}), else None. A built mesh is bundle.mesh; a running one is solve_state's active run."""
+    mr = rj(run_file(pd, "mesh"))
+    if not isinstance(mr, dict): return None
+    if mr.get("state") == "running" and not mesh_run_live(pd):
+        return {**mr, "state": "failed", "end": mr.get("end") or now(), "msg": "The server restarted during the mesh build."}
+    return mr if mr.get("state") in ("failed", "stopped") else None
+
+
 def solve_state(pd):
-    s = rj(pd / ".console" / "solve.json")
+    s = mesh_run_live(pd) or rj(pd / ".console" / "solve.json")  # a running mesh build is the active run; ended, it is not the solve's record
     # the engine can exit before its watcher thread writes the final state: only a solve with neither a live engine nor a live watcher was cut off by a restart
     if isinstance(s, dict) and s.get("state") == "running" and not _alive(SOLVES, pd.name) and not SOLVE_WATCH.get(pd.name, threading.Thread()).is_alive():
         return {**s, "state": "failed", "msg": "The server restarted during the solve."}
@@ -782,9 +890,11 @@ def solve_state(pd):
             pass
     if isinstance(s, dict) and (why := resolve_blocked(pd, s)):
         return {**s, "blocked": why}
-    if isinstance(s, dict) and s.get("state") == "running" and (pd / ".console" / "solve.out").is_file():
+    if isinstance(s, dict) and s.get("state") == "running" and s.get("by") != "agent":
         # engine.py prints "[step] [mesh level] ..." as it goes; the newest known step is the progress shown
-        out = (pd / ".console" / "solve.out").read_text(encoding="utf-8", errors="replace")
+        out = tail_text(pd / ".console" / "solve.out") if (pd / ".console" / "solve.out").is_file() else ""
+        if not worker_answered(pd, pd / ".console" / "solve.out"):
+            return {**s, "starting": True}  # the run was pressed but the engine has not answered (queued or running) yet: the first state, "Starting"
         if m := re.findall(r"^\[(queue|cad|faces|setup|mesh|fea|results|viz)\](?: \[(\w+))?", out, re.M):
             # waiting for another part's run (the engine lock): queued, not running, as job_status and list_parts say
             q = out.rfind(contract.QUEUE_WAIT) > out.rfind(contract.QUEUE_TURN) and m[-1][0] == "queue"
@@ -819,12 +929,14 @@ def resolve_blocked(pd, s):
     if geo:
         face = re.search(r"(?:surface|face) (\d+)", reason)
         if face:
-            return (f"Face {face.group(1)} crosses itself, a geometry problem. Mesh settings can't fix it. Ask your AI to fix face "
-                    f"{face.group(1)} in CAD and upload the new STEP (Copy for your AI).")
-        return "The geometry crosses itself, a geometry problem. Mesh settings can't fix it. Ask your AI to fix it in CAD and upload the new STEP (Copy for your AI)."
+            return (f"Face {face.group(1)} crosses itself, a geometry problem. Mesh settings can't fix it. Ask {AI_NAME} to fix face "
+                    f"{face.group(1)} in CAD and upload the new STEP (Copy for {AI_NAME}).")
+        return "The geometry crosses itself, a geometry problem. Mesh settings can't fix it. Ask " + AI_NAME + " to fix it in CAD and upload the new STEP (Copy for " + AI_NAME + ")."
     return (f"The mesher failed: {reason}. Load changes do not affect meshing; change the geometry or mesh settings.")
 
 
+TIMEOUT_RE = re.compile(r"timed out after \d+(?:\.\d+)? s")
+TIMEOUT_MSG = "The 3D model step timed out twice because the PC was busy. Nothing in your setup caused this: solve again in a moment."
 ENGINE_BUG = "Engine error, a bug on our side (not your setup or geometry): "
 GEOM_DEFECT = re.compile(r"self[- ]?intersect|crosses itself", re.I)
 
@@ -886,10 +998,10 @@ def agent_failed_run(pd, s):
     solve ended: Solution Information shows that run as failed, with its error line, not "not solved". s is the console solve record."""
     mj = mcp_job(pd)
     if not mj or mj[0] != "failed" or not mj[1]: return s
-    if isinstance(s, dict) and (s.get("state") == "running" or str(s.get("end") or s.get("at") or "") >= str(mj[1])): return s
+    if isinstance(s, dict) and (s.get("state") == "running" or not iso_gt(mj[1], s.get("end") or s.get("at"))): return s
     try: rc = int((pd / ".mcp" / "rc").read_text().strip())
     except (OSError, ValueError): rc = None
-    msg = mcp_fail_note(pd) or "Your AI's run failed; the Activity log has its error lines."
+    msg = mcp_fail_note(pd) or AI_NAME_CAP + "'s run failed; the Activity log has its error lines."
     try: nl_ = node_limit((pd / ".mcp" / "engine.out").read_text(encoding="utf-8", errors="replace")) if rc == 5 else {}
     except OSError: nl_ = {}
     return {"state": "failed", "by": "agent", "end": mj[1], "msg": (f"exit {rc}: " if rc is not None else "") + msg, **({"rc": rc} if rc is not None else {}), **nl_}  # a node-limit refusal reads as one, as a console solve's does
@@ -993,13 +1105,13 @@ def is_frame(pd):
     return (rj(pd / "setup.json", {}) or {}).get("analysis") == "frame" or (rj(pd / "brief.json", {}) or {}).get("objective") == "frame analysis"
 
 
-def geom_newer(pd, prev=False):
+def geom_newer(pd, prev=False, ref=None):
     """The geometry was changed after the shown results were written: True, False, or None when unknown.
     A frame's geometry is its setup (solve_frame writes both), so its results are never of an earlier geometry. A solid part's geometry
     is its sources: the uploaded inputs/part.step and the CAD script cad/part.py with cad/params.json. cad/part.step itself is rebuilt
-    from them by every inspect and solve, so its time says nothing."""
+    from them by every inspect and solve, so its time says nothing. ref: another file the geometry is compared with (the built mesh)."""
     if is_frame(pd): return False
-    rf = pd / ".mcp" / "prev-results.json" if prev else pd / "results.json"
+    rf = ref or (pd / ".mcp" / "prev-results.json" if prev else pd / "results.json")
     src = [f for f in (pd / "inputs" / "part.step", pd / "cad" / "part.py", pd / "cad" / "params.json") if f.is_file()]
     if not (rf.is_file() and src): return None
     return max(f.stat().st_mtime for f in src) > rf.stat().st_mtime + 1.0
@@ -1020,28 +1132,52 @@ def job_live(pd):
     return None
 
 
+def run_facts(pd, since):
+    """Facts of the run now in the engine, read from the part's own files (nothing forecast): the pass it is on, each finished pass
+    (mesh size, mesh points, seconds it took), and when the solver last wrote output (newest ccx file or log line), as epoch seconds."""
+    cur, done, t_prev = None, [], since
+    try: lines = (pd / "log.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError: lines = []
+    for ln in lines[-400:]:
+        try: e = json.loads(ln)
+        except ValueError: continue
+        if not isinstance(e, dict) or not isinstance(e.get("at"), (int, float)) or e["at"] < since - 1: continue
+        if e.get("ev") == "pass-start": cur = {"n": e.get("n"), "of": e.get("of"), "mesh_mm": e.get("mesh_mm"), "at": e["at"]}; t_prev = e["at"]
+        elif e.get("ev") == "pass-done": done.append({"n": e.get("n"), "of": e.get("of"), "mesh_mm": e.get("mesh_mm"), "nodes": e.get("nodes"), "took_s": max(0, round(e["at"] - t_prev))}); cur = None
+    newest = 0.0
+    for f in [pd / "log.jsonl", *pd.glob("fea/*/ccx.stdout.tmp"), *pd.glob("fea/*/*.sta")]:
+        try: newest = max(newest, f.stat().st_mtime)
+        except OSError: pass
+    return {"pass": cur, "passes": done, "output_at": newest if newest >= since else None}
+
+
 def progress_of(pd):
     """P4 "progress": the part's .mcp/progress.json (P1) plus elapsed_s while its job is queued or running, else None.
     Queued: a 0 percent line, "Queued: N job(s) ahead" (N = other parts' runs in the engine now). Running before the engine's first write: 0 percent."""
     live = job_live(pd)
     if not live: return None
-    job = rj(pd / ".mcp" / "job.json") or {}
+    mj = mcp_job(pd)
+    mcp_live = bool(mj and mj[0] in ("queued", "running"))
+    job = (rj(pd / ".mcp" / "job.json") or {}) if mcp_live else {}
     started = job.get("started") if isinstance(job.get("started"), (int, float)) else None
-    if started is None:  # a console solve has no job.json: its clock is solve.json's "at", never "now" (that read 0 s on every poll)
+    if started is None:  # a console solve or mesh build uses its own run record's "at", never a stale MCP job.json or "now"
         try: started = datetime.fromisoformat((solve_state(pd) or {}).get("at")).timestamp()
         except (TypeError, ValueError): started = time.time()
     if live == "queued":
-        ahead = sum(1 for d in (PARTS.iterdir() if PARTS.is_dir() else []) if d != pd and d.is_dir() and mcp_job(d) and mcp_job(d)[0] == "running")
-        p = {"pct": 0, "label": f"Queued: {ahead} job(s) ahead" if ahead else "Queued: waiting for the engine", "phase": "queued", "step": 0, "steps": 0, "started": started, "updated": started}
+        ahead = sum(1 for d in (PARTS.iterdir() if PARTS.is_dir() else []) if d != pd and d.is_dir() and run_phase(d) == "running")
+        qi = queue_info()  # who holds the engine and for how long, so a long wait says what it is waiting for
+        hold = f" behind {'part ' + qi['part'] if qi.get('part') else 'another run'}" + (f" (running {qi['head_min']} min)" if qi.get("head_min") is not None else "") if (qi.get("part") or qi.get("head_min") is not None) else ""
+        if qi.get("outside"): hold += ", which is not one of the parts listed here (another program or session on this PC)"
+        p = {"pct": 0, "label": (f"Queued: {ahead} job(s) ahead" if ahead else "Queued: waiting for the engine") + (hold + ". Stop cancels this run" if hold else ""), "phase": "queued", "step": 0, "steps": 0, "started": started, "updated": started}
     else:
         p = rj(pd / ".mcp" / "progress.json")
         # a progress file left by the previous run (finished, or older than this job) is not this run's progress
-        if isinstance(p, dict) and (p.get("phase") == "done" or (isinstance(p.get("updated"), (int, float)) and isinstance(job.get("started"), (int, float)) and p["updated"] < job["started"] - 1)):
+        if isinstance(p, dict) and (p.get("phase") == "done" or (isinstance(p.get("updated"), (int, float)) and isinstance(started, (int, float)) and p["updated"] < started - 1)):
             p = None
         if not isinstance(p, dict):
             p = {"pct": 0, "label": "Starting the run", "phase": "mesh", "step": 0, "steps": 0, "started": started, "updated": started}
         started = p.get("started") if isinstance(p.get("started"), (int, float)) else started
-    return {**p, "elapsed_s": max(0, round(time.time() - started))}
+    return {**p, **(run_facts(pd, started) if live == "running" else {}), "elapsed_s": max(0, round(time.time() - started))}
 
 
 def agent_of(pd):
@@ -1065,6 +1201,7 @@ def bundle(pd):
         res, have = prev, {p["name"] for p in pics}
         pics += sorted(({"name": p.name, "mtime": p.stat().st_mtime} for p in (pd / ".mcp" / "prev-pics").glob("*.png") if p.name not in have), key=lambda x: -x["mtime"])
     brief = rj(pd / "brief.json", {})
+    mesh_old = geom_newer(pd, ref=pd / ".console" / "mesh.json") is True  # the model (STEP, CAD script, parameters) changed after the mesh was built: that mesh is of an earlier model, never shown or reused
     b = {"part": pd.name, "brief": brief, "status": job_status(pd, rj(pd / "status.json", {})),
             "progress": progress_of(pd), "agent": agent_of(pd),  # P4: the job's progress while it runs, the AI's last tool call
             # the library keys the brief's and the setup's material names stand for (the MCP maps "steel" to A36 the same way)
@@ -1072,6 +1209,7 @@ def bundle(pd):
             "questions": get_questions(pd),
             "notes": notes_with_status(pd),
             "zip": [what.split(":")[0] for _, what in zip_contents([r for _, r in zip_files(pd)], (res or {}).get("analysis"))],
+            "zip_report": any(r == "report.md" for _, r in zip_files(pd)),  # the download's own answer: part.js says "no written report" only when the zip has none
             "make": referrals.options(pd),  # where the part can be made: process, files, vendors and the disclosure line
             "handcalc": rj(pd / "handcalc.json"), "results": res,
             # the static verdict an optimise run (topology) replaced in results.json: the Analysis step shows it, Optimize shows results
@@ -1079,22 +1217,26 @@ def bundle(pd):
             # when the shown results were written: a failed solve names the run it still shows
             "results_at": (datetime.fromtimestamp((pd / ".mcp" / "prev-results.json").stat().st_mtime).astimezone().isoformat(timespec="seconds") if prev is not None else results_at(pd)) if res is not None else None,
             "consistency": consistency(res),
-            "coarse": rj(pd / "fea" / "coarse" / "level.json"),
+            "coarse": rj(pd / "fea" / "coarse" / "level.json"), "mesh": None if mesh_old else rj(pd / ".console" / "mesh.json"), "mesh_geom_old": mesh_old,
             "size": rj(pd / "optimize" / "size.json"), "topo": rj(pd / "fea" / "topo" / "topo.json"),
             # a console-run extra analysis whose checkbox is unticked is hidden until the next solve removes it (shown_analysis)
             "analyses": {f.parent.name: rj(f) for f in sorted(pd.glob("analyses/*/results.json")) if shown_analysis(f.parent, brief)},
             "faces": rj(pd / "cad" / "faces.json") or [],
-            "setup": rj(pd / "setup.json"), "setup_ui": ui_setup(pd), "solve": solve_with_estimate(pd),
+            "setup": rj(pd / "setup.json"), "setup_ui": ui_setup(pd), "solve": solve_with_estimate(pd), "mesh_run": mesh_run_state(pd),  # the last failed or stopped mesh build, apart from the solve
             # the last MCP run refused the setup now in setup.json (not solved): the results shown are from the setup before it
             "setup_refused": setup_refused(pd),
             "report": rep.read_text(encoding="utf-8", errors="replace") if rep.is_file() else "",
             "props": rj(pd / "cad" / "props.json"), "cad_step": (pd / "cad" / "part.step").is_file(),
-            "cad_src": (pd / "cad" / "part.py").is_file(), "step_export": rj(pd / ".console" / "step-export.json"),
+            "cad_src": (pd / "cad" / "part.py").is_file(), "step_export": step_state(pd),
             "can_upload_step": can_upload_step(pd), "sample_geometry": is_sample(pd),
             "dfm": rj(pd / "dfm.json"), "recon": rj(pd / "recon.json"), "export_check": rj(pd / "export" / "check.json"),
             "exports": [{"path": f.relative_to(pd / "export").as_posix(), "bytes": f.stat().st_size}
                         for f in sorted(pd.glob("export/**/*")) if f.is_file()],
-            "pics": pics, "viz": [t for t in ("fine", "coarse", "topo", "cad") if (pd / "viz" / f"{t}.json").is_file()],
+            "pics": pics, "viz": [t for t in ("fine", "coarse", "topo", "mesh", "cad") if (pd / "viz" / f"{t}.json").is_file() and not (t == "mesh" and mesh_old)],
+            # when each 3D data file was last written: a solve rewrites viz/fine.json under the same name, so the page reloads the view when this changes
+            "viz_stamp": {f"{d}{t}": (pd / d / f"{t}.json").stat().st_mtime_ns
+                          for d in ["viz/"] + [f"analyses/{a.name}/viz/" for a in sorted((pd / "analyses").glob("*")) if a.is_dir()]
+                          for t in ("fine", "coarse", "topo", "mesh", "cad") if (pd / d / f"{t}.json").is_file() and not (t == "mesh" and mesh_old)},
             "extra_viz": [{"id": f"analyses/{a.name}/viz/{t}", "dir": f"analyses/{a.name}/viz/", "tag": t,
                            "label": f"{a.name.capitalize()} ({t})"}
                           for a in sorted(p for p in (pd / "analyses").glob("*") if p.is_dir() and shown_analysis(p, brief))
@@ -1112,8 +1254,17 @@ def bundle(pd):
             "frame": is_frame(pd),
             # mating parts uploaded (add_mating_part) but maybe not in setup.json yet: the Geometry tree lists them from the upload on
             "mating_uploads": sorted(f.stem for f in (pd / "inputs").glob("*.step") if f.stem != "part")}
+    # results written after the status was last set, on unchanged geometry (a console solve at an earlier gate) are current (status.js revStale)
+    if b["results_at"] and b["geom_newer"] is False and b["status"].get("updated") and iso_gt(b["results_at"], b["status"].get("updated")):
+        b["status"] = {**b["status"], "results_current": True}
     if res is None and results_mismatch(pd):
-        b.update(analyses={}, extra_viz=[], viz=[t for t in b["viz"] if t == "cad"])
+        b.update(analyses={}, extra_viz=[], viz=[t for t in b["viz"] if t in ("cad", "mesh")])
+        b["results_off"] = results_mismatch(pd)  # the report page says why it shows no current results
+        # a console edit of the setup put them out of date: the report page still shows them, marked as the previous setup's
+        mk, old, txt = rj(pd / ".console" / "setup-unsolved.json"), rj(pd / "results.json"), pd / "report.md"
+        if isinstance(mk, dict) and mk.get("own") and old:
+            b["earlier"] = {"results": old, "consistency": consistency(old),
+                            "report": txt.read_text(encoding="utf-8", errors="replace") if txt.is_file() else ""}
     return b
 
 
@@ -1210,7 +1361,7 @@ def deliverable(pd):
             arc = f"{pd.name}/{rel}"
             # identical STEP copies (part.step vs export/*.step) are stored once; other files keep every path
             # inputs/ always stays: cad/part.py and setup.json mating_parts name those paths
-            h = hashlib.sha256(f.read_bytes()).hexdigest() if f.suffix == ".step" and not rel.startswith("inputs/") else arc
+            h = hashlib.sha256(f.read_bytes()).hexdigest() if f.suffix.lower() in (".step", ".stp") and not rel.startswith("inputs/") else arc
             if arc not in seen and h not in seen:
                 seen.update((arc, h))
                 names.append(rel)
@@ -1481,7 +1632,7 @@ def add_note(part, body):
             rec["setup"] = setup
         wj(pd / f"notes/{nid}.json", rec)
         # a re-run request travels as a Note but is logged in the button's and header's words, never as "a note"
-        append_log(pd, "You asked your AI to re-run the analysis" if text.startswith("Re-run request from the console:")
+        append_log(pd, "You asked " + AI_NAME + " to re-run the analysis" if text.startswith("Re-run request from the console:")
                    else f"You added Note {nid}: {cut_words(text, 80)}", ev="note-added", note={"id": nid, "text": text[:20000], "reply": None})
     return 200, rec
 
@@ -1555,9 +1706,11 @@ STEP_JOBS = {}
 def build_error(pd, code, tail):
     """The 3D view alert for a failed build. An uploaded STEP part has no code of the user's own to debug, so no traceback."""
     uploaded = can_upload_step(pd)
+    if TIMEOUT_RE.search(tail):  # the PC was busy: the file is not at fault, and the build was already tried twice
+        return "The 3D model took too long to build because the PC was busy. Nothing is wrong with your file; try again in a moment."
     if "ModuleNotFoundError" in tail:
         return "Ratchet cannot build 3D models right now: its CAD library is not installed. Your part is saved." + (
-            " Try a sample bar (not your part) to practice Solve, or upload again later." if uploaded else "")
+            " Try a sample bar (not your part) to practice a Full check, or upload again later." if uploaded else "")
     if uploaded:
         return "Your STEP file did not build. Export one solid body as STEP (AP214 or AP242) and upload it again."
     return f"The CAD source did not build (exit {code}): {tail}"
@@ -1575,27 +1728,44 @@ def export_step(part):
             return 409, {"error": "A STEP build is already running for this part."}
         (pd / ".console").mkdir(exist_ok=True)
         rec = {"state": "running", "at": now()}
-        wj(pd / ".console" / "step-export.json", rec)
 
         def work():
             try:
-                r = subprocess.run([sys.executable, str(APP_DIR / "engine.py"), str(pd), "faces"], cwd=APP_DIR,
-                                   capture_output=True, text=True, timeout=300)
+                for attempt in (1, 2):  # a build step that timed out because the PC was busy is no fault of the file: it runs once more
+                    r = subprocess.run([sys.executable, str(APP_DIR / "engine.py"), str(pd), "faces"], cwd=APP_DIR,
+                                       capture_output=True, text=True, timeout=300)
+                    if r.returncode == 0 or attempt == 2 or not TIMEOUT_RE.search(r.stdout + r.stderr): break
+                    append_log(pd, "A build step timed out because the PC was busy; building once more", "cad")
                 ok = r.returncode == 0 and (pd / "cad" / "part.step").is_file()
                 tail = " | ".join((r.stdout + r.stderr).strip().splitlines()[-3:])[:300]
                 res = {"state": "done" if ok else "failed", "at": rec["at"], "end": now(),
                        "msg": "" if ok else build_error(pd, r.returncode, tail)}
                 if not ok:
-                    append_log(pd, f"build failed (exit {r.returncode}): {tail}", "cad")  # the detail stays in the log
+                    log("STEP build failed", part, f"exit {r.returncode}: {tail}")  # the detail stays in the server log; the page and the Activity log say it in words
             except (OSError, subprocess.TimeoutExpired) as e:
-                res = {"state": "failed", "at": rec["at"], "end": now(), "msg": "The STEP build could not run; try again."}
+                res = {"state": "failed", "at": rec["at"], "end": now(), "msg": "The 3D model took too long to build, so it was stopped. Nothing is wrong with your file; try again in a moment." if isinstance(e, subprocess.TimeoutExpired) else "The 3D model could not be built; try again."}
                 log("STEP build could not run", part, repr(e))
             wj(pd / ".console" / "step-export.json", res)
             append_log(pd, "STEP built from cad/part.py" if res["state"] == "done" else res["msg"], "cad")
         t = threading.Thread(target=work, daemon=True)
-        STEP_JOBS[part] = t
+        STEP_JOBS[part] = t  # registered before the record says running, so step_state never sees it ownerless
+        wj(pd / ".console" / "step-export.json", rec)
         t.start()
     return 200, rec
+
+
+def step_state(pd):
+    """The STEP build record. "running" with no live build behind it (the server restarted mid-build) is settled from the
+    files, so no page says "Building the 3D model" for ever."""
+    f = pd / ".console" / "step-export.json"
+    rec, t = rj(f), STEP_JOBS.get(pd.name)
+    if not isinstance(rec, dict) or rec.get("state") != "running" or (t and (t.ident is None or t.is_alive())):
+        return rec
+    rec = rj(f)  # a build that just ended has written its final record
+    if rec.get("state") != "running":
+        return rec
+    ok = (pd / "cad" / "part.step").is_file() and (pd / "cad" / "props.json").is_file()
+    return {**rec, "state": "done" if ok else "failed", "msg": "" if ok else "The 3D model build was interrupted. Upload the STEP file again."}
 
 
 STEP_STUB = 'from build123d import import_step\npart = import_step("../inputs/part.step")\n'  # cad/part.py of an uploaded part
@@ -1678,7 +1848,7 @@ def upload_step(part, data, block=""):
     block is "L,W,T" in mm when data is the console's own "Make a block by size" STEP."""
     pd = PARTS / part
     if not can_upload_step(pd):
-        return 409, {"error": "This part's CAD was made by your AI, so the console will not overwrite it."}
+        return 409, {"error": "This part's CAD was made by " + AI_NAME + ", so the console will not overwrite it."}
     if bad := step_error(data):
         return bad[0], {"error": bad[1][0].upper() + bad[1][1:] + "."}
     try:
@@ -1791,12 +1961,16 @@ def save_setup(part, body):
         return 400, {"error": "setup must be a JSON object under 200 kB"}
     if (bad := contract.formula_string(S)) is not None:  # the engine evaluates '=expr' strings: refused before the engine check runs
         return 422, {"errors": [f"string values starting with '=' are not allowed ({bad[:60]!r}); use numbers"]}
-    try:
-        r = subprocess.run([sys.executable, str(APP_DIR / "engine.py"), str(pd), "check"], cwd=APP_DIR, input=json.dumps(S),
-                           capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        log("setup check could not run", part, repr(e))
-        return 500, {"error": "the setup check could not run; try again"}
+    for attempt in (1, 2):  # a check that times out because the PC is busy is no fault of the user: it runs once more before they are told
+        try:
+            r = subprocess.run([sys.executable, str(APP_DIR / "engine.py"), str(pd), "check"], cwd=APP_DIR, input=json.dumps(S),
+                               capture_output=True, text=True, timeout=60)
+            break
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log("setup check could not run", part, repr(e))
+            if isinstance(e, subprocess.TimeoutExpired) and attempt == 1: continue
+            cause = "it did not finish in time because the PC is busy, for example with a solve" if isinstance(e, subprocess.TimeoutExpired) else f"the checker did not start ({e.strerror or type(e).__name__})"
+            return 500, {"error": f"The setup check could not run: {cause}. Your edit is kept in this browser and is tried again; or change a value to retry."}
     if r.returncode:
         errs = [l[7:] for l in r.stdout.splitlines() if l.startswith("ERROR: ")] or [" | ".join((r.stdout + r.stderr).strip().splitlines()[-3:])[:300] or f"check failed (exit {r.returncode})"]
         # an unfinished setup (no supports yet, e.g. before the CAD exists) still saves; only a solve needs it complete
@@ -1810,8 +1984,10 @@ def save_setup(part, body):
         f = pd / "setup.json"
         (pd / ".console").mkdir(exist_ok=True)
         prev = rj(f) if f.is_file() else None
+        had = own_results(pd) is not None  # the shown results were this part's before this edit
         if f.is_file():
             shutil.copyfile(f, pd / ".console" / "setup.prev.json")
+        contract.stamp_check_basis(S, prev)  # a hand-calc target remembers the loads it was computed for
         wj(f, S)
         # suppressed items never reach setup.json; the console keeps them beside it so a reload still lists them
         ui, uf = body.get("ui"), pd / ".console" / "setup-ui.json"
@@ -1826,9 +2002,10 @@ def save_setup(part, body):
         mk = pd / ".console" / "setup-unsolved.json"
         old = rj(mk) if mk.is_file() else None
         base = old.get("solved") if isinstance(old, dict) else solve_keys(prev)
-        if (pd / ".console" / "solve.json").is_file() and base != solve_keys(S):
-            wj(mk, {"at": now(), "solved": base})
-        elif old is not None and base is not None and base == solve_keys(S):
+        own = had or bool(isinstance(old, dict) and old.get("own"))
+        if ((pd / ".console" / "solve.json").is_file() or (had and results_mismatch(pd))) and base != solve_keys(S):
+            wj(mk, {"at": now(), "solved": base, "own": own})
+        elif old is not None and (base == solve_keys(S) if base is not None else not results_mismatch(pd)):
             mk.unlink(missing_ok=True)
         if isinstance(prev, dict) and prev.get("mesh") != S.get("mesh"):
             append_log(pd, "mesh settings changed from the console", "console")
@@ -1915,14 +2092,27 @@ def results_line(pd):
 
 def start_solve(part, body):
     """Run the saved setup.json (full or coarse) in the background through jobs.py, the same path as the MCP submit_job.
-    Status in .console/solve.json."""
+    Status in .console/solve.json; a mesh-only build's in .console/meshrun.json (run_file)."""
     pd = PARTS / part
     mode = body.get("mode", "full")
-    if mode not in ("full", "coarse"):
-        return 400, {"error": "mode must be full or coarse"}
-    sj, so = pd / ".console" / "solve.json", pd / ".console" / "solve.out"
+    if mode not in ("full", "coarse", "mesh"):
+        return 400, {"error": "mode must be full, coarse or mesh"}
+    sj, so = run_file(pd, mode), pd / ".console" / "solve.out"
+    cmd = [sys.executable, os.environ.get("SOLVE_ENGINE", str(APP_DIR / "jobs.py")), str(pd)] + ([] if mode == "full" else [mode])
     def work():
+        nonlocal proc
         rc = proc.wait()
+        # the engine's own build step timing out is the PC being busy, not the user's setup: the console runs it once more before it says so
+        if rc == 2 and so.is_file() and TIMEOUT_RE.search(so.read_text(encoding="utf-8", errors="replace")):
+            with LOCK:
+                if (rj(sj, {}) or {}).get("state") == "stopped": return
+                append_log(pd, "A step timed out because the PC was busy; running it once more", "console")
+                drop_run_lines(pd, n0)
+                (pd / ".mcp" / "progress.json").unlink(missing_ok=True)
+                with open(so, "wb") as out:
+                    proc = subprocess.Popen(cmd, cwd=APP_DIR, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **oskit.new_group())
+                SOLVES[part] = proc
+            rc = proc.wait()
         lines = [l for l in so.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()] if so.is_file() else []
         # the engine's node-limit refusal (engine.py cap_check) carries its numbers as fields: they go to solve.json as code and limit, and the words keep the rest
         nl_ = node_limit("\n".join(lines))
@@ -1931,7 +2121,7 @@ def start_solve(part, body):
         bug = rc == 2 and any("unexpected failure" in l for l in lines)
         pre = {5: f"{contract.REFUSED} (invalid setup or over the mesh node limit): ", 2: ENGINE_BUG if bug else "Solver or mesher failed: ", 1: "Solved, but a check failed: "}.get(rc, f"The solver exited with code {rc}: ")
         # a result is this part's only when its loads are the saved setup's; otherwise the run is a failure, never Done
-        off = (results_mismatch(pd) or material_mismatch(pd)) if rc in (0, 1) else None
+        off = (results_mismatch(pd) or material_mismatch(pd)) if rc in (0, 1) and mode != "mesh" else None  # a mesh-only run writes no result
         end_line = ""
         with LOCK:
             if (rj(sj, {}) or {}).get("state") == "stopped":
@@ -1943,13 +2133,19 @@ def start_solve(part, body):
             else:
                 # a failed check is stated from the stored result in words; raw engine stdout (key=value, another run's numbers) never reaches the feed
                 chk = check_fail_msg(rj(pd / "results.json"), solve_tol(pd)) if rc == 1 else ""  # every failed check, not only the SF
-                msg = "" if rc == 0 else (chk if chk else pre + " | ".join(lines[-3:]))[:400]
-                if c := consistency(own_results(pd)):  # an untrusted result is not plain "Solved": the status and feed say why
+                msg = "" if rc == 0 else (chk if chk else TIMEOUT_MSG if rc == 2 and TIMEOUT_RE.search("\n".join(lines)) else pre + " | ".join(lines[-3:]))[:400]
+                if c := (consistency(own_results(pd)) if mode != "mesh" else None):  # an untrusted result is not plain "Solved": the status and feed say why
                     msg = end_line = (f"Solved, but the result is inconsistent: verdict stress {c['verdict_mpa']:.4g} MPa vs results "
                                       f"{c['results_mpa']:.4g} MPa. Do not trust this verdict; check the setup and re-run.")
                 if run_lines_disagree(pd, n0):  # the engine's progress numbers are not the stored result's: they go
                     drop_run_lines(pd, n0)
-                if summ := results_line(pd):
+                if mode == "mesh":
+                    mi = rj(pd / "fea" / "mesh" / "mesh.json") if rc == 0 else None
+                    if isinstance(mi, dict):  # saved with the time it was built: the page reads it as "the built mesh" (bundle.mesh)
+                        mqw = queue_wait(pd, rec["at"])  # the build time is the time since the run left the queue; the wait is its own number
+                        wj(pd / ".console" / "mesh.json", {**mi, "at": now(), "took_s": max(1, round(time.time() - t0) - mqw), **({"queued_s": mqw} if mqw else {})})
+                        msg = end_line = f"Mesh built: {mi.get('elements', 0):,} elements, {mi.get('nodes', 0):,} nodes. Nothing was solved."
+                elif summ := results_line(pd):
                     append_log(pd, summ, "results")
             qw = queue_wait(pd, rec["at"])  # the queue wait is said apart from the run time, and kept out of the ETA ("took")
             res = {"state": "done" if rc in (0, 1) else "failed", "mode": mode, "at": rec["at"], "end": now(), "rc": rc, "msg": msg,
@@ -1957,29 +2153,54 @@ def start_solve(part, body):
                    **({"rejected": True} if rc == 5 else {}),  # exit 5: the setup was refused, so the saved setup is not a valid one (the tree marks it)
                    **({"queued_s": qw} if qw else {}),
                    "took": {**rec["took"], **({mode: max(1, round(time.time() - t0) - qw)} if rc in (0, 1) else {})}}
-            wj(sj, res)
-            if res["state"] == "done":
+            wj(sj, res)  # a solve's own record, or a mesh build's own record: the two never share a file
+            if res["state"] == "done" and mode != "mesh":
                 (pd / ".console" / "setup-unsolved.json").unlink(missing_ok=True)
             append_log(pd, end_line or res["msg"] or "solve finished", "console")
     with LOCK:
+        if mode == "mesh" and isinstance(body.get("mesh"), dict):
+            # Build mesh with mesh-only settings (e.g. while a bolt/load draft is unfinished): merge mesh-relevant keys without saving incomplete bcs/loads/connections
+            msz = body["mesh"].get("size_mm")
+            if not (isinstance(msz, (int, float)) and not isinstance(msz, bool) and msz > 0):
+                return 422, {"errors": ["Element size must be > 0"]}
+            base_su = rj(pd / "setup.json") if (pd / "setup.json").is_file() else {}
+            if not isinstance(base_su, dict): base_su = {}
+            merged = {**base_su}
+            merged.setdefault("analysis", "static")
+            for k_ in ("mesh", "material", "mating_parts", "shell", "regions"):
+                if k_ in body and body[k_] is not None:
+                    merged[k_] = body[k_]
+            if not isinstance(merged.get("material"), dict):
+                merged["material"] = {"name": "Structural Steel", "E_MPa": 200000, "nu": 0.3, "yield_MPa": 250, "density_t_mm3": 7.85e-9}
+            if not (pd / "setup.json").is_file() or merged != base_su:
+                wj(pd / "setup.json", merged)
         if not (pd / "setup.json").is_file():
             append_log(pd, "Solve not started: this part has no saved setup yet", "console")
             return 409, {"error": "This part has no saved setup yet. Save a setup first."}
-        if _alive(SOLVES, part):
+        mj_live = mcp_job(pd)
+        if _alive(SOLVES, part) or (mj_live and mj_live[0] in ("queued", "running")):
             append_log(pd, "Solve not started: a solve is already running for this part", "console")
             return 409, {"error": "A solve is already running for this part."}
         prior = rj(sj, {}) or {}
-        if why := resolve_blocked(pd, prior):
+        if why := resolve_blocked(pd, prior) or (resolve_blocked(pd, rj(run_file(pd, "full"), {}) or {}) if mode == "mesh" else None):
             append_log(pd, f"Solve not started: {why}", "console")
             return 409, {"error": why}
         (pd / ".console").mkdir(exist_ok=True)
-        # took: seconds of the last finished solve per mode, the time estimate for the next one
-        rec = {"state": "running", "mode": mode, "at": now(), "took": prior.get("took", {})}
+        prior_mesh_took = (rj(run_file(pd, "mesh"), {}) or {}).get("took") if mode != "mesh" else None
+        prior_full_took = (rj(run_file(pd, "full"), {}) or {}).get("took") if mode == "mesh" else None
+        (pd / ".mcp" / "progress.json").unlink(missing_ok=True)  # the last run's state write is not this run's proof that its worker answered (worker_answered)
+        if mode != "mesh": run_file(pd, "mesh").unlink(missing_ok=True)  # a later solve never shows an earlier mesh build's line
+        if (pd / "inputs" / "part.step").is_file() and not (pd / "cad" / "part.py").is_file():  # an uploaded STEP part's CAD source is the stub: the engine refuses a run without it (exit 5)
+            (pd / "cad").mkdir(exist_ok=True)
+            (pd / "cad" / "part.py").write_text(STEP_STUB)
+        # took: seconds of the last finished solve per mode, the time estimate for the next one (mesh duration kept in solve.json across meshrun unlinks)
+        took0 = {**(prior_full_took or {}), **(prior_mesh_took or {}), **(prior.get("took") or {})}
+        rec = {"state": "running", "mode": mode, "at": now(), "took": took0}
         t0 = time.time()
         n0 = len(log_rows(pd))  # the engine's feed lines start after this line
         try:
             with open(so, "wb") as out:
-                proc = subprocess.Popen([sys.executable, os.environ.get("SOLVE_ENGINE", str(APP_DIR / "jobs.py")), str(pd)] + ([] if mode == "full" else ["coarse"]), cwd=APP_DIR, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **oskit.new_group())
+                proc = subprocess.Popen(cmd, cwd=APP_DIR, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **oskit.new_group())
         except OSError as e:
             log("solver could not start", part, repr(e))
             msg = "The solver could not start; try again."
@@ -1989,7 +2210,7 @@ def start_solve(part, body):
         SOLVE_WATCH[part] = threading.Thread(target=work, daemon=True)
         SOLVE_WATCH[part].start()
         wj(sj, rec)  # written only once the engine and its watcher exist, so solve_state never sees "running" with neither (a bundle GET between Popen and here)
-        append_log(pd, f"solve started from the console ({mode}), engine {engine_name()}", "console")
+        append_log(pd, f"{'mesh build' if mode == 'mesh' else 'solve'} started from the console{'' if mode == 'mesh' else f' ({mode})'}, engine {engine_name()}", "console")
     return 200, rec
 
 
@@ -2045,12 +2266,14 @@ def stop_solve(part, body):
     pd = PARTS / part
     with LOCK:
         p = SOLVES.get(part)
-        if not (p and p.poll() is None):
+        watch_alive = SOLVE_WATCH.get(part, threading.Thread()).is_alive()
+        if not ((p and p.poll() is None) or watch_alive):
             r = stop_mcp_job(pd)
             return (200, r) if r else (409, {"error": "No solve is running for this part."})
-        sj = pd / ".console" / "solve.json"
-        wj(sj, {**(rj(sj, {}) or {}), "state": "stopped", "end": now(), "msg": "Stopped by you."})  # before the kill, so the watcher keeps it
-        oskit.kill_tree(p.pid)  # kills the job's whole tree: the solver, the mesher and a job waiting in the engine queue (which frees the queue)
+        sj = run_file(pd, "mesh" if mesh_run_live(pd) else "full")  # the record of the run that is running
+        wj(sj, {**(rj(sj, {}) or {}), "state": "stopped", "end": now(), "msg": "Stopped by you."})  # before the kill, so the watcher keeps it (also stops a retry between attempts)
+        if p and p.poll() is None:
+            oskit.kill_tree(p.pid)  # kills the job's whole tree: the solver, the mesher and a job waiting in the engine queue (which frees the queue)
         append_log(pd, "solve stopped by user", "console")
     return 200, {"stopped": True}
 

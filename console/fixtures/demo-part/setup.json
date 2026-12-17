@@ -1,0 +1,127 @@
+{
+ "analysis": "static",
+ "material": {
+  "name": "6061-T6",
+  "E_MPa": 68900,
+  "nu": 0.33,
+  "yield_MPa": 276,
+  "density_t_mm3": 2.7e-09
+ },
+ "mesh": {
+  "size_mm": 1,
+  "refine": 1.5
+ },
+ "regions": {
+  "ROOT": {
+   "faces": [
+    1
+   ]
+  },
+  "TIP": {
+   "faces": [
+    2
+   ]
+  },
+  "AWAY": {
+   "box": {
+    "x": [
+     2,
+     20
+    ]
+   }
+  },
+  "ZONE": {
+   "box": {
+    "x": [
+     0,
+     2
+    ]
+   }
+  }
+ },
+ "bcs": [
+  {
+   "region": "ROOT",
+   "dofs": [
+    1,
+    2,
+    3
+   ]
+  }
+ ],
+ "loads": [
+  {
+   "type": "force",
+   "region": "TIP",
+   "vector": [
+    0,
+    0,
+    -200
+   ]
+  }
+ ],
+ "probes": {
+  "tip_uz": {
+   "region": "TIP",
+   "field": "U",
+   "comp": "uz",
+   "reduce": "mean"
+  },
+  "vm_max": {
+   "region": "AWAY",
+   "field": "S",
+   "comp": "mises",
+   "reduce": "max"
+  }
+ },
+ "convergence": {
+  "probes": [
+   "tip_uz",
+   "vm_max"
+  ],
+  "tol_pct": 5
+ },
+ "criteria": {
+  "stress_probe": "vm_max",
+  "sf_required": 1.5,
+  "exclude": [
+   "ZONE"
+  ]
+ },
+ "checks": [
+  {
+   "probe": "tip_uz",
+   "target": -0.0743,
+   "tol_pct": 10,
+   "source": "FL^3/3EI",
+   "scales": "load",
+   "basis": {
+    "loads": [
+     {
+      "type": "force",
+      "region": "TIP",
+      "vector": [
+       0,
+       0,
+       -200
+      ]
+     }
+    ],
+    "bcs": [
+     {
+      "region": "ROOT",
+      "dofs": [
+       1,
+       2,
+       3
+      ]
+     }
+    ],
+    "material": {
+     "E_MPa": 68900,
+     "nu": 0.33
+    }
+   }
+  }
+ ]
+}

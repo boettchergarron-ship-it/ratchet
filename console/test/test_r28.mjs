@@ -19,7 +19,7 @@ assert.match(adv, /The mesh did not converge/, 'F2: refine advice kept');
 assert.match(adv, /\d(\.\d)? mm from the excluded region NUT_SEAT: .*singularity.*Widen NUT_SEAT/, 'F2: singularity advice: ' + adv);
 assert.ok(!/excluded region/.test(M.failAdvice({ ...r, sf: { ...r.sf, at: { xyz: [50, 50, 20] } } }, null, setup)), 'F2: a far peak gets no singularity line');
 assert.ok(!/excluded region/.test(M.failAdvice({ ...r, sf: { ...r.sf, at: { xyz: [5, 5, 1.85] } } })), 'F2: no setup and no engine near_excluded, no claim');
-assert.ok(report.includes('failAdvice(r, b.dfm, b.setup)') && fea.includes('M.failAdvice(results(), bundle?.dfm, bundle?.setup)'), 'F2: both callers pass the setup');
+assert.ok(report.includes('failAdviceList(r, b.dfm, b.setup)') && fea.includes('M.failAdviceList(results(), bundle?.dfm, bundle?.setup)'), 'F2: both callers pass the setup');
 
 // F6: a modal result's frequencies, sorted by mode, and its lowest
 const mr = { analysis: 'modal', levels: { coarse: { probes: { f1: 836 } }, fine: { probes: { f10: 2000, f2: 835.26, f1: 835.17, vm_max: 3 } } } };

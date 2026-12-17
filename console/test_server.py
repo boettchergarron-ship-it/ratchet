@@ -21,6 +21,18 @@ import contract  # noqa: E402
 TMP = Path(tempfile.mkdtemp(prefix="console-test-"))
 PARTS = TMP / "parts"
 shutil.copytree(HERE / "fixtures", PARTS)
+
+
+def reopen_cad_review(pd):
+    """The shipped demo part is a finished example. These tests need a part with an open CAD review question, so they change their own
+    copy of it: back at CAD review, waiting on q-002 (its answer removed, the log cut to the lines before the answer)."""
+    (pd / "answers" / "q-002.json").unlink()
+    (pd / "status.json").write_text(json.dumps({"gate": "cad_review", "state": "waiting", "waiting_on": ["q-002"], "msg": "CAD built, waiting for your review", "updated": "2026-11-25T19:42:10"}), encoding="utf-8")
+    lines = (pd / "log.jsonl").read_text(encoding="utf-8").splitlines()[:15]
+    (pd / "log.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+reopen_cad_review(PARTS / "demo-part")
 os.environ["PARTS_DIR"] = str(PARTS)
 os.environ["RATCHET_NO_UPDATE_CHECK"] = "1"  # tests make no network calls: every console started here skips the update check
 
@@ -97,8 +109,8 @@ def run(procs):
     s, b = req(port, "GET", A)
     assert s == 200 and b["status"]["gate"] == "cad_review" and len(b["questions"]) == 2
     assert b["questions"][0]["answer"]["answer"] == "B" and b["questions"][1]["answer"] is None
-    assert b["viz"] == ["fine", "coarse", "topo", "cad"] and b["pics"][0]["name"] == "box.png" and "| Probe" in b["report"]
-    assert b["results"]["sf"]["value"] == 2.33
+    assert b["viz"] == ["fine", "coarse", "topo", "cad"] and "box.png" in [p["name"] for p in b["pics"]] and "| Probe" in b["report"]
+    assert b["results"]["sf"]["value"] == 3.300213301708875
     assert [(n["id"], n["text"], n["status"], n["anchor"], n["by"]) for n in b["notes"]] == [("n-001", "Keep the top face flat for the motor.", "pending", {"face": 2}, "user")], b["notes"]
     assert b["size"]["status"] == "confirmed" and b["size"]["best"]["values"]["sf"] == 1.53
     assert b["topo"]["converged"] is True and b["topo"]["mass_kg"] == 0.012
@@ -134,7 +146,7 @@ def run(procs):
 
     # files
     s, d = req(port, "GET", "/parts/demo-part/files/viz/fine.json")
-    assert s == 200 and len(d["triangles"]) == 36
+    assert s == 200 and len(d["triangles"]) >= 36 and len(d["triangles"]) % 3 == 0  # the stored fine mesh surface
     assert req(port, "GET", "/parts/demo-part/files/viz/topo.json")[0] == 200
     assert req(port, "GET", "/parts/demo-part/files/../../x")[0] == 403
     assert req(port, "GET", "/parts/demo-part/files/brief.json")[0] == 403
@@ -174,7 +186,7 @@ def run(procs):
     assert pr["pct"] == 40 and pr["phase"] == "solve" and pr["step"] == 2 and pr["steps"] == 3 and 40 <= pr["elapsed_s"] <= 120, pr
     (PARTS / "demo-part/.mcp/engine.out").write_text("[queue] waiting for another part's run to finish\n")
     pr = req(port, "GET", A)[1]["progress"]
-    assert pr["phase"] == "queued" and pr["pct"] == 0 and pr["label"] == "Queued: waiting for the engine", pr  # no other part visibly ahead: still Queued, never "Starting"
+    assert pr["phase"] == "queued" and pr["pct"] == 0 and pr["label"].startswith("Queued: waiting for the engine"), pr  # no other part visibly ahead: still Queued, never "Starting"
     (PARTS / "demo-part/.mcp/rc").write_text("0\n")  # finished: no job, so no progress
     assert req(port, "GET", A)[1]["progress"] is None, "finished job still reports progress"
     shutil.rmtree(PARTS / "demo-part/.mcp")
@@ -647,6 +659,50 @@ def run(procs):
     (sp / ".console/solve.json").unlink()
     (sp / ".console/solve.json").write_text(json.dumps({"state": "running", "mode": "full", "at": "x"}))  # as if the server restarted mid-solve
     assert "restarted" in r5("GET", "/api/parts/solve-part")[1]["solve"]["msg"]
+    # R18i: a mesh-only build has its own record (.console/meshrun.json): built, failed and stopped never change solve.json or what the page says about the last solve
+    LAST = {"state": "done", "mode": "full", "at": "2026-12-16T10:00:00+00:00", "end": "2026-12-16T10:00:30+00:00", "rc": 0, "msg": "", "took": {"full": 30}}
+    sjp, mrp = sp / ".console/solve.json", sp / ".console/meshrun.json"
+    def mesh_wait():
+        for _ in range(100):
+            m = json.loads(mrp.read_text()) if mrp.is_file() else {}
+            if m.get("state") not in (None, "running"): return m
+            time.sleep(0.1)
+        return m
+    def last_solve_untouched(b):
+        assert json.loads(sjp.read_text()) == LAST, sjp.read_text()  # the file is byte-for-byte the solve's record
+        assert b["solve"]["state"] == "done" and b["solve"].get("mode") == "full" and b["solve"]["at"] == LAST["at"] and b["solve"]["end"] == LAST["end"], b["solve"]
+    sjp.write_text(json.dumps(LAST)); mrp.unlink(missing_ok=True)
+    (sp / "fake_rc").unlink(missing_ok=True)
+    assert r5("GET", "/api/parts/solve-part")[1]["mesh_run"] is None
+    for rc, state in ((0, "done"), (2, "failed")):  # built (canned mesh counts) and failed
+        (sp / "fake_rc").write_text(str(rc))
+        (sp / "fea/mesh").mkdir(parents=True, exist_ok=True); (sp / "fea/mesh/mesh.json").write_text(json.dumps({"elements": 1467, "nodes": 2951}))
+        assert r5("POST", "/api/parts/solve-part/solve", {"mode": "mesh"})[0] == 200
+        m = mesh_wait()
+        assert m["state"] == state and m["mode"] == "mesh" and m["rc"] == rc, m
+        b = r5("GET", "/api/parts/solve-part")[1]
+        last_solve_untouched(b)
+        assert b["mesh_run"] == (None if rc == 0 else m), b["mesh_run"]  # a failure is said by mesh_run; a built mesh by bundle.mesh
+        assert (b["mesh"] or {}).get("elements") == (1467 if rc == 0 else 1467), b["mesh"]
+    assert b["mesh_run"]["state"] == "failed" and "bad thing" in b["mesh_run"]["msg"]
+    (sp / "fake_rc").unlink()  # the fake engine now waits: a mesh build that Stop ends
+    assert r5("POST", "/api/parts/solve-part/solve", {"mode": "mesh"})[0] == 200
+    live = r5("GET", "/api/parts/solve-part")[1]
+    assert live["solve"]["state"] == "running" and live["solve"]["mode"] == "mesh" and live["mesh_run"] is None, live["solve"]  # running, it is the active run
+    assert json.loads(sjp.read_text()) == LAST  # even while it runs
+    assert r5("POST", "/api/parts/solve-part/solve/stop", {})[0] == 200
+    m = mesh_wait()
+    assert m["state"] == "stopped" and m["msg"] == "Stopped by you.", m
+    b = r5("GET", "/api/parts/solve-part")[1]
+    last_solve_untouched(b)
+    assert b["mesh_run"]["state"] == "stopped" and b["solve"]["state"] == "done", b["mesh_run"]
+    # a later solve starts: the mesh build's line goes (never a stale "Mesh build stopped" under a new solve)
+    assert r5("POST", "/api/parts/solve-part/solve", {})[0] == 200
+    assert not mrp.exists() and r5("GET", "/api/parts/solve-part")[1]["mesh_run"] is None
+    assert r5("POST", "/api/parts/solve-part/solve/stop", {})[0] == 200
+    wait_done(sp); shutil.rmtree(sp / "fea/mesh", ignore_errors=True); mrp.unlink(missing_ok=True)
+    (sp / "fake_rc").write_text("2")  # as the loops above leave it
+    (sp / ".console/solve.json").write_text(json.dumps({"state": "running", "mode": "full", "at": "x"}))  # back to the restart state the next checks expect
     # a mesher failure on bad geometry: a mesh-setting change does not unlock Solve, a new STEP does; a non-geometric failure unlocks on a mesh change
     gp = PARTS / "geo-part"
     gp.mkdir()

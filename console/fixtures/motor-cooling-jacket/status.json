@@ -1,7 +1,7 @@
 {
- "gate": "done",
- "state": "done",
+ "gate": "brief",
+ "state": "new",
  "waiting_on": [],
- "msg": "Signed off: 106.0 g, SF 4.6",
- "updated": "2026-11-24T18:02:00"
+ "msg": "Example with a brief only: no 3D model, setup or results ship with it",
+ "updated": "2026-11-24T16:40:00"
 }

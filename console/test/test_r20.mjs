@@ -45,5 +45,5 @@ assert.match(part, /if \(!r && !stopNoneSeen\)/);
 assert.match(fea, /M\.startsUnscoped\(a\.slice\(7\)\) \? \[\] : undefined/);
 // F10: the report summary leads with the verdict and names a buckling run's governing factor
 assert.match(rjs, /Buckling factor \(lowest positive\)/);
-assert.match(rjs, /rows\.unshift\(\['Overall', sfMissing\(r\)/);
+assert.ok(!/rows\.unshift\(\['Overall'/.test(rjs));   // R21b UX-1022: the banner carries the verdict; no Overall row repeats it
 console.log('PASS test_r20.mjs');

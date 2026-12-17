@@ -5,7 +5,7 @@
  "material": "6061-T6",
  "process": "CNC milled",
  "objective": "min mass",
- "load_cases": "500 N down at the tip",
+ "load_cases": "200 N down at the tip",
  "sf_required": 1.5,
  "mounting_interface": "inputs/mount.step",
  "mating_parts": [],

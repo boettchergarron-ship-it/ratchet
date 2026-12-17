@@ -5,6 +5,9 @@ Run from the repository folder:  pixi run test   (or: python run_tests.py)
   functions and no top-level sys.exit / __main__ block (it would do nothing as a script) goes through pytest, because
   files that call sys.exit at import break pytest collection.
 - console/test/*.mjs, bridge/test_bridge.js, bridge-onshape/test_bridge.js: with node
+- tests/test_part_layout.py and tests/test_part_text.py open the console in a browser and need Playwright, which is not
+  in the pixi environment. Without it they are listed as SKIP and "not run", not as failed. Run them with a Python that
+  has pytest and playwright:  python -m pytest tests/test_part_layout.py tests/test_part_text.py
 - tests/test_bench.py (the long engine benchmark, about an hour) is skipped; run it with `pixi run bench`, or pass --bench here
 """
 import ast
@@ -41,13 +44,13 @@ def runs_as_script(path):
 def discover(with_bench=False):
     """Returns [(label, command)] for every test file, in a fixed order."""
     tests = []
-    for path in sorted((APP / "tests").glob("test_*.py")) + [APP / "console" / "test_server.py"]:
+    for path in sorted((APP / "tests").glob("test_*.py")) + [APP / "console" / "test_server.py", APP / "console" / "test_examples.py"]:
         if path.name in LONG and not with_bench:
             continue
         if runs_as_script(path):
             command = [sys.executable, str(path)]
         else:
-            command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(path)]
+            command = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", str(path)]
         tests.append((path.relative_to(APP).as_posix(), command))
     node_tests = sorted((APP / "console" / "test").glob("*.mjs"))
     node_tests += [APP / "bridge" / "test_bridge.js", APP / "bridge-onshape" / "test_bridge.js"]
@@ -64,8 +67,10 @@ def run_one(label, command, node):
     try:
         done = subprocess.run(command, cwd=APP, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=TIMEOUT_S)
-        output, ok = (done.stdout or "") + (done.stderr or ""), done.returncode == 0
-        status = "PASS" if ok else "FAIL"
+        output = (done.stdout or "") + (done.stderr or "")
+        # pytest exit 5 = no test ran: the whole file skipped itself (the browser tests do without Playwright)
+        not_run = done.returncode == 5 and "pytest" in command and "SKIPPED" in output
+        status = "PASS" if done.returncode == 0 else "SKIP" if not_run else "FAIL"
     except subprocess.TimeoutExpired as e:
         output = ((e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or ""))
         output += f"\ntimed out after {TIMEOUT_S} s"
@@ -92,8 +97,13 @@ def main():
     print("-" * (width + 20))
     for label, status, seconds, _ in results:
         print(f"{label:<{width}}  {status:<6}  {seconds:7.1f}")
-    failed = [label for label, status, *_ in results if status != "PASS"]
-    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed out of {len(results)} test files")
+    failed = [label for label, status, *_ in results if status == "FAIL"]
+    skipped = [(label, output) for label, status, _, output in results if status == "SKIP"]
+    ran = len(results) - len(skipped)
+    print(f"\n{ran - len(failed)} passed, {len(failed)} failed out of {ran} test files")
+    for label, output in skipped:
+        reason = next((line.split(": ", 1)[-1] for line in output.splitlines() if line.startswith("SKIPPED")), "skipped itself")
+        print(f"not run: {label} ({reason})")
     return 1 if failed else 0
 
 

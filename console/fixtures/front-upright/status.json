@@ -1,7 +1,7 @@
 {
- "gate": "analysis",
- "state": "running",
+ "gate": "brief",
+ "state": "new",
  "waiting_on": [],
- "msg": "Fine solve running",
- "updated": "2026-11-28T15:41:00"
+ "msg": "Example with a brief only: no 3D model, setup or results ship with it",
+ "updated": "2026-11-28T15:12:00"
 }

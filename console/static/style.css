@@ -603,17 +603,18 @@ form > .hint:first-child { margin: 0 0 12px; }
   white-space: nowrap;
 }
 .b-waiting, .b-topo { border-color: var(--amber-solid); }
-.b-running, .b-fix { border-color: var(--accent); }
+.b-running, .b-fix, .b-queued { border-color: var(--accent); }
 .b-failed, .b-load { border-color: var(--danger); }
 .b-done, .b-pass, .b-geom { border-color: var(--success); }
 /* status pills: 24px, dot + label, the dot and border carry the state colour */
-.badge.b-waiting, .badge.b-running, .badge.b-done, .badge.b-failed, .badge.b-stall { height: 24px; min-width: 64px; justify-content: center; gap: 6px; padding: 0 8px; }
-.badge.b-waiting::before, .badge.b-running::before, .badge.b-done::before, .badge.b-failed::before, .badge.b-stall::before {
+.badge.b-waiting, .badge.b-running, .badge.b-queued, .badge.b-done, .badge.b-pass, .badge.b-failed, .badge.b-stall { height: 24px; min-width: 64px; justify-content: center; gap: 6px; padding: 0 8px; }
+.badge.b-waiting::before, .badge.b-running::before, .badge.b-queued::before, .badge.b-done::before, .badge.b-pass::before, .badge.b-failed::before, .badge.b-stall::before {
   content: ""; width: 6px; height: 6px; border-radius: var(--radius-pill); flex: none;
 }
 .badge.b-waiting::before { background: var(--amber-solid); }
 .badge.b-running::before { background: var(--accent); animation: pill-pulse 1.6s ease-in-out 3; }
-.badge.b-done::before { background: var(--success); }
+.badge.b-queued::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }   /* waiting for the engine: a hollow dot, the Running dot filled */
+.badge.b-done::before, .badge.b-pass::before { background: var(--success); }
 .badge.b-failed::before { background: var(--danger); }
 /* Done with no safety factor, fatigue or checks: amber, not the green Done (home row and part header) */
 /* outlined, not filled, with a "!" instead of the dot: Waiting on you stays the solid amber bubble. Text and border use --badge-amber-text: 7:1+ on --surface in both themes */
@@ -673,8 +674,8 @@ summary {
   border-radius: var(--radius-sm);
 }
 summary::-webkit-details-marker { display: none; }
-:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group) > summary:hover { background: var(--hover); }
-:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group) > summary::before {
+:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group, details.lh-sec) > summary:hover { background: var(--hover); }
+:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group, details.lh-sec) > summary::before {
   content: "";
   flex: none;
   width: 8px;
@@ -685,7 +686,7 @@ summary::-webkit-details-marker { display: none; }
   transform: rotate(-45deg);
   transition: transform var(--ease);
 }
-:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group)[open] > summary::before { transform: rotate(45deg); }
+:where(details.report, details.prev, details.newpart, details.q.locked, details.topo-note, details.note-setup, details.vs-sec, details.an-group, details.lh-sec)[open] > summary::before { transform: rotate(45deg); }
 
 .topo-note { margin: var(--space-sm) 0 var(--space-md); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
 .topo-note > summary { padding: 4px 12px; font-size: 13px; font-weight: 500; color: var(--accent); }
@@ -1174,6 +1175,8 @@ summary::-webkit-details-marker { display: none; }
   font-weight: 600;
   line-height: 20px;
 }
+.verdict .vl { display: block; }
+abbr.gloss { text-decoration: underline dotted; cursor: help; }
 .verdict.pass { background: var(--success-soft); border-color: var(--success); color: var(--success); }
 .verdict.fail { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
 
@@ -1245,7 +1248,9 @@ details.report > .md, details.prev > .prevbody { padding: var(--space-md) 0; }
 details.prev > .prevbody > :first-child { margin-top: 0; }
 details.prev > .prevbody > :last-child { margin-bottom: 0; }
 
-.md h4 { font-size: 16px; margin: var(--space-md) 0 var(--space-xs); }
+/* the report type scale: section heading 16, sub-heading and body 14, captions 13 and under */
+.md h3 { font-size: 16px; line-height: 24px; margin: var(--space-lg) 0 var(--space-xs); }
+.md h4 { font-size: 14px; margin: var(--space-md) 0 var(--space-xs); }
 .md h5 { font-size: 14px; margin: var(--space-sm) 0 var(--space-xs); }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -1261,7 +1266,7 @@ details.prev > .prevbody > :last-child { margin-bottom: 0; }
 .md code { font-family: var(--font-mono); font-size: 13px; }
 .md p { margin: var(--space-sm) 0; }
 .md ul { margin: var(--space-sm) 0; padding-left: 20px; }
-.repimg { display: block; max-width: 100%; height: auto; margin: var(--space-sm) 0; border-radius: var(--radius-sm); }
+.repimg { display: block; max-width: 100%; height: auto; width: auto; margin: var(--space-sm) 0; border-radius: var(--radius-sm); }
 .repfig { display: block; }
 /* dark theme: the engine's plots are drawn on white paper; frame them as a paper print (warm tone, border) instead of a bare white slab */
 @media (prefers-color-scheme: dark) {
@@ -1312,9 +1317,13 @@ dialog {
 dialog::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
 dialog#stopdlg, dialog#blockdlg { width: min(92vw, 440px); }
 dialog#blockdlg h2 { margin-bottom: var(--space-sm); }
-dialog#blockdlg label { flex: 1 1 100px; }
+/* the three sizes sit side by side at their own height; the error and the one button row take the full width under them */
+dialog#blockdlg form[method="dialog"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; column-gap: var(--space-sm); }
+dialog#blockdlg label { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
 dialog#blockdlg input { width: 100%; }
-dialog#blockdlg .err { flex-basis: 100%; }
+dialog#blockdlg .err { grid-column: 1 / -1; margin: 0; }
+dialog#blockdlg .err:empty { display: none; }
+dialog#blockdlg .opts { grid-column: 1 / -1; }
 dialog#loophelp { width: min(92vw, 560px); }
 /* Close stays in view however far the dialog is scrolled */
 .lh-head { position: sticky; top: calc(-1 * var(--space-md)); z-index: 1; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); padding: var(--space-sm) 0; background: var(--surface); }
@@ -1408,6 +1417,7 @@ details.brief-card > summary h2 { margin: 0; }
   color: var(--text);
 }
 .preset-chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.preset-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .an-group { border: 0; padding: 0; }
 .an-group legend { font-weight: 500; font-size: 13px; margin-bottom: 6px; padding: 0; }
 .an-chips { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
@@ -1445,7 +1455,8 @@ details.brief-card > summary h2 { margin: 0; }
   text-decoration: none;
   color: inherit;
 }
-.parts a:hover, .parts li:hover { background: var(--hover); }
+/* one fill for the whole row (link and row buttons): the link adds no second layer */
+.parts li:hover { background: var(--hover); }
 .parts .main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .parts .sub { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 13px; color: var(--text-2); }
 .parts .name { font-weight: 600; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
@@ -1453,14 +1464,14 @@ details.brief-card > summary h2 { margin: 0; }
 .parts .meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-start; }
 .parts .upd-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .parts .upd { font-size: 13px; color: var(--text-2); text-align: right; }
-.parts .chev { color: var(--text-2); font-size: 20px; line-height: 1; transition: transform var(--ease), color var(--ease); }
-.parts a:hover .chev { color: var(--accent); transform: translateX(2px); }
 
 /* ------------------------------------------------------------------
    CAD app shell (part page only): body.cad
    app bar / ribbon / [left pane | graphics | right pane] / status bar
    ------------------------------------------------------------------ */
 body.cad { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+/* the app shell never scrolls: clip (not hidden) refuses programmatic scrolling too, so focus cannot slide the header off; relative keeps visually-hidden absolute table heads inside it instead of stretching the page */
+@media (min-width: 900px) { html:has(body.cad) { overflow: hidden; } body.cad { position: relative; overflow: clip; } }
 [hidden] { display: none !important; }   /* every page: a display rule on .sm/.btn never re-shows a hidden control ("for these 0") */
 body.cad .sr-only { position: absolute; }
 body.cad input, body.cad select, body.cad textarea { font-size: 13px; }
@@ -1883,6 +1894,7 @@ button[data-opt].primary { min-height: 32px; height: 32px; padding: 0 16px; font
 .pill, .st-pending, .st-applied, .st-rejected, .chip, .tag,
 table, th, td, .pics figcaption, .pt-chip { font-family: var(--font-body); }
 .mono, .pid, .num, td.num, td.mono, dd.num, dd.mono, .act-t, kbd { font-family: var(--font-mono); }
+th, th.num, th.mono, thead .num, thead .mono { font-family: var(--font-body); }   /* one header font in every table (the values below may be mono) */
 @media (prefers-reduced-motion: reduce) { button[data-opt] { transition: none; } }
 .gates.stepper .gate-tag { margin-left: 8px; padding: 0 4px; border: 2px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); font-size: 12px; line-height: 16px; color: var(--text); font-weight: 600; white-space: nowrap; }
 .gates.stepper .gate-tag.is-done { border-color: var(--success); background: var(--surface); color: var(--text); }
@@ -1894,12 +1906,14 @@ table, th, td, .pics figcaption, .pt-chip { font-family: var(--font-body); }
 /* Help dialog: viewer tools glossary */
 dialog#loophelp { max-height: min(88vh, 720px); overflow-y: auto; }
 dialog#loophelp h3 { margin: var(--space-md) 0 var(--space-sm); font-size: 14px; line-height: 20px; }
-dialog#loophelp .lh-sec > summary { cursor: pointer; padding: var(--space-xs) 0; border-top: 1px solid var(--border); }
+dialog#loophelp .lh-sec > summary { cursor: pointer; padding: var(--space-xs) 0; border-top: 1px solid var(--border); border-radius: 0; }
 dialog#loophelp .lh-sec > summary h3 { display: inline; margin: 0; }
 .lh-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-sm) var(--space-md); margin: 0 0 var(--space-md); font-size: 13px; line-height: 20px; }
 .lh-dl dt { font-weight: 600; color: var(--text); }
 .lh-dl dd { margin: 0; color: var(--text-2); }
-.lh-toc { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: var(--space-sm) 0; font-size: 13px; line-height: 24px; }
+.lh-toc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px var(--space-md); margin: var(--space-sm) 0; font-size: 13px; line-height: 24px; }
+.lh-toc > span { grid-column: 1 / -1; margin-top: var(--space-xs); font-weight: 600; }
+dialog#loophelp ol > li > b { display: block; }
 @media (max-width: 600px) { .lh-dl { grid-template-columns: 1fr; gap: 4px; } .lh-dl dd { margin-bottom: var(--space-sm); } }
 
 /* browser surfaces from the palette */
@@ -1930,3 +1944,10 @@ caption, table, td, th, .num { font-variant-numeric: tabular-nums; }
 #makecard .make-vendor { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; text-decoration: none; }
 #makecard .mv-does { font-size: 12px; color: var(--text-2); font-weight: 400; }
 #makecard .make-disclosure { margin-top: var(--space-sm); }
+
+/* Help dialog: even padding all round (the Close row is sticky at the top with the same gap as the sides), a fade at the bottom edge so the
+   scrolled text never looks cut off, and the page's own heading face */
+dialog#loophelp { padding: 0 var(--space-md) var(--space-md); }
+dialog#loophelp .lh-head { top: 0; padding: var(--space-md) 0 var(--space-sm); }
+dialog#loophelp h2, dialog#loophelp h3 { font-family: var(--font-body); }
+dialog#loophelp form::after { content: ""; display: block; position: sticky; bottom: calc(-1 * var(--space-md)); height: 24px; margin: -24px calc(-1 * var(--space-md)) 0; background: linear-gradient(to bottom, transparent, var(--surface)); pointer-events: none; }

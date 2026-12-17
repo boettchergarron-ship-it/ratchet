@@ -3,7 +3,8 @@ Usage: python pics.py <part_dir> [tag]   (the engine runs it after the fine leve
 Every printed number comes from the viz JSON `extremes` block (viz.py is the single source). Prints the written file names, one per line. Vertices in `excluded` (criteria.exclude zones, Accepted Singularities, mating bodies) are grey and
 left out of the stress and SF colour range; the deflection picture greys only `excluded_umag` (mating bodies), so its min sits at the support. When `mesh_vertices`/`mesh_edges` are present, draws the smooth CAD part with the FEA
 mesh overlaid as an occluded wireframe."""
-import glob, io, json, os, sys, time, traceback, textwrap
+import glob, io, json, os, re, sys, time, traceback, textwrap
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 import matplotlib
 import viz  # clusters: one rule for the local-mode spot (engine.mode_where, the zoom panel)
@@ -13,15 +14,38 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.figure import Figure
+from matplotlib import font_manager
+
+# the picture's words in the report page's own font: Barlow, shipped as app/fonts/*.ttf (the page's woff2 files cannot be read by matplotlib);
+# a machine where they are missing falls back to a system sans
+for _f in ("barlow-400.ttf",):
+    try: font_manager.fontManager.addfont(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", _f))
+    except (OSError, RuntimeError, ValueError): pass
+_HAVE = {f.name for f in font_manager.fontManager.ttflist}
+matplotlib.rcParams["font.family"] = [n for n in ("Barlow", "Segoe UI", "Helvetica Neue", "Arial", "Liberation Sans") if n in _HAVE] + ["DejaVu Sans"]
 
 # Ratchet Inferno on paper = light-theme --stress-ramp: same direction as the dark theme (peak = hot gold), without the cream end that vanishes on white
 RATCHET_INFERNO_PAPER = LinearSegmentedColormap.from_list("ratchet_inferno_paper", ["#3A0C45", "#6E1550", "#A8233F", "#DA3D1E", "#FF6B1A", "#FF9A2E", "#FFC95A"])
 # field -> (title, colormap, low end is bad). sf and fatigue_n are capped at 10 in viz.py
 # SF fields run the ramp reversed, as the console viewer does (part.js rampRev): the lowest, critical SF gets the hot end
-FIELDS = {"sf": ("Static safety factor", RATCHET_INFERNO_PAPER.reversed(), True), "fatigue_n": ("Fatigue safety factor", RATCHET_INFERNO_PAPER.reversed(), True),
+SF_RAMP = json.loads(re.search(r"export const SF_RAMP = (\{.*?\});", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "console", "static", "sf-ramp.js"), encoding="utf-8").read(), re.S).group(1))  # the one SF ramp, shared with the viewer
+SF_CMAP = LinearSegmentedColormap.from_list("ratchet_sf", SF_RAMP["stops"])  # low SF = hot end; the cap and above = moss
+# the one type scale of every picture the app draws for the report: the report shows a picture at 1/DENSITY of its pixels (md.js PIC_DENSITY,
+# one CSS px = DPI/96 px), so a text of N pt lands at N * 96/72 CSS px there. The smallest body text that shows a picture is 13 px (the part page): no picture text is above FIG_PT (9.75 pt = 13 px)
+DPI = 192
+DENSITY = DPI // 96
+FIG_PT = 9.75  # titles, view titles, colour bar, labels
+CAP_PT = 9      # the caption under a picture
+FIG_IN = (7.0, 3.4)  # a picture is about 670 CSS px wide at 1/DENSITY
+
+FIELDS = {"sf": ("Static safety factor", SF_CMAP, True), "fatigue_n": ("Fatigue safety factor", SF_CMAP, True),
           "mises": ("von Mises stress (MPa)", RATCHET_INFERNO_PAPER, False), "umag": ("Deflection (mm)", "viridis", False),
-          "fdm_n": ("FDM layer safety factor", RATCHET_INFERNO_PAPER.reversed(), True)}  # rendered when the run has an fdm block (viz.py fields, only then)
+          "fdm_n": ("FDM layer safety factor", SF_CMAP, True)}  # rendered when the run has an fdm block (viz.py fields, only then)
 GREY = np.array([0.72, 0.72, 0.72, 1.0])
+# the one-line title of each picture: the quantity in two or three words and its headline value ("Safety factor, min 3.3"); the colour bar
+# carries the full name and unit. Everything else (the range, the grey zones, the circled spot) is the caption under the picture.
+HEAD = {"sf": "Safety factor", "fatigue_n": "Fatigue safety factor", "fdm_n": "FDM layer safety factor", "mises": "von Mises stress", "umag": "Deflection"}
+UNIT = {"mises": " MPa", "umag": " mm"}
 
 
 def smooth_normals(V, T, fid, tb):
@@ -187,7 +211,7 @@ def face_label_picture(vz, labelled):
                 x, y = anchors[f["id"]]
                 ax.text(x, y, str(f["id"]), fontsize=8, ha="center", va="center", bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
         ax.autoscale_view(); ax.set_aspect("equal"); ax.axis("off")
-    fig.suptitle("Face ids (two isometric views, mm)"); buf = io.BytesIO(); fig.savefig(buf, format="png"); plt.close(fig)
+    fig.suptitle("Face ids (two isometric views, mm)", fontsize=FIG_PT); buf = io.BytesIO(); fig.savefig(buf, format="png"); plt.close(fig)
     return buf.getvalue()
 
 
@@ -198,31 +222,44 @@ def _grey_ids(vz, field):
 
 def labels(vz, field):
     """Every number the picture prints, all from viz.py's `extremes` block (never recomputed here):
-    {"title", "lo", "hi" (colour bar limits), "min", "max" (the extremes), "suptitle"}."""
+    {"title" (the colour bar's name), "lo", "hi" (colour bar limits), "min", "max" (the extremes), "suptitle" (the whole text: the title line, then the caption),
+    "head" (the one short title line), "caption" (what goes under the picture: range, step, grey zones)}."""
     title, cmap, low_bad = FIELDS[field]
     if vz.get("mode"): title = f"Mode {vz['mode']} shape (normalised)"
     info = field == "sf" and vz.get("sf_info_only")  # no criteria = no judged SF; the field is yield / von Mises, for information only
     if info: title = "Yield / von Mises ratio"
     e = vz["extremes"][field]
     lo, mx = e["min"]["value"], e["max"]["value"]
-    hi = mx if mx > lo else lo + 1e-9  # the full range (SF fields capped at 10 by viz.py): the same colour range as the console legend (was clipped at 3 x min)
-    if low_bad and mx >= 10.0 and field in vz.get("fields", {}):  # the cap of 10 stretched the bar so most of a part sat at the dark end (a solid block): fit the colours to the values under the cap; capped nodes keep the top colour
-        under = np.asarray(vz["fields"][field], float); under = under[np.isfinite(under) & (under < 10.0)]
-        if under.size and under.max() > lo: hi = float(under.max())
-    clip = ""
+    cap = float(SF_RAMP["cap"])
+    cap_s = f"{cap:g}"
+    hi = mx if mx > lo else lo + 1e-9  # the full range (SF fields capped at SF_RAMP["cap"] by viz.py): the same colour range as the console legend (was clipped at 3 x min)
+    if low_bad and mx >= cap: hi = max(hi, cap)  # the bar runs to the cap: moss at the top, and the top tick says "{cap}+"
     st = e["max"].get("step")
-    step = f", step {st}" if st else ""
-    # viz.py caps SF and fatigue_n at 10: the capped max has no meaningful node (it is just the first capped one)
-    maxtxt = "capped at 10" if low_bad and mx >= 10.0 else f"max {mx:.4g} (node {e['max']['node']})"
-    # every node capped (the real minimum is 10 or more): no node id or "min 10", which read as the SF
-    tm = e.get("min_uncapped") if low_bad and lo >= 10.0 else None  # viz.py keeps the real minimum when every node is capped
-    mintxt = (f"min {tm['value']:.4g} (node {tm['node']}; display capped at 10)" if tm else "10 or more everywhere (display capped at 10)") if low_bad and lo >= 10.0 else f"min {lo:.4g} (node {e['min']['node']})"
-    if low_bad and lo >= 10.0: maxtxt = ""
-    # one value (min == max, or every SF node capped at 10): the colour bar is labelled with that value alone, never a 0..1 scale with an offset
-    single = None if mx > lo else ("10 or more" if low_bad and lo >= 10.0 else f"{lo:.4g}")
-    sup = (f"{title} (information only: the setup has no criteria, so no safety factor is judged): {mintxt}" if info else f"{title}: {mintxt}") + (f"{', ' + maxtxt if maxtxt else ''} "
-           f"({str(vz.get('tag', '')).split('--')[0]} mesh{step}{'; grey = excluded' if _grey_ids(vz, field) else ''}{clip})")  # a mode or step file's tag is "fine--mode-2": the mesh is "fine"
-    return {"title": title, "lo": lo, "hi": hi, "min": e["min"], "max": e["max"], "suptitle": sup, "single": single}
+    # short caption, no node numbers (a node is a mesh detail a reader cannot use; the circled spot says where): "min 1.84, shown up to 10"
+    maxtxt = f"shown up to {cap_s}" if low_bad and mx >= cap else f"max {mx:.4g}"
+    # every node capped (the real minimum is cap or more): no "min 10", which reads as the SF
+    tm = e.get("min_uncapped") if low_bad and lo >= cap else None  # viz.py keeps the real minimum when every node is capped
+    mintxt = (f"min {tm['value']:.4g} (capped at {cap_s} on the plot)" if tm else f"{cap_s} or more everywhere (capped at {cap_s})") if low_bad and lo >= cap else f"min {lo:.4g}"
+    if low_bad and lo >= cap: maxtxt = ""
+    # one value (min == max, or every SF node capped at cap): the colour bar is labelled with that value alone, never a 0..1 scale with an offset
+    single = None if mx > lo else (f"{cap_s} or more" if low_bad and lo >= cap else f"{lo:.4g}")
+    extra = "; ".join(x for x in ((f"step {st}" if st else ""), ("grey = excluded" if _grey_ids(vz, field) else "")) if x)  # a step file's picture says which step; grey zones are explained once
+    sup = (f"{title} (information only: no criteria set): {mintxt}" if info else f"{title}: {mintxt}") + (f", {maxtxt}" if maxtxt else "") + (f" ({extra})" if extra else "")
+    # the one-line title: a short name and the headline value only; the range note ("shown up to 10"), the step and the grey-zone note are the caption
+    headval = f"{cap_s} or more" if low_bad and lo >= cap else f"min {(tm['value'] if tm else lo):.4g}" if low_bad else f"max {mx:.4g}{UNIT.get(field, '')}"
+    name = f"Mode {vz['mode']} shape (normalised)" if vz.get("mode") else "Yield / von Mises ratio" if info else HEAD.get(field, title)
+    caption = ("information only: no criteria set; " if info else "") + mintxt + (f", {maxtxt}" if maxtxt else "") + (f" ({extra})" if extra else "")
+    return {"title": title, "lo": lo, "hi": hi, "min": e["min"], "max": e["max"], "suptitle": sup, "single": single, "head": f"{name}, {headval}", "caption": caption[0].upper() + caption[1:]}
+
+
+def face_outlines(V, T, fid):
+    """Edges (vertex index pairs) where one CAD face meets another, or the surface ends: the part's shape, apart from the mesh."""
+    _, first, weld = np.unique(np.round(V, 6), axis=0, return_index=True, return_inverse=True)  # faces may carry their own copy of a shared vertex
+    E = np.sort(weld.reshape(-1)[T][:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1); f = np.repeat(fid, 3)
+    u, inv, n = np.unique(E, axis=0, return_inverse=True, return_counts=True); inv = inv.reshape(-1)
+    lo = np.full(len(u), np.iinfo(np.int64).max); hi = np.full(len(u), np.iinfo(np.int64).min)
+    np.minimum.at(lo, inv, f); np.maximum.at(hi, inv, f)
+    return first[u[(lo != hi) | (n == 1)]]
 
 
 def shared(vz):
@@ -242,9 +279,12 @@ def shared(vz):
     if vz.get("mode"): ex[np.unique(T[tb != pb])] = False; ex_u[np.unique(T[tb != pb])] = False  # mating bodies are excluded from stress/SF, never from a mode shape
     if has_wire and "mesh_edge_body" in vz:  # wireframe on PART only: the mates' mesh would bury them in black
         ME = ME[np.asarray(vz["mesh_edge_body"], np.int64) == pb]
+    outline = face_outlines(V, T, fid) if vz.get("face_ids") is not None else None
+    lines = {}  # per view direction: the visible face outlines
     def mk(az, el=35.264):
         xy, order, facing, z_tri, basis = view(V, T, az, normals, el)
         po = order[~mate[order]]
+        if outline is not None and len(outline): lines[(basis[0].tobytes(), basis[1].tobytes())] = visible_wire_segments(V, xy, po, z_tri, basis, V, outline)
         return (xy, order, facing, po, visible_wire_segments(V, xy, po, z_tri, basis, MV, ME) if has_wire else None, basis)
     views = [mk(-50), mk(130)]
     # a view from below, used in place of the second view when the governing point is hidden from both top views
@@ -253,7 +293,8 @@ def shared(vz):
         if (az, el) not in below: below[(az, el)] = mk(az, el)
         return below[(az, el)]
     def under(): return alt(130, -35.264)
-    return dict(T=T, ex=ex, ex_u=ex_u, mate=mate, views=views, under=under, alt=alt, fid=fid if vz.get("face_ids") is not None else None)
+    edge = float(np.median(np.linalg.norm(MV[ME[:, 0]] - MV[ME[:, 1]], axis=1))) if has_wire and len(ME) else 0.0
+    return dict(edge=edge, lines=lines, T=T, ex=ex, ex_u=ex_u, mate=mate, views=views, under=under, alt=alt, fid=fid if vz.get("face_ids") is not None else None)
 
 
 # eye directions tried in turn when the governing point is hidden from both top views: from below first, then
@@ -365,7 +406,7 @@ def render(vz, field, out, sh):
     else: norm = Normalize(lab["lo"], lab["hi"] if lab["hi"] > lab["lo"] else lab["lo"] + 1, clip=True)
     tri_f = f[T].mean(1)
     tri_ex = ex[T].any(1) | ~np.isfinite(tri_f)  # any triangle touching an excluded node is grey: no coloured sliver inside an excluded zone
-    fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8), dpi=150)  # sized for the report's ~850 px column: 12 pt text reads at about 14 px there
+    fig, axes = plt.subplots(1, 2, figsize=FIG_IN, dpi=DPI)  # shown at 1/DENSITY in the report: FIG_PT text reads at the page's 14 px there, never above it
     pk = governing_mark(vz, field, f)  # / the governing point (mode peak, SF minimum, stress maximum) is circled in both views
     V = np.asarray(vz["vertices"], float).reshape(-1, 3)
     hid = [_hidden(V, T, v[3], v[5], pk["xyz"], sh.get("fid")) for v in views] if pk else []
@@ -378,30 +419,40 @@ def render(vz, field, out, sh):
             if not _hidden(V, T, v_[3], v_[5], pk["xyz"], sh.get("fid")): swap = (v_, el_); break
         if swap: views = [views[0], swap[0]]; hid = [hid[0], False]
     side = "" if not swap else "seen from below" if swap[1] < 0 else "seen from another side"
-    cals = []  # (callout, its view), checked once the colour bar has taken its room
+    said = False
     for vi, (ax, (xy, order, facing, po, segs, basis)) in enumerate(zip(axes, views)):
-        if swap and vi == 1: ax.set_title(side, fontsize=12)
+        if swap and vi == 1: ax.set_title(side, fontsize=FIG_PT)
         c = plt.get_cmap(cmap)(norm(np.where(tri_ex, lab["lo"], tri_f))); c[tri_ex] = GREY
-        c[:, :3] *= (0.45 + 0.55 * facing)[:, None]  # Lambert shading, two-sided
+        c[:, :3] *= (0.65 + 0.35 * facing)[:, None]  # Lambert shading, two-sided
+        c[:, :3] += (1.0 - c[:, :3]) * (0.16 * facing ** 4)[:, None]  # a soft highlight: a dark, one-colour face still shows which way it turns
         ax.add_collection(PolyCollection(xy[po], facecolors=c[po], edgecolors="none", antialiaseds=False))
         if mate.any():
             mo = order[mate[order]]
             cm = np.tile(np.array([0.72, 0.72, 0.72, 0.15]), (len(mo), 1))
             ax.add_collection(PolyCollection(xy[mo], facecolors=cm, edgecolors="none", antialiaseds=False))
         if segs is not None and len(segs):
-            ax.add_collection(LineCollection(segs, colors=[(0.02, 0.03, 0.05, 0.8)], linewidths=0.6, antialiaseds=True))
+            # a fine mesh at picture size would be solid black: the lines thin and fade as the edges get short (~550 px across a view)
+            px_edge = sh["edge"] * 550 / max(float(np.ptp(xy[po].reshape(-1, 2), axis=0).max()), 1e-9)
+            ax.add_collection(LineCollection(segs, colors=[(0.02, 0.03, 0.05, float(np.clip(px_edge / 50, 0.1, 0.7)))],
+                                             linewidths=float(np.clip(px_edge / 40, 0.2, 0.6)), antialiaseds=True))
+        out_ = sh["lines"].get((basis[0].tobytes(), basis[1].tobytes()))
+        if out_ is not None and len(out_):
+            ax.add_collection(LineCollection(out_, colors=[(1.0, 1.0, 1.0, 0.55)], linewidths=0.7, antialiaseds=True))
         if pk:
             px, py = float(np.dot(pk["xyz"], basis[0])), float(np.dot(pk["xyz"], basis[1]))
             h = hid[vi]  # behind the part in this view: dashed circle, and the label says so
             ax.plot([px], [py], marker="o", ms=16, mfc="none", mec="#e8175d", mew=2.5, ls="none", zorder=5, alpha=0.6 if h else 1.0)
             ax.plot([px], [py], marker="+", ms=12, color="#e8175d", mew=2, zorder=5, alpha=0.6 if h else 1.0)
-            q = xy[po].reshape(-1, 2); rt, up = px > q[:, 0].mean(), py > q[:, 1].mean()  # the label points into the part's middle, so it never runs off the view
-            # the view label is short (value only, plus whether this view hides it), so the two views' labels never run into each other;
-            # the node and where it lies are said once, in the title
-            cal = ax.annotate(pk["word"].split(" (")[0] + ("\n(hidden in this view)" if h else ""), (px, py), xytext=(-20 if rt else 20, -20 if up else 20), textcoords="offset points",
-                        ha="right" if rt else "left", va="top" if up else "bottom", color="#e8175d", fontsize=12, weight="bold", zorder=6,
-                        bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#e8175d", lw=0.8, alpha=0.92))  # white box: the callout reads on dark purple and never merges with the marker
-            cals.append((cal, ax))
+            # the value label sits OUTSIDE the part (above or below it, on the side nearer the marker) on a leader line, so it never covers the model.
+            # A marker behind the part in this view gets no label (it is dashed); the value is written once, beside the first view that shows the spot
+            q = xy[po].reshape(-1, 2); (qx0, qy0), (qx1, qy1) = q.min(0), q.max(0); span = max(qx1 - qx0, qy1 - qy0, 1e-9)
+            if not h and not said:
+                said = True  # the value is written once per picture, beside the first view that shows the spot (two labels would run into each other)
+                up = py > (qy0 + qy1) / 2; ly = qy1 + 0.22 * span if up else qy0 - 0.22 * span
+                ax.annotate(pk["word"].split(" (")[0], (px, py), xytext=(min(max(px, qx0), qx1), ly), textcoords="data", ha="center", va="bottom" if up else "top",
+                            color="#e8175d", fontsize=FIG_PT, zorder=6, arrowprops=dict(arrowstyle="-", color="#e8175d", lw=1.0, shrinkA=2, shrinkB=9),
+                            bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#e8175d", lw=0.8))
+                ax.update_datalim([(qx0, min(qy0, ly - 0.15 * span)), (qx1, max(qy1, ly + 0.15 * span))])
         ax.autoscale_view(); ax.set_aspect("equal"); ax.axis("off")
         if mate.any():  # frame on PART: long mating parts would shrink it to a blob; the faint mates are clipped to the frame
             q = xy[po].reshape(-1, 2); (x0, y0), (x1, y1) = q.min(0), q.max(0); g = 0.08 * max(x1 - x0, y1 - y0)
@@ -413,18 +464,23 @@ def render(vz, field, out, sh):
         q_ = views[1][0][views[1][3]].reshape(-1, 2); g_ = max(float(np.ptp(X_)), float(np.ptp(Y_)), 0.04 * float(np.ptp(q_, axis=0).max()))
         cx_, cy_ = (X_.min() + X_.max()) / 2, (Y_.min() + Y_.max()) / 2
         axes[1].set_xlim(cx_ - 1.5 * g_, cx_ + 1.5 * g_); axes[1].set_ylim(cy_ - 1.5 * g_, cy_ + 1.5 * g_)
-        axes[1].set_title((side + "; " if side else "") + "zoomed in on the peak (local mode)", fontsize=12)
+        axes[1].set_title((side + "; " if side else "") + "zoomed in on the peak (local mode)", fontsize=FIG_PT)
     sm = plt.cm.ScalarMappable(norm=norm, cmap=cmap)
     cb = fig.colorbar(sm, ax=axes, shrink=0.8, label=title)
-    cb.ax.tick_params(labelsize=12); cb.ax.yaxis.label.set_size(12)  # the bar's ticks and title read at the page's size
+    cb.ax.tick_params(labelsize=FIG_PT); cb.ax.yaxis.label.set_size(FIG_PT)  # the bar's ticks and title read at the page's size
+    # the figure is as tall as the views need (equal aspect inside a fixed 3.4 in box left bands of white above and below a wide part): the axes
+    # keep their width (the colour bar's share is a fraction of the width), the height follows the drawn aspect, never taller than FIG_IN
+    asp = max((abs(np.subtract(*ax.get_ylim()[::-1])) / max(abs(np.subtract(*ax.get_xlim()[::-1])), 1e-9) for ax in axes), default=1.0)
+    w_ax = min(ax.get_position().width for ax in axes) * FIG_IN[0]
+    fig.set_size_inches(FIG_IN[0], float(np.clip(w_ax * asp / (fig.subplotpars.top - fig.subplotpars.bottom), 2.2, FIG_IN[1])))
     if lab["single"] is not None: cb.set_ticks([lab["lo"]]); cb.set_ticklabels([lab["single"]])  # the one value, as text: no matplotlib offset
-    for cal, ax in cals:  # a callout that would run past its view (under the colour bar, or off the figure) flips to the other side of its marker
-        fig.canvas.draw(); bb_, ab_ = cal.get_window_extent(), ax.get_window_extent()
-        if bb_.x1 > ab_.x1 or bb_.x0 < ab_.x0:
-            dx_, dy_ = cal.xyann; cal.xyann = (-dx_, dy_); cal.set_ha("left" if cal.get_ha() == "right" else "right")
-    if pk and not vz.get("mode"): lab["suptitle"] += f"\n{pk['word'].split(' ')[0].capitalize()} circled" + (f" ({pk['where']})" if pk.get("where") else "") + ("; it is on the far side in both views (hidden by the part)" if hid and all(hid) else f"; {side.replace('seen from', 'seen in the view from')} (right)" if swap else "")
-    head = lab["suptitle"] + (f"\nPeak circled{'; LOCAL MODE: only ' + str(pk['n']) + ' of ' + str(pk['of']) + ' ' + pk.get('unit', 'surface points') + ' move over 10% of the peak (often a mesh artefact)' if pk['local'] else ''}" if pk and vz.get("mode") else "")
-    fig.suptitle("\n".join(textwrap.fill(x, 80) for x in head.split("\n")), fontsize=13, y=0.98, va="bottom")  # grows upward, clear of the view titles
+    elif FIELDS[field][2] and lab["max"]["value"] >= SF_RAMP["cap"]:  # SF at the display cap: the top tick is the cap with a plus
+        top = float(SF_RAMP["cap"]); tk = [t for t in cb.get_ticks() if lab["lo"] <= t < top - 0.06 * (top - lab["lo"])]
+        cb.set_ticks(tk + [top]); cb.set_ticklabels([f"{t:g}" for t in tk] + [f"{top:g}+"])
+    if pk and not vz.get("mode"): lab["caption"] += f"\n{pk['word'].split(' ')[0].capitalize()} circled" + (f" ({pk['where']})" if pk.get("where") else "") + ("; it is on the far side in both views (hidden by the part)" if hid and all(hid) else f"; {side.replace('seen from', 'seen in the view from')} (right)" if swap else "")
+    note = lab["caption"] + (f"\nPeak circled{'; LOCAL MODE: only ' + str(pk['n']) + ' of ' + str(pk['of']) + ' ' + pk.get('unit', 'surface points') + ' move over 10% of the peak (often a mesh artefact)' if pk['local'] else ''}" if pk and vz.get("mode") else "")
+    fig.suptitle(lab["head"], fontsize=FIG_PT, y=0.98, va="bottom")  # one short line, clear of the view titles
+    fig.text(0.5, 0.0, "\n".join(textwrap.fill(x, 80) for x in note.split("\n")), ha="center", va="top", fontsize=CAP_PT, color="#3a3f47")  # the caption sits under the picture
     fig.savefig(out, bbox_inches="tight", pad_inches=0.15); plt.close(fig)  # cropped to the drawing: no large empty margins
 
 

@@ -1,8 +1,11 @@
 // Ansys-Mechanical-style FEA setup: Outline tree, Details grid, Insert menu, Save/Solve.
 // Model logic lives in fea-model.js; the host (part.js) exposes window.feaHost.
 import * as M from './fea-model.js';
-import { notProven as notProvenLine, esc } from './status.js';
+import { DISPLAY_SIG, qty } from './numfmt.js';   // the one number rule: 4 significant figures
+import * as RS from './runstatus.js';
+import { notProven as notProvenLine, esc, stepsHtml, GLOSS as TERMS, joinSentences } from './status.js';
 import { toast as kbToast, clearNotices, UNDO_MS, copied } from './kb.js';
+import { AI_NAME, AI_NAME_CAP } from './names.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -11,13 +14,22 @@ const J = (o) => JSON.stringify(o);
 const toast = (m, kind = 'info') => H()?.toast?.(m, { kind });
 
 let bundle = null, saved = null, draft = null, baseJson = '', sel = 'model', tree = [], active = false;
-let editKey = null, firstKey = null;   // faces rows share the one 3D selection: only the row last edited (else the first) may show a pending Apply from it
-const ownsSel = (k) => (editKey ?? firstKey) === k;
+let armedFor = null;   // the part whose first pick was armed (onBundle)
+let editKey = null, firstKey = null;   // faces rows share the one 3D selection: only the row last edited (else the default) may show a pending Apply from it
+const defaultScopeKey = () => {
+  const it = draft && sel ? M.getItem(draft, sel) : null;
+  // a bolt's first 3D click asks for the round wall of a hole (pickAccepts: hole), so Thread owns Apply until filled
+  if (it?.type === 'bolt' && !facesOf(it.thread).length) return 'thread';
+  return firstKey;
+};
+const ownsSel = (k) => (editKey ?? defaultScopeKey()) === k;
 let failHi = null;             // face named by a mesher failure, filled in the accent colour after "Highlight face N"
 let holeOpts = null;            // the size and preload chosen on a Detected holes row, applied by addFastener
 let pending = null;            // the confirm box in Details: {type:'delete'|'revert', id} or {type:'solve', mode}
 let showErrs = false;          // a refused Save lists every validation error (live) until they are fixed
+let srvRetry = false;          // the rejected save was the server's fault (5xx): Details offers Retry
 let srvErrors = [];            // messages from a rejected save
+let saveRetries = 0;           // automatic retries after a server-side save failure
 let saveMsg = '';              // the last Save outcome ('Saved at 14:05' or 'Not saved: ...'), shown in the status line until the draft changes
 let sig = '', restored = false, uid = 0, building = null;   // building: `at` of the running STEP/faces build
 const closed = new Set(), collapsedGrp = new Set(['Advanced']);   // the raw seat scoping of a connection starts folded
@@ -43,77 +55,80 @@ const busy = () => bundle?.solve?.state === 'running';
 // a job the agent submitted (submit_job, optimize_topology) is this part's solve too: Solution Information and the tree show it queued or running, never "not solved"
 const solveRec = () => { const s = bundle?.solve, st = bundle?.status; if (s?.state === 'running' || !st || st.agent || !['queued', 'running'].includes(st.state)) return s; return { state: 'running', by: 'agent', ...(st.state === 'queued' ? { queued: true, ...(st.queue ? { queue: st.queue } : {}) } : {}), ...(st.job_started ? { at: st.job_started } : {}) }; };
 // what a running solve is doing, how long it has run and how long to expect
-const STEP = { queue: 'waiting for another run to finish', start: 'starting the solver', cad: 'building the geometry', faces: 'building the geometry', setup: 'checking the setup', mesh: 'meshing', fea: 'solving', results: 'reading the results', viz: 'drawing the result pictures' };
-// a full check solves the coarse mesh first: its reading step says the fine mesh is still to come, so it never reads as the last step
-const stepText = (s) => (STEP[s?.step] ? STEP[s.step] + (s.level ? `, ${s.level} mesh` : '') + (s.level === 'coarse' && s.mode !== 'coarse' && ['results', 'viz'].includes(s.step) ? ' (the fine mesh follows)' : '') : 'starting');
+const stepText = RS.stepText;
 const dur = (n) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`);
 // the server's queue_state ("queued", "stopped-in-queue", "started") says whether a run is waiting or has begun; a solve not yet started is never "Solving"
 const queueState = () => M.queueStateOf(bundle?.status, bundle?.solve);
-// the job's elapsed seconds: the server's number only moves when it reports, so a running (not queued) job counts on from the run's start stamp (progress.started; solve.at, the queue time, only before it exists)
-// every tick; the larger of the two is shown, so the timer never freezes between reports
-const liveElapsed = (p4) => {
-  const t0 = atMs(Number.isFinite(p4.started) ? p4.started : bundle?.solve?.at), loc = Number.isFinite(t0) ? (Date.now() - t0) / 1000 : NaN;
-  return p4.phase === 'queued' || !Number.isFinite(loc) ? p4.elapsed_s : Math.max(p4.elapsed_s || 0, loc);
-};
-function progress() {
-  const s = bundle?.solve, el = Math.round((Date.now() - new Date(s?.at).getTime()) / 1000), last = s?.took?.[s.mode];
-  const p4 = bundle?.progress;   // P4: the job's own progress (P1 label, elapsed_s); queued jobs carry the queue wording in the label too
-  if (p4?.label) return `${p4.label}${Number.isFinite(liveElapsed(p4)) ? `. ${p4.phase === 'queued' ? 'Waiting' : 'Running for'} ${dur(Math.round(liveElapsed(p4)))}` : ''}.`;
-  if (queueState() === 'queued') return M.waitText(el, s.queue);   // queued, not running
-  const over = last && el > last ? ' Longer than the last solve of this kind: finer meshes take longer.' : '';   // the hint shows once a run passes its estimate
-  return `Now ${stepText(s)}.${isNaN(el) ? '' : ` Running for ${dur(Math.max(0, el))}.`} ${last ? `The last solve of this kind took ${dur(last)}.` : ''}${over}`.replace(/ $/, '');
-}
+// the one run status (runstatus.js): the same object, clock and wording the header, status line and viewer banner use
+const rstat = () => RS.runStatus({ solve: bundle?.solve, status: bundle?.status, progress: bundle?.progress, mesh: bundle?.mesh, meshRun: bundle?.mesh_run });
+function progress() { return rstat().long; }
 // the Solve buttons name their time from the last finished solve of that mode (solve.json took): Quick look (~N s), Full check (~N min)
 const modeLabel = (mode, name) => { const v = bundle?.solve?.took?.[mode]; return !v ? name : mode === 'coarse' ? `${name} (~${Math.max(1, Math.round(v))} s)` : `${name} (~${Math.max(1, Math.round(v / 60))} min)`; };
-setInterval(() => { if (!busy()) return; const p = $('#fea-prog'); if (p) p.textContent = progress(); syncRibbon(); }, 1000);   // not a live region: it would be read out every second
+RS.startClock(() => { if (!busy() && window.__stepExp?.state !== 'running') return; const p = $('#fea-prog'); if (p && busy()) p.textContent = progress(); syncRibbon(); });   // not a live region: it would be read out every second
 const agent = () => !!bundle?.agent_running;
 const asking = () => (bundle?.questions || []).some((q) => !q.answer && q.blocking !== false);
 // why Solve is off, '' when it is allowed (Save stays on while a question waits)
 // the server's block reason ("nothing has changed since the mesher failed") describes the saved setup, so it lapses once the draft is edited
 // setup gaps outrank server limits: a missing support or load is what the user can fix, so it is named first and the server limit follows
 // every tree "Needs attention" item (incomplete or warning, e.g. "No geometry selected (Geometry)") outranks the server limit
-const setupGaps = () => (draft ? M.validate(draft).filter((x) => (x.level === 'warn' && !x.advisory) || x.incomplete).map((x) => gapText(x.msg)) : []);
+const setupGaps = () => (draft ? validate(draft).filter((x) => (x.level === 'warn' && !x.advisory) || x.incomplete).map((x) => gapText(x.msg)) : []);
 // with no 3D model yet, a missing load names the brief's load it will become
 const gapText = (msg) => {
   const lc = String(bundle?.brief?.load_cases || '').trim();
-  return lc && noModel() && /^No load defined/.test(msg) ? `No load yet: your brief's load (${lc.length > 60 ? lc.slice(0, 59) + '…' : lc}) becomes a Force once the CAD step builds the model` : msg;
+  return lc && noModel() && /^No load defined/.test(msg) ? `No load yet: your brief's load (${lc}) becomes a Force once the CAD step builds the model` : msg;
 };
 // Save is refused only by a finished error: an incomplete setup (no supports yet, no geometry) is a gap that blocks Solve, not Save
 const isBlock = (x) => x.level === 'error' && !x.incomplete;
-const blockingErrs = (d) => M.validate(d).filter(isBlock);
+const blockingErrs = (d) => validate(d).filter(isBlock);
 const sentNote = new Set();   // "part|label" of the requests this page has sent: a re-run request shows as requested
 // no 3D model (no face ids) yet: supports and loads have nothing to sit on, so that is the first reason everywhere
 // (the same "no geometry" rule as the Outline: no face ids AND no model properties; a solved part without face ids still has a model)
-const noModel = () => !!bundle && !(H()?.faces?.()?.length || bundle.faces?.length) && !M.hasModel(bundle);
+const viewerFaces = () => H()?.faceCount?.() ?? (H()?.faces?.()?.length || 0);   // what the 3D view shows (a model drawn counts even before the bundle lists faces)
+const noModel = () => !!bundle && !M.has3D(bundle, viewerFaces());
+const stepBuilding = () => M.stepBuilding(bundle, viewerFaces(), window.__stepExp);   // the one "being built" rule (fea-model.js), shared with part.js
 // a frame (solve_frame) has no faces: the AI sets it up and solves it, and Solve here runs solid parts only
 const frame = () => M.isFrame(bundle);
-const FRAME_SOLVE = 'This is a frame: your AI solves it with solve_frame (beam elements). Ask your AI to change or re-run it; Solve here runs solid parts only.';
+const FRAME_SOLVE = `This is a frame: ${AI_NAME} solves it with beam elements. Ask ${AI_NAME} to change or re-run it; ${M.ACTIONS.full} here runs solid parts only.`;
 // why adding a face-scoped item (kind k) is off, '' when it is on: the Add buttons' title and the empty table's note both read this one rule
-const addLock = (k) => frame() ? 'A frame is set up by your AI (solve_frame): ask your AI to add supports or loads'
-  : agent() ? 'The agent is working on this part: adding is off until it finishes.'
-  : noModel() && !['step', 'mating_part'].includes(k) ? (asking() ? 'Locked until the 3D model exists: build it, or answer the open CAD review question in your AI chat.' : `${NO_MODEL_TIP}.`) : '';
+const addLock = (k) => frame() ? 'A frame is set up by ' + AI_NAME + ' (beam elements): ask ' + AI_NAME + ' to add supports or loads'
+  : agent() ? '' + AI_NAME_CAP + ' is working on this part: adding is off until it finishes.'
+  : noModel() && !['step', 'mating_part'].includes(k) ? (asking() ? 'Locked until the 3D model exists: build it, or answer the open CAD review question in ' + AI_NAME + ' chat.' : `${NO_MODEL_TIP}.`) : '';
 const NO_MODEL = 'No 3D model yet: the CAD step builds it, then you pick faces for supports and loads.';
+// the model's numbers exist but its picture is still being written: the viewer is empty, and that is not "no model" (fea-model.js buildState)
+const prepReason = () => (stepBuilding() ? `${RS.buildText(window.__stepExp)}.` : M.stepPreparing(bundle, viewerFaces(), window.__stepExp) ? `${M.BUILD_WORD.preparing}: the 3D view shows when it is written.` : '');
 const NO_MODEL_TIP = 'Needs the 3D model: the CAD step builds it';
 // the reasons Solve is off, one entry each: Details lists them once and the ribbon counts them ("+N more reasons")
 // noServer: the setup gaps only (the failed-solve panel words the server's mesh limit itself)
 const solveReasons = (noServer) => {
-  if (agent()) return ['The agent is working on this part.'];
+  if (agent()) return ['' + AI_NAME_CAP + ' is working on this part.'];
   if (busy()) return ['A solve is running.'];
   // no 3D model yet while a question waits (the CAD review step makes it): the model reason stays in the list, so the locked Loads have a named cause (UX-250)
-  if (asking() && window.__aiLinked) return ['Your AI is waiting for your answer in the chat.', ...(noModel() ? [NO_MODEL] : [])];
+  if (asking() && window.__aiLinked) return ['' + AI_NAME_CAP + ' is waiting for your answer in the chat.', ...(noModel() ? [NO_MODEL] : [])];
   if (frame()) return [FRAME_SOLVE];
   const server = (!noServer && !dirty() && bundle?.solve?.blocked) || '';
-  const rs = [document.body.classList.contains('nodata') ? NODATA : noModel() ? NO_MODEL : '', ...setupGaps().map((g) => (/[.!?]$/.test(g) ? g : g + '.')), server].filter(Boolean);
+  const rs = [prepReason() || (document.body.classList.contains('nodata') ? NODATA : noModel() ? NO_MODEL : ''), ...setupGaps().map((g) => (/[.!?]$/.test(g) ? g : g + '.')), server].filter(Boolean);
   // the reason the latest edit caused leads (e.g. "the only support is suppressed" after Suppress); reasons present on load keep their order
   const seq = gapInit ? ++gapSeq : 0; if (draft) gapInit = true;   // reasons known once the setup has loaded are the "on load" set
   [...gapSeen.keys()].forEach((r) => { if (!rs.includes(r)) gapSeen.delete(r); });   // a reason that goes and comes back counts as new
   rs.forEach((r) => { if (!gapSeen.has(r)) gapSeen.set(r, seq); });
-  return rs.map((r, i) => [r, i]).sort((a, b) => gapSeen.get(b[0]) - gapSeen.get(a[0]) || a[1] - b[1]).map(([r]) => r);
+  return [...new Set(rs)].map((r, i) => [r, i]).sort((a, b) => gapSeen.get(b[0]) - gapSeen.get(a[0]) || a[1] - b[1]).map(([r]) => r);
 };
 const gapSeen = new Map(); let gapSeq = 0, gapInit = false;   // first-seen order of each Solve-off reason on this page
 const solveWhy = (noServer) => solveReasons(noServer).join(' ');
+// why Build mesh is off, '' when it is on: it needs a 3D model and valid mesh settings, nothing else (no loads or supports: the mesh does not depend on them)
+const meshWhy = () => {
+  if (agent()) return '' + AI_NAME_CAP + ' is working on this part.';
+  if (busy()) return 'A solve is running.';
+  if (asking() && window.__aiLinked) return '' + AI_NAME_CAP + ' is waiting for your answer in the chat.';
+  if (frame()) return FRAME_SOLVE;
+  if (prepReason()) return prepReason();
+  if (document.body.classList.contains('nodata')) return NODATA;
+  if (noModel()) return NO_MODEL;
+  const bad = draft ? validate(draft).filter((x) => x.level === 'error' && !x.incomplete && String(x.nodeId).startsWith('mesh')).map((x) => gapText(x.msg)) : [];
+  return bad.length ? bad.map((g) => (/[.!?]$/.test(g) ? g : g + '.')).join(' ') : '';
+};
 // no 3D model saved at all (part.js sets body.nodata): the way to get one
-const NODATA = 'No 3D model is saved for this part, so Solve is off. Use Upload STEP file in the 3D view or in Results (no STEP file? Use Make a block by size, beside it); Solve turns on once the model is built.';
+const NODATA = `No 3D model is saved for this part. Upload a STEP file or make a block by size in the 3D view.`;
 
 /* ---------- units ---------- */
 function unitOf(u) {
@@ -124,8 +139,8 @@ function unitOf(u) {
     if (u === 'dens') return ips ? { k: 1e9 * 0.036127292, u: 'lb/in³' } : { k: 1e9, u: 'g/cm³' };   // stored tonne/mm³: 1 g/cm³ is 1e-9 tonne/mm³; the same unit the setup form shows
     return ips ? { k: 1 / 25.4 ** 3, u: 'in³' } : { k: 1, u: 'mm³' };
   }
-  // Young's modulus reads in GPa in SI, as the setup form shows it; other systems keep the stress unit
-  if (u === 'mod') { const st = H()?.units?.()?.stress; return !st || st.u === 'MPa' ? { k: 1e-3, u: 'GPa' } : st; }
+  // Young's modulus is a stress: it reads in the chosen system's stress unit, like yield
+  if (u === 'mod') return H()?.units?.()?.stress || { k: 1, u: 'MPa' };
   return H()?.units?.()?.[u] || { k: 1, u: '' };
 }
 // the significant digits a stored number carries (1412.55 -> 6): a value shown in other units keeps that precision, never 7 made-up digits
@@ -135,13 +150,16 @@ const fmt = (v, k, sig = 7) => { if (v == null || v === '' || isNaN(v)) return '
 const fmtRo = (v, k, sig) => (k === 1 || !sig || v == null || v === '' || isNaN(v) ? null : M.sigText(v * k, sig)) ?? fmt(v, k, sig);
 
 /* ---------- state ---------- */
+const validate = (d) => M.validate(d, ctx());   // every check of the setup sees the geometry too
 const ctx = () => ({
   props: bundle?.props, sample: !!bundle?.sample_geometry, canSwap: !!(bundle?.sample_geometry && bundle.can_upload_step), sfBrief: bundle?.brief?.sf_required, brief: bundle?.brief, loadCases: bundle?.brief?.load_cases, solve: solveRec(), results: results(),
+  mesh: bundle?.mesh || null, meshRun: bundle?.mesh_run || null, meshStale: !!bundle?.mesh && M.meshKeyOf(bundle.mesh.mesh) !== M.meshKeyOf(draft?.mesh),
   fields: H()?.fields?.() || [], dirty: dirty(), solveDirty: solveDirty(), savedSetup: saved,
-  facesCount: H()?.faces?.()?.length ?? bundle?.faces?.length ?? 0, faceNormal: (id) => H()?.faceNormal?.(id), holes: H()?.holes?.() || [], frame: frame(), matingUploads: bundle?.mating_uploads,
+  facesCount: H()?.faces?.()?.length || bundle?.faces?.length || 0, hasModel: M.has3D(bundle, viewerFaces()), faceNormal: (id) => H()?.faceNormal?.(id), holes: H()?.holes?.() || [], frame: frame(), matingUploads: bundle?.mating_uploads,
   stale: !!H()?.stale?.() || savedStale(), setupOld: !H()?.stale?.() && (solveDirty() || savedStale()), rev: bundle?.status?.revision ?? bundle?.status?.rev, signedOff: bundle?.status?.gate === 'done',
-  building: window.__stepExp?.state === 'running' || !!building, untrusted: !!bundle?.consistency, keptPrev: !!bundle?.kept_prev,
+  building: stepBuilding() || !!building, preparing: M.stepPreparing(bundle, viewerFaces(), window.__stepExp), untrusted: !!bundle?.consistency, keptPrev: !!bundle?.kept_prev,
   matUnset: !!bundle && !bundle.brief?.material && !saved?.material && !dirty(),
+  lenText: (mm) => { const u = unitOf('len'); return `${fmt(mm, u.k, 4)} ${u.u}`.trim(); }, forceText: (N) => { const u = unitOf('force'); return `${fmt(N, u.k, 4)} ${u.u}`.trim(); },
 });
 const lsKey = () => 'fea-draft:' + part();
 // true when the next visit brings the edits back (stored here, or nothing to keep)
@@ -149,11 +167,18 @@ function persist() {
   try { dirty() ? localStorage.setItem(lsKey(), J(draft)) : localStorage.removeItem(lsKey()); return true; } catch { return false; }
 }
 // autosave: a committed change saves on its own after a short pause (there is no Save button); Undo steps back through the saved setups
-let autoTimer = 0, saving = false;
+let autoTimer = 0, saving = false, saveSeq = 0;
 const undoSaves = [];   // the saved setup before each save, newest last: Undo restores the last one
 const scheduleSave = () => { clearTimeout(autoTimer); autoTimer = setTimeout(autoSave, 800); };
 // a deliberate commit (Enter, a face tick) saves now: the row says "changed, saving…" for an instant, not for the pause
 const flushSave = () => { clearTimeout(autoTimer); if (dirty()) autoSave(); };
+// UX-996: the mark on an edited row says what is really happening to the edit, in one of three ways, and each one ends: it is saved (the mark goes),
+// it failed (the error and Retry say so), or a run holds the setup (it says so and the edit saves when the run ends)
+function changeTag() {
+  if (saveMsg.startsWith('Not saved')) return 'changed, not saved: ' + saveMsg.replace(/^Not saved[^:]*:\s*/, '');
+  if (agent() || busy()) return 'changed, not saved yet: it saves when the run ends';
+  return 'changed, saving…';
+}
 let lastAutoErr = '';
 function autoSave() {
   if (!dirty()) return;
@@ -191,9 +216,16 @@ function onBundle(b) {
         if (s && K(JSON.parse(s)) !== baseJson) { draft = M.normalize(JSON.parse(s)); scheduleSave(); }
       } catch {}
     }
-  } else if (!dirty()) take(b);
+  } else if (!dirty() && !saving && (b.save_seq ?? saveSeq) === saveSeq) take(b);   // a bundle fetched before the last save holds the older setup
+  // a new part opens already asking for its next face: the one item that needs one is armed; with no support at all the status line says to add it
+  if (draft && b.faces?.length && armedFor !== part() && !(b.results && Object.keys(b.results).length)) {
+    armedFor = part();
+    const need = M.needsFace(draft, ctx());
+    if (need.length === 1 && $('#t-l-fea')?.getAttribute('aria-selected') === 'true') { select(need[0]); H()?.setPickNote?.(`Next: click a face for ${nodeMap.get(need[0])?.n.label || 'it'}.`); }
+    else if (!need.length && !(draft.bcs || []).some((x) => !x.suppressed)) H()?.setPickHint?.('Next: press Fixed in Setup, then click the face that holds the part.');
+  }
   // the Solution tree's "Out of date" reads the page's live-run flag too: a run that finishes flips it, so the tree must re-render
-  const s = J([b.setup, b.solve, solveRec(), b.results, b.agent_running, asking(), b.faces?.length, dirty(), b.setup_stale, !!H()?.stale?.()]);
+  const s = J([b.setup, b.solve, b.mesh_run, b.mesh?.at, solveRec(), b.results, b.agent_running, asking(), b.faces?.length, dirty(), b.setup_stale, !!H()?.stale?.()]);
   const changed = s !== sig; sig = s;
   if (changed || !$('#featree').firstChild) { renderTree(); if (!$('#feadetails').contains(document.activeElement) || !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) renderDetails(); } // a focused button (Rebuild, Solve) must not freeze the pane
   // a finished solve writes new results: the viewer and the results panel reload with them
@@ -206,30 +238,30 @@ function onBundle(b) {
   const mf = $('#mobfail'), fl = L?.querySelector('.fea-fail .fea-lead');
   if (mf) { mf.hidden = !fl; if (fl) mf.textContent = `${fl.textContent.trim()} See why`; }
   syncRibbon();
-  H()?.setPreviewSetup?.(dirty() ? draft : null);
+  H()?.setPreviewSetup?.(previewDraft());
   H()?.setSetupStale?.(oldKind());
 }
 const oldKind = () => (solveDirty() ? 'draft' : savedStale() ? 'saved' : '');
 let wasBusy = false;
 
 /* ---------- tree ---------- */
-const STATE = { empty: 'Not set up', preset: 'Default value, used as shown until you change it', nogeo: 'Waiting for geometry: no 3D model saved yet', ok: 'Complete', warn: 'Input missing or needs attention', error: 'Error', solved: 'Solved', resfail: 'Solved, result failed: below the required value', sample: 'Sample bar solved, not your part', untrusted: 'Untrusted: the two stresses of the last run disagree, re-run needed', running: 'Solving', queued: 'Queued behind another part\'s run: it starts when that run ends', stale: 'Out of date, solve again', failed: 'Solve failed', refused: 'Run refused before any solve: the mesh is over the node limit (see Mesh)', na: 'Not available', notbuilt: 'Not built yet: solve to mesh the part', notsolved: 'Not solved', noteval: 'Not evaluated: added after the last solve, the next solve evaluates it', suppressed: 'Suppressed: left out of the solve and the saved setup' };
+const STATE = { unsaved: 'The setup behind the earlier results is not saved with this part: add it here to run again', building: 'Building the 3D model…', preparing: 'Preparing the 3D picture…', empty: 'Not set up', preset: 'Default value, used as shown until you change it', nogeo: 'Waiting for geometry: no 3D model saved yet', ok: 'Complete', warn: 'Input missing or needs attention', error: 'Error', solved: 'Solved', resfail: 'Solved, result failed: below the required value', sample: 'Sample bar solved, not your part', untrusted: 'Untrusted: the two stresses of the last run disagree, re-run needed', running: 'Solving', queued: 'Queued: waiting for another run to finish', stale: 'Out of date, solve again', failed: 'Solve failed', refused: 'Run refused before any solve: the mesh is over the node limit (see Mesh)', na: 'Not available', notbuilt: 'Not built yet: a solve makes the mesh (Quick look is the fastest)', notsolved: 'Not solved', noteval: 'Not evaluated: added after the last solve, the next solve evaluates it', suppressed: 'Suppressed: left out of the solve and the saved setup' };
 // plain-word hover text for tree nodes (insert kinds use M.PLAIN), for users who do not know the Ansys terms
 const GLOSS = {
   model: 'Everything the solver needs: geometry, material, mesh and the analysis', geometry: 'The part and any mating parts, as imported from CAD',
   material: 'Stiffness, density and strength the solver uses', ns: 'Named groups of faces. Supports and loads point at them.',
   connections: 'How touching bodies are joined: bonded, contact, bolt or pin', mesh: 'Splits the part into small elements. Finer is more accurate but slower.',
-  analysis: 'The load case: supports, loads and solve settings', settings: 'Solver settings and load steps', solution: 'What the solve produces: stresses, deflections and checks',
+  analysis: 'The load case: supports, loads and solve settings', settings: 'Solver settings and load cases', solution: 'What the solve produces: stresses, deflections and checks',
   solinfo: 'Solver log and run status', criteria: 'Strength margin: yield stress divided by peak stress', fatigue: 'Life under repeated loading',
-  convergence: 'Whether a finer mesh still changes the answer', 'probe/vm_max': 'Verdict stress: the peak von Mises stress (MPa) outside excluded zones, compared with yield',
-  'probe/umax': 'Largest displacement anywhere on the part (mm)',
+  convergence: 'Whether a finer mesh still changes the answer', 'probe/vm_max': TERMS['Verdict stress'],
+  'probe/umax': TERMS['Max displacement'],
 };
 function flat(ns, out = new Map(), parent = null) { for (const n of ns) { out.set(n.id, { n, parent }); if (n.children) flat(n.children, out, n.id); } return out; }
 let nodeMap = new Map();
 // a load's size in words for its tree row: "2000 N −Z"
 function loadSize(it) {
   if (!it) return '';
-  const say = (x, kind) => { const { u, k } = unitOf(kind); return `${+(x * (k || 1)).toPrecision(4)} ${u}`; };
+  const say = (x, kind) => { const { u, k } = unitOf(kind); return `${qty(x * (k || 1))} ${u}`; };
   if (it.p_MPa) return say(it.p_MPa, 'stress');
   const v = it.vector || it.force, axes = (v || []).map((x, i) => [x, i]).filter(([x]) => x);
   if (!axes.length || it.type === 'moment') return '';
@@ -240,9 +272,9 @@ function nodeHtml(n, depth = 1) {
   // a support row names the faces it holds, so "Complete" does not leave you guessing which
   const held = /^(bc|load)\/|^step\/\d+\/load\//.test(n.id) ? (M.details(draft, n.id, ctx())?.groups || []).flatMap((x) => x.rows).filter((r) => r.type === 'scope' || r.type === 'faces').flatMap((r) => facesOf(r.value)) : [];
   const on = !held.length ? '' : held.length === 1 ? `Face ${held[0]}` : `${held.length} faces`;
-  const size = /(^|\/)load\/\d+$/.test(n.id) && !/from the brief/.test(n.label) ? loadSize(M.getItem(draft, n.id)) : '';
+  const size = /(^|\/)load\/\d+$/.test(n.id) && !/, pick its face$/.test(n.label) ? loadSize(M.getItem(draft, n.id)) : '';
   // results out of date while Solve is blocked: never "solve again"
-  const why = (n.state === 'stale' && (noModel() || setupGaps().length) ? 'Out of date · fix the setup first (see Static Structural)' : n.solve && n.state === 'empty' ? 'Not solved yet' : (n.state === 'preset' || n.state === 'ok') && n.msg ? n.msg : STATE[n.state] || n.state) + (n.msg && (n.state === 'warn' || n.state === 'error') ? ': ' + n.msg : '');
+  const why = n.unproven && n.msg ? n.msg : (n.state === 'stale' && (noModel() || setupGaps().length) ? 'Out of date · fix the setup first (see Static Structural)' : n.solve && n.state === 'empty' ? 'Not solved yet' : (n.state === 'preset' || n.state === 'ok' || n.state === 'running' || n.state === 'queued' || n.state === 'starting') && n.msg ? n.msg : STATE[n.state] || n.state) + (n.msg && (n.state === 'warn' || n.state === 'error') ? ': ' + n.msg : '');
   const st = n.state ? `<b class="tst tst-${n.state === 'notsolved' || n.state === 'noteval' ? 'na' : n.state === 'notbuilt' ? 'empty' : n.state}" role="img" aria-label="${esc(why)}" title="${esc(why)}"></b>` : '';
   const g = GLOSS[n.id] || M.PLAIN[n.icon];
   const exp = n.children?.length ? ` aria-expanded="${closed.has(n.id) ? 'false' : 'true'}"` : '';
@@ -271,7 +303,10 @@ function renderTree() {
   // unchanged HTML is left alone: replacing the buttons between mousedown and mouseup (a blur-triggered edit) swallows the click
   // the status-mark legend (UX-093, UX-097) lives in part.html beside the tree: a role=tree may only hold treeitems and groups
   const h = tree.map((n) => nodeHtml(n)).join(''), el = $('#featree');
-  if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+  if (el.dataset.h !== h) {
+    if (ptrDown) return void afterPointer(renderTree);
+    el.innerHTML = h; el.dataset.h = h;
+  }
   markCurrent();
 }
 // roving tabindex: one outline node takes Tab (the selected one, else the first); the arrow keys move the rest
@@ -287,6 +322,7 @@ function markCurrent() {
   const b = $(`#featree [data-fea="${CSS.escape(sel)}"]`);
   if (b) b.setAttribute('aria-current', 'true');
 }
+let targetStep = null;   // the load case last selected in the tree
 function select(id, { focus = false } = {}) {
   if (!nodeMap.has(id)) id = 'model';
   // a 3D pick made for another item is not this item's: picking another tree node drops it, so Details and the 3D badge
@@ -294,7 +330,10 @@ function select(id, { focus = false } = {}) {
   if (id !== sel) { editKey = null; failHi = null; clearNotices(); H()?.setSelection?.([]); }   // the failed-face highlight and item notices last until another tree node is picked
   for (let p = nodeMap.get(id)?.parent; p; p = nodeMap.get(p)?.parent) closed.delete(p);   // open the branch so the node is on screen
   sel = id; active = true;
-  H()?.setPickHint?.(draft && M.getItem(draft, id)?.type === 'bolt' ? 'Click the round wall of a hole on the part: the bolt goes through the hole you click.' : '');   // the 3D view says what to click for the selected item
+  { const m = /^step\/(\d+)/.exec(id); if (m) targetStep = +m[1]; }   // UX-967: new loads go to the load case last selected in the tree, even after a click on another node
+  const item = draft && /^(bc|load)\/|\/load\//.test(id) ? M.getItem(draft, id) : null;
+  H()?.setPickHint?.(draft && M.getItem(draft, id)?.type === 'bolt' ? 'Click the round wall of a hole on the part: the bolt goes through the hole you click.'
+    : item && 'region' in item && !item.region ? `Click a face for ${nodeMap.get(id).n.label}${M.getItem(draft, id)?.dofs?.length === 3 ? ' (the face bolted or pinned to the frame)' : ''}, then Apply. A face ticked in the Geometry list in Details is saved at once. Drag to turn the part.` : '');   // the 3D view says what to click for the selected item
   $$('#otree [aria-current]').forEach((e) => e.removeAttribute('aria-current'));
   renderTree();
   const tab = $('#t-l-fea');
@@ -365,7 +404,7 @@ $('#featree')?.addEventListener('contextmenu', (e) => {
   for (const it of M.INSERTS) {
     if (!gs.some((g) => String(it.group).toLowerCase().startsWith(g))) continue;
     if (it.group !== last) { items.push(`<div class="fm-h" role="presentation">Insert ${esc(it.group)}</div>`); last = it.group; }
-    items.push(`<button type="button" role="menuitem" tabindex="-1" data-mi="insert:${esc(it.kind)}">${esc(it.label)}</button>`);
+    items.push(`<button type="button" role="menuitem" tabindex="-1" data-mi="insert:${esc(it.kind)}">${esc(it.kind === 'step' ? M.ACTIONS.addCase : it.label)}</button>`);
   }
   if (items.length) items.push('<hr role="separator">');
   if (M.canSuppress(sel)) items.push(`<button type="button" role="menuitem" tabindex="-1" data-mi="suppress">${M.details(draft, sel, ctx())?.actions?.find((a) => a.id === 'suppress')?.label || 'Suppress'}</button>`);
@@ -402,7 +441,7 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------- mutations ---------- */
-function changed() { saveMsg = ''; persist(); renderTree(); syncRibbon(); H()?.setPreviewSetup?.(dirty() ? draft : null); H()?.setSetupStale?.(oldKind()); if (dirty()) scheduleSave(); }
+function changed() { saveMsg = ''; persist(); renderTree(); syncRibbon(); H()?.setPreviewSetup?.(previewDraft()); H()?.setSetupStale?.(oldKind()); if (dirty()) scheduleSave(); }
 function commit(next) {
   draft = next;
   const a = document.activeElement;
@@ -429,24 +468,38 @@ async function uploadMating(f) {
 function addMating(name) {
   const r = M.insert(draft, 'mating_part', { mating: name });
   draft = r.setup; changed(); select(r.nodeId);
+  const m = draft.mating_parts?.at(-1);
+  if (m?.material?.name) toast(`${m.name} added with ${m.material.name}, the part’s material. To change it, click its row under Materials.`);
+}
+// after an item is added, its first empty required field takes focus and scrolls into view (UX-385, UX-918)
+function focusFirstEmpty(id) {
+  const k = M.firstEmptyField(draft, id); if (!k) return;
+  const el = $(`#feadetails [data-k="${CSS.escape(k)}"]`); if (!el) return;
+  el.focus({ preventScroll: true }); el.scrollIntoView?.({ block: 'nearest' });
 }
 function insert(kind, ids) {
   if (kind === 'mating_part') return pickMating();
   // a new load starts with no face (UX-069): a Named Selection or a new support takes the current 3D selection
   let faces = ids ?? (kind === 'named_selection' || M.INSERTS.find((i) => i.kind === kind)?.group === 'Supports' ? H()?.selection?.() ?? [] : []);
+  // a face that already carries a load is not taken as a support's face: a load and a support on one face is refused at solve time
+  if (ids == null && M.INSERTS.find((i) => i.kind === kind)?.group === 'Supports') {
+    const loaded = new Set([...(draft?.loads || []), ...(draft?.steps || []).flatMap((x) => x?.loads || [])].flatMap((l) => facesOf(l?.region)));
+    faces = faces.filter((f) => !loaded.has(f));
+  }
   // faces still picked for the selected item (a Force on face 5) are that item's, not a new probe's
   if (M.startsUnscoped(kind) && ids == null && faces.length && J([...scopeFaces(sel)].sort()) === J([...faces].sort())) faces = [];
   const wasPlain = kind === 'step' && !draft.steps && (draft.loads || []).length;
-  const r = M.insert(draft, kind, { faces, nodeId: sel, loadCases: bundle?.brief?.load_cases });
-  draft = r.setup; changed(); select(r.nodeId);
+  const r = M.insert(draft, kind, { faces, nodeId: sel, step: targetStep, loadCases: bundle?.brief?.load_cases });
+  draft = r.setup; changed(); select(r.nodeId); focusFirstEmpty(r.nodeId);
   if (r.existing) toast(`Face${faces.length > 1 ? 's' : ''} ${faces.join(', ')} already ${faces.length > 1 ? 'have' : 'has'} a Fixed Support: selected it instead of adding a second one.`, 'info');
   else if (kind === 'step' && !wasPlain && r.nodeId !== 'step/0') toast(`${M.getItem(draft, r.nodeId)?.name || 'Load case'} added and selected: pick its face in the 3D view. Loads you add now go to the selected load case; select another load case in the tree to add to that one.`, 'info');
   else if (wasPlain) toast('Load cases on: the existing loads moved into Load case 1, and Load case 2 was added and selected: loads you add now go to the selected load case.');
   if (kind === 'named_selection' && faces.length) toast(`Named Selection made from the ${faces.length} face${faces.length > 1 ? 's' : ''} selected in the 3D view. Change its Type for a box, plane or cylinder.`);
   // a Force starts with no face and no magnitude: say what to set next (UX-080, UX-133, UX-146, UX-176)
-  else if (kind === 'force' && !faces.length) toast('Force added with no face and zero magnitude: pick its face in the 3D view, then set the magnitude in Details.', 'info');
-  else if (kind === 'bolt' && ctx().facesCount) toast('Bolt Pretension added: click the round wall of a hole in the 3D view, then set the bolt size and pretension in Details. The hole you click is the one the bolt goes through.', 'info');
-  else if (!ctx().facesCount && kind !== 'mating_part') toast(document.body.classList.contains('nodata') ? `${r.nodeId.startsWith('bc/') ? 'Support' : 'Item'} added, but it applies to no faces yet: it is waiting for a 3D model. Upload a STEP file (or make a block by size in the 3D view), then pick its faces.` : NO_MODEL, 'info');
+  // a Force with a model: the banner over the model says which face to click and the value box in Details is focused, so no toast says it a third way (UX-940)
+  else if (kind === 'force' && !faces.length && ctx().facesCount) { /* one message: the banner */ }
+  else if (kind === 'bolt' && ctx().facesCount) toast('Bolt Pretension added: click the round wall of a hole in the 3D view, then set the bolt size and pretension in Details.', 'info');
+  else if (!ctx().hasModel && kind !== 'mating_part') toast(document.body.classList.contains('nodata') ? `${r.nodeId.startsWith('bc/') ? 'Support' : 'Item'} added, but it applies to no faces yet: it is waiting for a 3D model. Upload a STEP file (or make a block by size in the 3D view), then pick its faces.` : NO_MODEL, 'info');
   // no "click a face" toast here (UX-012): the #selprompt banner over the model already says it, so only one hint shows
 }
 function facesOf(v) {
@@ -455,7 +508,7 @@ function facesOf(v) {
   if (typeof v === 'string') { const r = draft?.regions?.[v]; if (r?.faces) return r.faces; }
   return [];
 }
-const COLOR = { bc: '#3b82f6', load: '#991b1b', conn: '#a855f7', mesh: '#14b8a6', ns: '#eab308' };
+const COLOR = { bc: '#3b82f6', load: M.LOAD_PALETTE.css, conn: '#a855f7', mesh: '#14b8a6', ns: '#eab308' };
 function showScope(keepStep) {
   // setup glyphs in the 3D view follow the tree node: Static Structural shows its supports and the current step's loads, a step node makes that step the current one (with its supports),
   // a Load node only its own arrow, anything else none. keepStep (a #vstep change repaints): the step dropdown's step stays as it is
@@ -485,10 +538,12 @@ function act(id) {
   else if (id === 'add-def') { draft = M.addDef(draft, sel).setup; changed(); renderDetails(); }
   else if (id === 'add-mating') addMating(sel.split('/')[2]);
   else if (id === 'add-mating-part') pickMating();
+  else if (id === 'add-bolt') insert('bolt');
   else if (id === 'add-step') insert('step');
   else if (id === 'rebuild-faces') post(`/api/parts/${encodeURIComponent(part())}/export-step`, {}).then((r) => { building = r?.at ?? true; toast('Building geometry…'); H()?.refresh?.(); }).catch((e) => toast(e.message, 'error'));
   else if (id === 'swap-step') document.getElementById('swapstep').click();   // same confirm and file picker as the header button
   else if (id === 'make-block') document.getElementById('fea-block-btn').click();
+  else if (id === 'build-mesh') askSolve('mesh');   // the same refusals, queue, Stop and run status as a solve; only the meshing step runs
   else if (id === 'stop') post(`/api/parts/${encodeURIComponent(part())}/solve/stop`, {}).then(() => { toast('Stop requested'); H()?.refresh?.(); }).catch((e) => toast(e.message, 'error'));
 }
 function doDelete() {
@@ -511,31 +566,43 @@ async function save(opt = {}) {
   // an autosave never moves the selection: a face picked on a load stays on that load (its Apply is there)
   if (errs.length) { showErrs = true; saveMsg = `Not saved: ${errs[0].msg}`; if (!opt.auto) select(errs[0].nodeId); renderDetails(); syncRibbon(); if (!opt.auto) toast(`Cannot save: ${errs.length} error${errs.length > 1 ? 's' : ''}. ${errs[0].msg}${errs.length > 1 ? ' (all listed in Details; click one to jump)' : ''}`, 'error'); return false; }
   // a bolt with no Head or Thread face yet is not sent: the server refuses it (422). The edit stays in this browser and saves once the face is set
-  const unfinished = opt.auto ? M.validate(draft).find((x) => x.incomplete && /^conn\//.test(x.nodeId)) : null;
+  const unfinished = opt.auto ? validate(draft).find((x) => x.incomplete && /^conn\//.test(x.nodeId)) : null;
   if (unfinished) { saveMsg = `Not saved: ${unfinished.msg}. It saves on its own once that is done.`; persist(); renderDetails(); syncRibbon(); return false; }
+  // every load still at zero (a face ticked, no value typed yet): the server refuses it, so nothing is sent and the line says what is left
+  // counted on what would be sent (suppressed loads are not), and a bolt's preload is a load of its own: the engine's rule
+  const sent = M.toEngine(draft), nLoads = [...(sent.loads || []), ...(sent.steps || []).flatMap((x) => x?.loads || [])].length;
+  if (opt.auto && nLoads && !(sent.connections || []).some((c) => c.type === 'bolt') && validate(draft).filter((x) => /^Load is zero/.test(x.msg)).length >= nLoads) { saveMsg = 'Not saved yet: enter the load value (X, Y or Z). It saves on its own once you do.'; persist(); renderDetails(); syncRibbon(); return false; }
   // one toast per save: a setup without a load saves with the warning in the same line, so two toasts never stack on each other
   const noLoad = !(draft.loads || []).length && !(draft.steps || []).length;
   const prevSaved = saved;
   saving = true;
+  // the draft as sent: edits made while the request runs are not saved by it
+  const snap = JSON.parse(J(draft));
   try {
-    const r = await fetch(`/api/parts/${encodeURIComponent(part())}/setup`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: J({ setup: M.toEngine(draft), check_only: false, ...(K(M.toEngine(draft)) !== K(draft) ? { ui: draft } : {}) }) });
+    const r = await fetch(`/api/parts/${encodeURIComponent(part())}/setup`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: J({ setup: M.toEngine(snap), check_only: false, ...(K(M.toEngine(snap)) !== K(snap) ? { ui: snap } : {}) }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
-      srvErrors = (j.errors || [j.error || 'Save failed (' + r.status + ')']).map((x) => (typeof x === 'string' ? x : x.msg || x.message || J(x)));
-      saveMsg = `Not saved: ${srvErrors[0]}`; syncRibbon();
+      srvErrors = (j.errors || [j.error || 'Save failed (' + r.status + ')']).map((x) => (typeof x === 'string' ? x : x.msg || x.message || J(x)).replace(/every load is zero \([^)]*\)[^;]*/, 'every load is zero: enter a value in the X, Y or Z box of each load'));
+      srvRetry = r.status >= 500; saveMsg = `Not saved: ${srvErrors[0]}`; syncRibbon();
+      // a failure on the server's side (not the setup's fault) is tried again on its own, a few times
+      if (opt.auto && r.status >= 500 && saveRetries < 3) { saveRetries += 1; clearTimeout(autoTimer); autoTimer = setTimeout(autoSave, 5000 * saveRetries); }
       if (opt.auto) { if (srvErrors[0] !== lastAutoErr) toast(`Not saved: ${srvErrors[0]}`, 'error'); lastAutoErr = srvErrors[0]; renderDetails(); return false; }   // a failed autosave keeps the selection, and says why once   // a failed autosave keeps the selection where the user picked
       select('solinfo'); toast(srvErrors[0], 'error'); return false;
     }
-  } catch (e) { saveMsg = `Not saved: ${e.message}`; syncRibbon(); toast(e.message, 'error'); return false; }
+  } catch (e) {   // the console did not answer: the same ending as a server fault (a stated error, Retry, a few tries on its own)
+    srvErrors = [`The console did not answer (${e.message}).`]; srvRetry = true; saveMsg = `Not saved: ${srvErrors[0]}`;
+    if (opt.auto && saveRetries < 3) { saveRetries += 1; clearTimeout(autoTimer); autoTimer = setTimeout(autoSave, 5000 * saveRetries); }
+    renderDetails(); syncRibbon(); if (!opt.auto) toast(srvErrors[0], 'error'); return false;
+  }
   finally { saving = false; }
   // Undo steps back through these: the setup each save replaced (an Undo save does not add one)
   if (!opt.undo && prevSaved) { undoSaves.push(prevSaved); if (undoSaves.length > 50) undoSaves.shift(); }
-  srvErrors = []; lastAutoErr = ''; showErrs = false; saved = draft; baseJson = K(draft); matPicked = false; persist();
+  srvErrors = []; srvRetry = false; saveRetries = 0; lastAutoErr = ''; showErrs = false; saveSeq += 1; saved = snap; baseJson = K(snap); matPicked = false; persist();
   // autosave is quiet on success (the "Saved at" line says it); Save-time and Undo messages still toast
   if (opt.undo) toast('Undone: the previous saved setup is back', 'info');
   else if (!opt.auto) { if (noLoad) toast('Setup saved. No load is set: the solve would have nothing pushing on the part.', 'info'); else toast('Setup saved', 'success'); }
   H()?.refresh?.();
-  changed(); saveMsg = `Saved automatically at ${new Date().toTimeString().slice(0, 5)}`; renderDetails(); syncRibbon();
+  changed(); saveMsg = dirty() ? '' : `Saved automatically at ${new Date().toTimeString().slice(0, 5)}`; renderDetails(); syncRibbon();
   return true;
 }
 // the ribbon can ask while the left pane is collapsed: open it, show both buttons, and let Cancel go back to the opener
@@ -548,7 +615,7 @@ function ask(p) {
 }
 // one click starts a solve (no confirm). A click the page refuses says why, in a toast and in the Activity log (solve/refused)
 function askSolve(mode) {
-  const why = solveWhy() || (busy() ? 'A solve is running.' : '');
+  const why = (mode === 'mesh' ? meshWhy() : solveWhy()) || (busy() ? 'A solve is running.' : '');
   if (why) { refuse(why); return; }
   solve(mode);
 }
@@ -556,8 +623,9 @@ function refuse(why) {
   toast(why);
   post(`/api/parts/${encodeURIComponent(part())}/solve/refused`, { reason: why }).catch(() => {});
 }
+document.addEventListener('click', (e) => { if (!e.target.closest?.('[data-step-retry]')) return; post(`/api/parts/${encodeURIComponent(part())}/export-step`, {}).then(() => { toast('Building the 3D model'); H()?.refresh?.(); }).catch((x) => toast(x.message, 'error')); });
 // a Solve placed next to an out-of-date notice (part.js renderResults): same one-click Solve and block reason as the ribbon Solve
-document.addEventListener('click', (e) => { if (e.target.closest?.('[data-go-setup]')) { select('analysis', { focus: true }); return; } if (e.target.closest?.('[data-go-solinfo]')) { select('solinfo', { focus: true }); return; } if (e.target.closest?.('[data-solve-now]')) askSolve('full'); if (e.target.closest?.('[data-solve-coarse]')) askSolve('coarse'); });
+document.addEventListener('click', (e) => { if (e.target.closest?.('[data-go-setup]')) { select('analysis', { focus: true }); return; } if (e.target.closest?.('[data-go-solinfo]')) { select('solinfo', { focus: true }); return; } if (e.target.closest?.('[data-save-retry]')) { saveRetries = 0; save({}); return; } if (e.target.closest?.('[data-solve-now]')) askSolve('full'); if (e.target.closest?.('[data-solve-coarse]')) askSolve('coarse'); });
 // the not-proven verdict: one click sets a smaller Element size (the mesh's size ÷ 1.5), saves it and starts the full solve
 let refineTry = null;   // { part, from, size, t }: the last Refine mesh click, read by failInfo
 document.addEventListener('click', (e) => {
@@ -579,10 +647,21 @@ async function copyForAi(btn) {
   catch { toast('Could not copy. Select the solver message below and copy it by hand.', 'error'); }
 }
 async function solve(mode) {
-  if (dirty() && !(await save())) return;
+  { const a = document.activeElement; if (a?.matches?.('input,select,textarea') && !a.closest('dialog')) a.dispatchEvent(new Event('change', { bubbles: true })); }   // every run first takes the field still being edited, then saves it
+  let meshPayload = null;
+  if (mode === 'mesh') {
+    // Build mesh needs only the model, material and mesh settings: an unfinished bolt, support or load must not block it with a 422
+    const val = draft ? validate(draft) : [];
+    const nonMeshGap = val.some((x) => (x.incomplete && /^conn\//.test(x.nodeId)) || (x.level === 'error' && !x.incomplete && !String(x.nodeId).startsWith('mesh')));
+    const sent = draft ? M.toEngine(draft) : {}, nLoads = [...(sent.loads || []), ...(sent.steps || []).flatMap((x) => x?.loads || [])].length;
+    const zeroOnly = nLoads > 0 && !(sent.connections || []).some((c) => c.type === 'bolt') && val.filter((x) => /^Load is zero/.test(x.msg)).length >= nLoads;
+    if (nonMeshGap || zeroOnly) {
+      meshPayload = { mode, mesh: draft?.mesh, material: draft?.material, mating_parts: draft?.mating_parts, shell: draft?.shell, regions: draft?.regions };
+    } else if ((dirty() || !saved) && !(await save())) return;
+  } else if ((dirty() || !saved) && !(await save())) return;   // the server refuses a run with no saved setup (409): a part never saved is saved first, the same rule as an edit
   try {
-    await post(`/api/parts/${encodeURIComponent(part())}/solve`, { mode }); saveMsg = ''; toast(mode === 'coarse' ? 'Quick solve started' : 'Solve started', 'success');
-    await H()?.refresh?.(); select('solinfo');
+    await post(`/api/parts/${encodeURIComponent(part())}/solve`, meshPayload || { mode }); saveMsg = ''; toast(mode === 'coarse' ? 'Quick solve started' : mode === 'mesh' ? 'Building the mesh' : 'Solve started', 'success');
+    await H()?.refresh?.(); select(mode === 'mesh' ? 'mesh' : 'solinfo');   // a mesh build stays on Mesh: its counts and the drawn mesh arrive there
     // focus stays in the Solve group: on Stop (now enabled), never on <body>
     const f = document.activeElement;
     if (!f || f === document.body) [$('#fea-stop-btn'), $('#fea-solve-btn')].find((x) => x?.isConnected && !x.disabled)?.focus();
@@ -605,6 +684,20 @@ function applyMate(mate, cur) {
     note: done ? `✓ ${what} applied` : '', val,
   };
 }
+// after a face is applied: when exactly ONE other item (support, load or bolt) still needs a face, select it, arm its pick and say so in the 3D status line
+function pickNext(done) {
+  if (!/^(bc|load|conn)\/|^step\/\d+\/load\//.test(sel)) return;
+  if (M.needsFace(draft, ctx()).includes(sel)) return;   // this item still needs a face (a bolt's second face)
+  const next = M.nextFaceItem(draft, sel, ctx());
+  if (!next) return;
+  const was = done ? H()?.faceLabel?.(done) || `Face ${done}` : 'Face';
+  select(next);
+  H()?.setPickNote?.(`${was} applied. Next: click a face for ${nodeMap.get(next)?.n.label || 'the next item'}.`);
+}
+// the scope check on one pick: a message naming the conflict, or null
+const curvedOf = (f) => { const x = (H()?.faceList?.() || []).find((g) => g.id === Number(f)); return typeof x?.curved === 'boolean' ? x.curved : null; };
+const conflictOf = (key, ids, chosen = key) => M.pickConflict(draft, sel, key, ids, undefined, curvedOf, chosen);   // chosen: the row the user is working in (null: none yet)
+const badFaces = (key, ids) => ids.filter((f) => conflictOf(key, [f]));
 function applyState(ids, saved, mate = [], cur = null) {
   if (mate.length && !ids.filter((f) => Number(f) >= 0).length) return applyMate(mate, cur);
   ids = ids.filter((f) => f !== null && f !== '' && Number.isInteger(Number(f)) && Number(f) >= 0); // never "Apply Face null"
@@ -619,10 +712,14 @@ function applyState(ids, saved, mate = [], cur = null) {
   };
 }
 // one short line for a help text: its first sentence, cut at 70 characters; the whole text is the hover tooltip
-const shortLine = (t) => { const f = String(t).split(/(?<=[.!?])\s/)[0].replace(/[.:]$/, ''); return f.length > 70 ? f.slice(0, 69).replace(/\s\S*$/, '') + '…' : f; };
+// Details text wraps and is never cut mid-sentence: a hint is its first whole sentence (the full text is in the tooltip)
+const shortLine = (t) => String(t).split(/(?<=[.!?])\s/)[0].replace(/[.:]$/, '');
 const hintHtml = (t, extra = '') => `<span class="fdg-hint"${extra} title="${esc(t)}">${esc(shortLine(t))}</span>`;
 // 'Face 6 · Part' per picked face; where the face is stays in the tooltip
-const faceItem = (f) => `<span class="fdg-item" title="${esc(H()?.faceWhere?.(f) || '')}">Face ${esc(f)} · Part</span>`;
+// a warning under the face list is read where it stands, so it is never cut
+const warnHtml = (t) => `<span class="fdg-hint" role="status">${esc(t)}</span>`;
+const faceText = (f) => H()?.faceLabel?.(f) || `Face ${f}`;   // the one name of a face (part.js faceList, fea-model faceLabel)
+const faceItem = (f) => `<span class="fdg-item" title="${esc(H()?.faceWhere?.(f) || '')}">${esc(faceText(f))}</span>`;
 // 'Face 6' alone says nothing: describe the saved and the picked faces under the Geometry row
 const faceLines = (ids) => ids.slice(0, 6).map(faceItem).join('') + (ids.length > 6 ? `<span class="fdg-item">and ${ids.length - 6} more</span>` : '') + endHint(ids);
 // under the Geometry checklist each picked face is already named there, so only the hint is repeated
@@ -632,13 +729,13 @@ function heldHint(ids) {
   if (!['force', 'pressure', 'moment', 'remote_force', 'bearing', 'bearing_load'].includes(nodeMap.get(sel)?.n.icon) && !/^(load\/|step\/\d+\/load\/)/.test(sel || '')) return '';
   const held = new Set((draft?.bcs || []).filter((b) => !b.suppressed && !b.cyl && !b.coupling && [...(b.dofs || [])].sort().join() === '1,2,3').flatMap((b) => facesOf(b.region)));
   const both = ids.filter((f) => held.has(f));
-  return both.length ? hintHtml(`Face ${both.join(', ')} ${both.length > 1 ? 'are' : 'is'} also held fixed by a support: a load on a held face goes straight into the support and the part carries none of it. Tick or click another face for this load.`, ' role="status"') : '';
+  return both.length ? warnHtml(`Face ${both.join(', ')} ${both.length > 1 ? 'are' : 'is'} also held fixed by a support: a load on a held face goes straight into the support and the part carries none of it. Tick or click another face for this load.`) : '';
 }
 // the engine takes any two different faces for a bolt (the spring runs between their centres); a Thread usually grips the hole wall or the face at its far end, so a flat pick is named to check (UX-238)
 function boltHint(ids, key) {
   if (key !== 'thread') return '';   // the Head sits on a flat seat face or a hole wall: either is a valid pick
   const flat = (H()?.faceList?.() || []).filter((f) => ids.includes(f.id) && f.curved === false).map((f) => f.id);
-  return flat.length ? hintHtml(`Face ${flat.join(', ')} ${flat.length > 1 ? 'are' : 'is'} flat: a bolt Thread normally grips the hole wall or the face at the hole's far end. Check this is that face, or click the hole's wall.`, ' role="status"') : '';
+  return flat.length ? warnHtml(`Face ${flat.join(', ')} ${flat.length > 1 ? 'are' : 'is'} flat: a bolt Thread normally grips the hole wall or the face at the hole's far end. Check this is that face, or click the hole's wall.`) : '';
 }
 // a click on a long part usually lands on a side face: say so on a Fixed Support, and name the end faces
 function endHint(ids) {
@@ -646,7 +743,7 @@ function endHint(ids) {
   // a bore is a curved face, a pin or bolt seat: a valid hold, so no advice to swap it for an end face
   const picked = (H()?.faceList?.() || []).filter((f) => ids.includes(f.id));
   if (picked.length && picked.every((f) => f.curved === true))
-    return hintHtml('A curved face holds the part like a pin or bolt through a bore: it holds only what is picked.', ' role="status"');
+    return warnHtml('A curved face holds the part like a pin or bolt through a bore: it holds only what is picked.');
   // an end face that carries a load is never offered as the face to hold
   const loaded = new Set([...(draft?.loads || []), ...(draft?.steps || []).flatMap((x) => x?.loads || [])].flatMap((l) => facesOf(l?.region)));
   const ends = (H()?.faceList?.() || []).filter((f) => f.end != null);
@@ -654,7 +751,7 @@ function endHint(ids) {
   const free = ends.filter((f) => !loaded.has(f.id));
   if (!free.length) return '';
   const names = free.map((f) => `Face ${f.id} (${f.end})`).join(' or ');
-  return hintHtml(`${ids.length > 1 ? 'None of these is an end face' : 'This is not an end face'}: the support holds only what is picked. Why it matters: a face away from the ends leaves the rest of the part free to move, and the stress peaks at the edge of the held patch instead of spreading over an end. To hold the part by one end, pick ${names} instead.`, ' role="status"');
+  return warnHtml(`The support holds only what is picked. If you meant to hold an end of the part instead, that is ${names}.`);
 }
 const withPicked = (saved) => [...new Set([...saved, ...(H()?.selection?.() || [])])];
 // the last Geometry change on this item, put back by one Undo click (UX-053)
@@ -663,27 +760,39 @@ const setFaceUndo = (key, t, before) => { faceUndo = { node: sel, key, t, before
 const savedFaces = (btn) => (btn.closest('td')?.querySelector('[data-faces]')?.dataset.faces || '').split(',').filter(Boolean).map(Number);
 // pick by name, so a face does not need a hit in the 3D view; the ticks always show the saved Geometry, and a tick saves at once
 // a hole's wall reads 'Hole Ø 8 mm' (UX-238); other faces keep their name
-const holeName = (f) => { const h = (H()?.holes?.() || []).find((x) => x.id === f.id); return (h ? `Hole ${h.d_txt}` : (f.name || f.where)) + (f.end ? ` (${f.end})` : ''); };
+const holeName = (f) => f.short || f.name || f.where;   // same words as the 3D status line and the summary (faceList.short)
 function facePicker(label, on, holesFirst) {
   let list = H()?.faceList?.() || [];
   if (holesFirst) { const holes = new Set((H()?.holes?.() || []).map((h) => h.id)); list = [...list].sort((a, b) => holes.has(b.id) - holes.has(a.id)); }
   if (!list.length) return '';
-  return hintHtml('Tick faces here or click them in the 3D view; point at a row to light that face. Each tick is saved at once. A click in the 3D view only selects a face: press Apply to confirm it.') + `<span class="fdg-faces" role="group" data-pickface aria-label="${label}: pick faces from a list">${list.map((f) => `<label><input type="checkbox" value="${f.id}"${on.includes(f.id) ? ' checked' : ''}><span class="fdg-name">${esc(holeName(f))}</span> <span class="fdg-num">Face ${f.id}</span></label>`).join('')}</span>`
-    + (window.__sample ? hintHtml('These are faces of the sample bar. For your own part, use “Replace with your STEP file” at the top.') : '');
+  // whole text on screen (it wraps): a cut help line never finishes its instruction
+  return '<span class="fdg-hint">Point at or Tab to a row to light that face on the model. A face ticked here is saved at once. A face clicked in the 3D view is confirmed with the Apply bar.</span>' + `<span class="fdg-faces" role="group" data-pickface aria-label="${label}: pick faces from a list">${list.map((f) => `<label><input type="checkbox" value="${f.id}"${on.includes(f.id) ? ' checked' : ''}><span class="fdg-name">${esc(holeName(f))}</span> <span class="fdg-num">Face ${f.id}</span></label>`).join('')}</span>`
+    + (window.__sample ? warnHtml('These are faces of the sample bar. For your own part, use “Replace with your STEP file” at the top.') : '');
 }
 // an empty Geometry row's warning says how to fill it, with both routes: it is the first thing read on a new load or support
-const fixHint = (m) => (ctx().facesCount && m.msg.startsWith('No geometry selected') ? '. Click a face in the 3D view.' : '');
+const fixHint = (m) => (ctx().facesCount && m.msg.startsWith('No geometry selected') ? '. Click a face in the 3D view, or tick it in the Geometry list.' : '');
 // a Fixed Support just added has had no chance to get a face yet: show the next step, not a fault
 const detMsg = (m) => (ctx().facesCount && m.msg.startsWith('No geometry selected') && nodeMap.get(sel)?.n.icon === 'fixed'
-  ? ['', 'Next: click the face to hold in the 3D view.']
+  ? ['', 'Next: click the face to hold in the 3D view, or tick it in the Geometry list below.']
   : [m.level, (m.level === 'error' && !m.incomplete ? 'Error: ' : 'Needs attention: ') + m.msg + fixHint(m)]);
+// the text the user typed for a number stays while the value is unchanged and its unit is the same (2.0 stays 2.0, in every unit system it reads the same);
+// anything else shows the one canonical form (UX-921, UX-510)
+const typedTxt = new Map();
+let briefTimer = 0;
+function shownNum(key, v, u, sig) {
+  const e = typedTxt.get(sel + '|' + key);
+  if (e && e.u === u.u && v != null && Math.abs(num(e.text) / u.k - v) <= 1e-9 * Math.max(1, Math.abs(v))) return e.text;
+  return fmt(v, u.k, sig);
+}
+// a converted number keeps 6 significant figures, so a value pushed or converted (499.99998 lbf) reads as the 500 typed; unconverted keeps 7
+const sigFor = (u) => (u.k !== 1 ? DISPLAY_SIG : 7);   // a converted value shows DISPLAY_SIG figures (0.0975437 lb/in³ reads 0.09754); unconverted keeps 7
 function editor(r, id) {
   const k = esc(r.key), ro = r.readonly ? ' disabled' : '', lab = esc(r.label);
   const u = unitOf(r.unit), suf = u.u ? `<span class="fdg-u">${esc(u.u)}</span>` : '';
   switch (r.type) {
     case 'num': case 'int': {
       // a converted value shows 4 significant figures (72.95 ksi, not 72.95398); the stored value keeps full precision until edited
-      const v = r.type === 'int' ? (typeof r.value === 'number' ? fmt(r.value, 1, 21) : r.value) : fmt(r.value, u.k, u.k !== 1 ? 4 : 7);
+      const v = r.type === 'int' ? (typeof r.value === 'number' ? fmt(r.value, 1, 21) : r.value) : shownNum(r.key, r.value, u, sigFor(u));
       return `<input id="${id}" type="text" inputmode="${r.type === 'int' ? 'numeric' : 'decimal'}" data-k="${k}" data-t="${r.type}" value="${esc(v)}" aria-label="${lab}"${r.placeholder ? ` placeholder="${esc(r.placeholder)}"` : ''}${ro}>${suf}`;
     }
     case 'vec3': {
@@ -692,13 +801,18 @@ function editor(r, id) {
       // solver round-off (-1.4e-9 next to -5000) reads as 0, as the report prints it
       // the unit is in the row's name (renderDetails), so it cannot be missed
       const big = Math.max(...v.map((x) => Math.abs(Number(x)) || 0)), cl = (x) => (Math.abs(x) < big * 1e-6 ? 0 : x);
-      if (r.readonly) return '<span class="fdg-vec fdg-vec-ro">' + ['X', 'Y', 'Z'].map((a, i) => `<span class="fdg-ax"><b>${a}</b>${esc(fmtRo(cl(v[i]), u.k, r.sig ?? (u.k !== 1 && typeof v[i] === 'number' ? sigOf(v[i]) : undefined)))}</span>`).join('') + '</span>';
+      // one number format per row: every component takes the same decimals (64,030.0 / -2,024.0 / -124.9, never separators on two of three)
+      const shown = v.map((x) => cl(Number(x)) * (u.k || 1)), sg = r.sig, decs = Number.isFinite(sg) && shown.every((n) => Number.isFinite(n) && (n === 0 || Math.abs(n) >= 1e-3)) ? Math.min(6, Math.max(...shown.map((n) => (String(Number(n.toPrecision(sg))).split('.')[1] || '').length))) : null;
+      const rowFmt = (i) => (decs != null ? shown[i].toLocaleString('en-US', { minimumFractionDigits: decs, maximumFractionDigits: decs }) : fmtRo(cl(v[i]), u.k, r.sig ?? (u.k !== 1 && typeof v[i] === 'number' ? Math.min(DISPLAY_SIG, sigOf(v[i])) : undefined)));
+      if (r.readonly) return '<span class="fdg-vec fdg-vec-ro">' + ['X', 'Y', 'Z'].map((a, i) => `<span class="fdg-ax"><b>${a}</b>${esc(rowFmt(i))}</span>`).join('') + '</span>'
+        + (r.key === 'at' && r.value ? ' <button type="button" class="sm" data-peak title="Pin this point on the 3D model, to see which edge or corner it is">Show on model</button>' : '');
       // each component carries its axis letter
       // each box also shows its unit (a force reads "N"), so a typed value never looks unitless
-      return '<span class="fdg-vec">' + ['X', 'Y', 'Z'].map((a, i) => `<label class="fdg-ax"><b>${a}</b><input type="text" inputmode="decimal" data-k="${k}" data-t="vec3" data-ax="${i}" value="${esc(fmt(v[i], u.k, r.sig))}" aria-label="${lab} ${a}" title="${a}"${ro}>${u.u ? `<span class="fdg-u">${esc(u.u)}</span>` : ''}</label>`).join('') + '</span>';
+      return '<span class="fdg-vec">' + ['X', 'Y', 'Z'].map((a, i) => `<label class="fdg-ax"><b>${a}</b><input type="text" inputmode="decimal" data-k="${k}" data-t="vec3" data-ax="${i}" value="${esc(shownNum(`${r.key}.${i}`, v[i], u, r.sig ?? sigFor(u)))}" aria-label="${lab} ${a}" title="${a}"${ro}>${u.u ? `<span class="fdg-u">${esc(u.u)}</span>` : ''}</label>`).join('') + '</span>';
     }
     case 'select': {
       const os = optList(r.options);
+      if (r.key === 'direction') return M.dirSelectHtml(`id="${id}" data-k="${k}" data-t="select" aria-label="${lab}"${ro}`, r.value, [], [['custom', 'Custom components']]);   // the same control the New part form uses
       return `<select id="${id}" data-k="${k}" data-t="select" aria-label="${lab}"${ro}>` + os.map((o) => `<option value="${esc(o.value)}"${String(o.value) === String(r.value ?? '') ? ' selected' : ''}>${esc(o.label)}</option>`).join('') + '</select>';
     }
     case 'bool': return `<input id="${id}" type="checkbox" data-k="${k}" data-t="bool"${r.value ? ' checked' : ''} aria-label="${lab}"${ro}>`;
@@ -707,7 +821,7 @@ function editor(r, id) {
       return '<span class="fdg-dofs">' + os.map((o, i) => `<label><input type="checkbox" data-k="${k}" data-t="dofs" data-ax="${i}"${v.includes(o.value) ? ' checked' : ''}${ro}>${esc(o.label)}</label>`).join('') + '</span>';
     }
     case 'faces': case 'scope': {
-      const sc = r.type === 'faces' ? facesOf(r.value).map((f) => 'Face ' + f + ' · Part').join('\n') : M.scopeText(r.value, draft);
+      const sc = r.type === 'faces' ? facesOf(r.value).map(faceText).join('\n') : M.scopeText(r.value, draft);
       const saved = facesOf(r.value), cur0 = typeof r.value === 'string' ? draft?.regions?.[r.value] : r.value, ap = applyState((firstKey ??= k, ownsSel(k)) ? H()?.selection?.() || [] : [], saved, H()?.mateSelection?.() || [], cur0);
       if (ap.note && r.key === 'thread' && boltHint(saved, r.key)) ap.note = '⚠ saved, but a flat face: check it is the hole\'s far end, or pick the hole wall';
       const undo = faceUndo && faceUndo.node === sel && faceUndo.key === r.key;
@@ -732,7 +846,7 @@ function editor(r, id) {
     // a shown label (Probes) reads plain words; the stored value (engine ids) stays in the title
     case 'text': return `<input id="${id}" type="text" data-k="${k}" data-t="text" value="${esc(r.shown ?? r.value)}" aria-label="${lab}"${r.placeholder ? ` placeholder="${esc(r.placeholder)}"` : ''}${r.suggest ? ` list="${id}-dl"` : ''}${r.shown != null ? ` title="${esc(r.value)}"` : ''}${ro}>${r.suggest ? `<datalist id="${id}-dl">${r.suggest.map((o) => `<option value="${esc(o)}"></option>`).join('')}</datalist>` : ''}`;   // suggest: the same presets the New part form offers, free text still allowed
     default: {
-      const v = typeof r.value === 'number' ? fmtRo(r.value, u.k, r.sig ?? (u.k !== 1 ? sigOf(r.value) : undefined)) : r.value;
+      const v = typeof r.value === 'number' ? fmtRo(r.value, u.k, r.sig ?? (u.k !== 1 ? Math.min(DISPLAY_SIG, sigOf(r.value)) : undefined)) : r.value;
       return `<span class="fdg-ro">${esc(v)}</span>${suf ? ' ' + suf : ''}`; // "13.04 MPa", not "13.04MPa"
     }
   }
@@ -743,7 +857,7 @@ function failInfo(s) {
   // any other error quotes the solver's own first error line, so the box names a cause
   const lines = m.split(/\r?\n/).map((l) => l.trim()).filter(Boolean), first = (lines.find((l) => /error|fail|cannot|could not|not found|missing|invalid/i.test(l)) || lines[0] || '').replace(/[.:\s]+$/, '');
   // an engine crash is our bug: no geometry or setup advice for it
-  if (bug) return { m, face: null, bug: true, why: 'The engine stopped with an internal error, a bug on our side: your geometry and setup are not the cause.', next: 'Solving again gives the same error until it is fixed; Copy for your AI to report it.' };
+  if (bug) return { m, face: null, bug: true, why: 'The engine stopped with an internal error, a bug on our side: your geometry and setup are not the cause.', next: 'Solving again gives the same error until it is fixed; Copy for ' + AI_NAME + ' to report it.' };
   // over the account's node limit is a mesh-size choice: no CAD-face advice (fea-model.js nodeLimit, the home row's words too)
   const lim = M.nodeLimit(s);
   // a solve started by Refine mesh (its size ÷ 1.5) that failed: the next setting to try is named, never just "change the mesh"
@@ -754,16 +868,17 @@ function failInfo(s) {
   // a server or infrastructure failure is not a setup fault: no setup repair is offered for it (the message names the server, not a setting)
   const infra = !mesh && /restart|killed|timed? ?out|out of memory|memory|connection|infrastructure|network|crash|shut ?down/i.test(m);
   const next = rt ? `Refining to ${rt.size} mm did not solve. Next, try Element size ${tryMm} mm, then solve again.${mesh ? ` If the mesher fails on face ${face || 'the same face'} again, fix that face in CAD.` : ''}`
-    : mesh ? `Ask your AI to fix${face ? ` face ${face}` : ' the faces'} (Copy for your AI).` : infra ? 'Nothing in your setup caused this: solve again.' : 'Fix the setup item the message names, then solve again; if it names nothing in the setup, Copy for your AI.';
-  const noAi = mesh ? `No AI yet? Fix${face ? ` face ${face}` : ' the faces'} in your CAD. The console can't upload a STEP yet, so your AI loads the new one when it connects.` : '';
+    : mesh ? `Ask ${AI_NAME} to fix${face ? ` face ${face}` : ' the faces'} (Copy for ${AI_NAME}).` : infra ? 'Nothing in your setup caused this: solve again.' : 'Fix the setup item the message names, then solve again; if it names nothing in the setup, Copy for ' + AI_NAME + '.';
+  const noAi = mesh ? `No AI yet? Fix${face ? ` face ${face}` : ' the faces'} in your CAD. The console can't upload a STEP yet, so ${AI_NAME} loads the new one when it connects.` : '';
   return { m, face, mesh, why, next, noAi };
 }
 // the agent's fix for a low SF: its cause and the advice after ';' in its status message, else a generic next step
-function suggestion() {
+function suggestion() { return joinSentences(suggestionItems()); }
+function suggestionItems() {
   // only a status set at the report gate or later is about the result; an analysis-gate message ("Submitting ... run") is progress, never a suggestion
   const st = bundle?.status || {}, tip = ['report', 'optimize', 'done'].includes(st.gate) ? String(st.msg || '').split(';').slice(1).join(';').trim() : '';
-  const t = [st.cause, tip && `Agent's suggestion: ${tip[0].toUpperCase()}${tip.slice(1)}.`].filter(Boolean).join(' ');
-  return t || M.failAdvice(results(), bundle?.dfm, bundle?.setup);  // what failed decides the advice; its copy lives in fea-model.js
+  const t = [st.cause, tip && `${AI_NAME_CAP}'s suggestion: ${tip[0].toUpperCase()}${tip.slice(1)}.`].filter(Boolean).join(' ');
+  return t ? [t] : M.failAdviceList(results(), bundle?.dfm, bundle?.setup);  // what failed decides the advice; its copy lives in fea-model.js; several remedies are a list
 }
 // a solve's start or end in ms: the model stores seconds, ms or an ISO string
 const atMs = (v) => (typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : v == null ? NaN : Date.parse(v));
@@ -773,14 +888,9 @@ const fix2 = (x) => (typeof x === 'number' ? String(+x.toFixed(2)) : '?');
 function leadHtml() {
   const s = bundle?.solve, st = bundle?.status, sf = results()?.sf;
   if (busy() && queueState() !== 'stopped-in-queue') {
-    const p4 = bundle?.progress;   // P4 progress: the real percentage and label (mesh level, solve step), not an estimate
-    if (p4?.label && Number.isFinite(p4.pct)) return `<div class="fea-prog" role="status"><span>${esc(p4.label)}${Number.isFinite(liveElapsed(p4)) ? `, ${fmtDur(liveElapsed(p4) * 1000)}` : ''}.</span><progress aria-label="Solve progress" max="100" value="${p4.phase === 'queued' ? '' : Math.round(p4.pct)}"></progress></div>`;
-    const t0 = atMs(s?.at), a = Number.isFinite(t0) ? new Date(t0) : null, el = Date.now() - t0, ok = Number.isFinite(el);
-    // one estimate with the header bar: the server's (bundle.solve.estimate_s), else none (no generic text, no average of other runs).
-    // part.js updates this text and bar every poll tick, so both read the same elapsed time; the bar stops at 95 % until the run ends
-    const est = (Number(s?.estimate_s) > 0 ? Number(s.estimate_s) : 0) * 1000;
-    if (queueState() === 'queued') return `<div class="fea-prog" role="status"><span>${esc(M.queuedText(ok ? el / 1000 : 0, s?.queue || st?.queue))}</span><progress aria-label="Queued" max="100"></progress></div>`;   // waiting for another part's run, not solving
-    return `<div class="fea-prog" role="status"><span>Solving${a ? ` (started ${a.toTimeString().slice(0, 5)})` : ''}${ok ? `, ${fmtDur(el)}${est ? (el > est ? `, taking longer than the usual ${fmtDur(est)}` : ` of about ${fmtDur(est)}`) : ''}` : ''}. Results appear here when it finishes.</span><progress aria-label="Solving" max="100"${ok && est && el <= est ?` value="${Math.min(95, Math.round((el / est) * 100))}"` : ''}></progress></div>`;
+    const r = rstat();   // the one long explanation of the run lives here; the other places show r.short
+    const val = r.state === 'running' ? (r.pct != null ? ` value="${r.pct}"` : r.est && !r.over ? ` value="${Math.min(95, Math.round((r.elapsedS / r.est) * 100))}"` : '') : '';
+    return `<div class="fea-prog" role="status"><span>${esc(r.long)}</span><progress aria-label="${esc(r.word)}" max="100"${val}></progress></div>`;
   }
   // the report's two stresses disagree: the SF is not trusted, so no design change is suggested until a re-run
   const cons = bundle?.consistency;
@@ -788,24 +898,24 @@ function leadHtml() {
     // the Details line's number: convert once from the stored MPa, round once to 4 significant figures, thousands separated (part.js fmt)
     const st = (mpa) => (typeof mpa === 'number' ? window.feaHost.fmtU(mpa, 'stress') : '?');
     return `<div class="fea-below fea-incons" role="alert"><p class="fea-lead">Inconsistent run: verdict stress ${esc(st(cons.verdict_mpa))} vs results ${esc(st(cons.results_mpa))}. Re-run before changing the design.</p>` +
-      (noteTimer && holdLabel === 'Re-run request' ? '<button type="button" class="sm primary" data-rerun="1" data-holding="Re-run request">Sending… · Undo</button>' : rqNote() || sentNote.has(`${part()}|Re-run request`) ? `<button type="button" class="sm primary" data-rerun="1" aria-disabled="true">Re-run requested</button>${rqNote() ? ` <button type="button" class="sm" data-rerun-withdraw="${esc(rqNote().id)}">Withdraw</button>` : ''}` : `<button type="button" class="sm primary" data-rerun="1">Ask agent to re-run</button>`) + `</div>`;
+      (noteTimer && holdLabel === 'Re-run request' ? '<button type="button" class="sm primary" data-rerun="1" data-holding="Re-run request">Sending… · Undo</button>' : rqNote() || sentNote.has(`${part()}|Re-run request`) ? `<button type="button" class="sm primary" data-rerun="1" aria-disabled="true">Re-run requested</button>${rqNote() ? ` <button type="button" class="sm" data-rerun-withdraw="${esc(rqNote().id)}">Withdraw</button>` : ''}` : `<button type="button" class="sm primary" data-rerun="1">Ask ${AI_NAME} to re-run</button>`) + `</div>`;
   }
   if (sf && sf.pass === false && typeof sf.value === 'number' && typeof sf.required === 'number') {
-    const sugg = suggestion();
-    return `<div class="fea-below" role="alert"><p class="fea-lead">Below SF ${esc(+sf.value.toFixed(2))} / ${esc(sf.required)} required</p><p class="fea-why">${esc(sugg)}</p>` +
+    const sugg = suggestionItems();
+    return `<div class="fea-below" role="alert"><p class="fea-lead">Below SF ${esc(+sf.value.toFixed(2))} / ${esc(sf.required)} required</p>${sugg.length > 1 ? `<ul class="fea-why">${sugg.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="fea-why">${esc(sugg[0] || '')}</p>`}` +
       `<button type="button" class="sm primary" data-change-req="1">Send as change request</button></div>`;
   }
   if (s?.state === 'failed') {
     const f = failInfo(s), { m, face, mesh, why, next, noAi } = f, off = solveWhy(), gaps = solveWhy(true);
     // a mesh failure is repeated by the server's block text, so the reason is worded once here (the same geometry fix is the Next step)
     const offText = mesh && !gaps && off ? `Solving again fails the same way until ${face ? `face ${face}` : 'the faces'} changes.` : off;
-    return `<div class="fea-fail" role="alert"><p class="fea-lead">${esc(f.lead || 'Solve failed.')} ${esc(why)}</p>${mesh ? '<p class="fea-why">A geometry problem; mesh settings can\'t fix it.</p>' : ''}<p class="fea-why">Next: ${esc(next)}</p>${noAi ? `<p class="fea-why">${esc(noAi)}</p>` : ''}` +
+    return `<div class="fea-fail" role="alert"><p class="fea-lead">${esc(f.lead || (rstat().last?.state === 'failed' ? rstat().last.lead : 'Solve failed.'))} ${esc(why)}</p>${mesh ? '<p class="fea-why">A geometry problem; mesh settings can\'t fix it.</p>' : ''}<p class="fea-why">Next: ${esc(next)}</p>${noAi ? `<p class="fea-why">${esc(noAi)}</p>` : ''}` +
       // results still on screen belong to an earlier run: say which
       (results() ? `<p class="fea-why">Showing the last good run${bundle?.results_at ? `, ${esc(new Date(bundle.results_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}` : ''}: this solve changed no results.</p>` : '') +
       `<div class="fea-acts">${face ? `<button type="button" class="sm primary" data-fail-face="${esc(face)}">Highlight face ${esc(face)}</button>` : ''}` +
       (sel !== 'solinfo' ? '<button type="button" class="sm" data-go-solinfo="1">Show Solution Information</button>' : '') +
-      `<button type="button" class="sm" data-fail-again="1"${offText ? ` disabled title="${esc(offText)}" aria-describedby="fea-fail-why"` : ''}>Solve again</button>` +
-      `<button type="button" class="sm" data-copy-ai="1">Copy for your AI</button></div>` +
+      `<button type="button" class="sm" data-fail-again="1"${offText ? ` disabled title="${esc(offText)}" aria-describedby="fea-fail-why"` : ''}>${esc(M.ACTIONS.full)} again</button>` +
+      `<button type="button" class="sm" data-copy-ai="1">Copy for ${AI_NAME}</button></div>` +
       (offText ? `<p class="fea-why fea-blocked" id="fea-fail-why">${esc(offText)}</p>` : '') +
       `<details class="fea-raw"><summary>Show solver message</summary><small>${esc(m)}</small></details></div>`;
   }
@@ -814,36 +924,55 @@ function leadHtml() {
 }
 // Solution and every node under it keep the solve's lead (failure reason, low SF) at the top of Details
 const inSolution = (id) => { for (let p = id; p; p = nodeMap.get(p)?.parent) if (p === 'solution') return true; return false; };
+// what the brief asks for, next to the empty list that should hold it
+const briefSays = (k) => (bundle?.brief?.[k] ? ` Your brief says: ${esc(String(bundle.brief[k]).replace(/\.$/, ''))}.` : '');
+// the box being typed in (fields.js marks it): any redraw of the Details, whoever asks for it (a save finishing, a status change), puts its text and caret back
+let redrawing = false;
+// A field the user is in but has not typed in yet (Tab just landed there) also keeps focus: any kind, number, vec3, text or select.
+function typedFocus() {
+  const a = document.activeElement;
+  if (!a || !a.dataset?.k || !a.closest?.('#feadetails')) return null;
+  const f = { k: a.dataset.k, ax: a.dataset.ax };
+  if (a.dataset.typing === '1' && ['num', 'int', 'vec3', 'text'].includes(a.dataset.t)) Object.assign(f, { value: a.value, s0: a.selectionStart, s1: a.selectionEnd });
+  return f;
+}
+let shownSel = null;   // the item Details last drew: a different item opens at its first row, the same item keeps where the user scrolled
 function renderDetails(focus) {
+  redrawing = false;
+  focus = focus || typedFocus();
   firstKey = null;
   const el = $('#feadetails'); if (!el || !draft) return;
   const d = M.details(draft, sel, ctx());
   if (!d) { el.innerHTML = ''; return; }
   // an empty Supports or Loads table says why it is empty and what unlocks adding (UX-250)
   const emptyNote = ['supports', 'loads'].includes(sel) && addLock(sel === 'loads' ? 'force' : 'fixed')
-    ? `<p class="fea-note" role="status">${agent() ? 'The agent is working on this part: adding is off until it finishes.' : frame() ? esc(addLock('fixed')) : noModel() ? (asking() ? `Adding is locked until the 3D model exists. ${window.__canStep !== false ? 'Build it yourself (no AI needed): <button type="button" class="sm primary" data-step-upload>Upload STEP file</button> <button type="button" class="sm" data-step-block>Make a block by size</button> Or answer the open CAD review question in your AI chat.' : 'Answer the open CAD review question in your AI chat (Review CAD jumps to it).'}` : NO_MODEL) : ''}</p>` : '';
+    ? `<p class="fea-note" role="status">${agent() ? '' + AI_NAME_CAP + ' is working on this part: adding is off until it finishes.' : frame() ? esc(addLock('fixed')) : noModel() ? (asking() ? `Adding is locked until the 3D model exists. ${window.__canStep !== false ? 'Build it yourself (no AI needed): <button type="button" class="sm primary" data-step-upload>Upload STEP file</button> <button type="button" class="sm" data-step-block>Make a block by size</button> Or answer the open CAD review question in ' + AI_NAME + ' chat.' : 'Answer the open CAD review question in ' + AI_NAME + ' chat (Review CAD jumps to it).'}` : NO_MODEL) : ''}</p>` : '';
   // while the error block is up it lists every error once, so the per-node list keeps only what it does not list (warnings)
   // Static Structural (the analysis node) lists every open issue under it, each with a Select button
   const underAn = (id) => { for (let p = id; p; p = nodeMap.get(p)?.parent) if (p === 'analysis') return true; return false; };
   const own = (x) => (sel === 'analysis' ? x.nodeId === sel || underAn(x.nodeId) : x.nodeId === sel);
   // an error tied to one input of this node shows under that input (aria-invalid), not only in the list
-  const fieldErr = new Map(M.validate(draft).filter((x) => x.nodeId === sel && x.field && x.level === 'error').map((x) => [x.field, x.msg]));
-  const v = M.validate(draft).filter((x) => own(x) && !(showErrs && isBlock(x)) && !(x.nodeId === sel && fieldErr.has(x.field)));
+  const fieldErr = new Map(validate(draft).filter((x) => x.nodeId === sel && x.field && x.level === 'error').map((x) => [x.field, x.msg]));
+  const v = validate(draft).filter((x) => own(x) && !(showErrs && isBlock(x)) && !(x.nodeId === sel && fieldErr.has(x.field)));
   // a row whose value differs from the saved setup is marked "changed, unsaved" (left accent bar, announced through its input)
   const savedVal = new Map(saved ? (M.details(saved, sel, ctx())?.groups || []).flatMap((g) => g.rows).map((r) => [r.key, JSON.stringify(r.value)]) : []);
-  const groups = d.groups.map((g) => {
+  // a load's numbers come before its face list, so X/Y/Z are not below a long list
+  const item = /(^|\/)load\/\d+$/.test(sel) ? M.getItem(draft, sel) : null;
+  const shownGroups = item ? [...d.groups].sort((a, b) => (a.title === 'Scope') - (b.title === 'Scope')) : d.groups;
+  const newLoad = item && !item.region && item.vector?.every((x) => !x) ? '<p class="fea-note">Type the force and pick the face, in either order: it saves once both are in.</p>' : '';
+  const groups = shownGroups.map((g) => {
     const off = collapsedGrp.has(g.title);
     return `<tbody><tr class="fdg-grp"><th colspan="2"><button type="button" data-grp="${esc(g.title)}" aria-expanded="${!off}"><span aria-hidden="true">${off ? '+' : '−'}</span> ${esc(g.title)}</button></th></tr>` +
       g.rows.map((r) => {
         const id = 'fdg-' + (++uid), fe = fieldErr.get(r.key), vu = r.type === 'vec3' ? unitOf(r.unit).u : '';
         if (vu) r = { ...r, label: `${r.label} (${vu})` };   // a vector's unit sits in its name, so it cannot be missed
-        const edited = savedVal.has(r.key) && savedVal.get(r.key) !== JSON.stringify(r.value);
+        const edited = dirty() && savedVal.has(r.key) && savedVal.get(r.key) !== JSON.stringify(r.value);   // a row is marked only while the setup really holds an unsaved edit (the one rule dirty(): else the mark could stay for ever)
         const desc = [fe ? `${id}-err` : '', edited ? `${id}-chg` : ''].filter(Boolean).join(' ');
         const ed = fe || edited ? editor(r, id).replace(/<(input|select|textarea)\b/g, `<$1${fe ? ' aria-invalid="true"' : ''} aria-describedby="${desc}"`) : editor(r, id);
         const tr = `<tr class="fdg-row${r.warn ? ' fdg-warn' : ''}${edited ? ' fdg-edited' : ''}"${r.warn ? ` title="${esc(r.warn)}"` : ''}${off && !fe ? ' hidden' : ''}>`;
         // a face list takes both columns: its label gets a row of its own above it
         const wide = ed.includes('data-pickface'), span = wide ? ' colspan="2"' : '';
-        return `${tr}<th scope="row"${span}><label for="${id}">${esc(r.label)}</label></th>${wide ? `</tr>${tr}` : ''}<td${span}>${ed}${fe ? `<small class="fdg-err" id="${id}-err">${esc(fe)}</small>` : ''}${edited ? `<small class="fdg-chg" id="${id}-chg">${saveMsg.startsWith('Not saved') ? 'changed, not saved: ' + esc(saveMsg.slice(11)) : 'changed, saving…'}</small>` : ''}${r.hint ? `<small class="fdg-hint" title="${esc(r.hint)}">${esc(shortLine(r.hint))}</small>` : ''}</td></tr>`;
+        return `${tr}<th scope="row"${span}><label for="${id}">${esc(r.label)}</label></th>${wide ? `</tr>${tr}` : ''}<td${span}>${ed}${fe ? `<small class="fdg-err" id="${id}-err">${esc(fe)}</small>` : ''}${edited ? `<small class="fdg-chg" id="${id}-chg">${esc(changeTag())}</small>` : ''}${r.hint ? `<small class="fdg-hint" title="${esc(r.hint)}">${esc(shortLine(r.hint))}</small>` : ''}</td></tr>`;
       }).join('') + '</tbody>';
   }).join('');
   const all = showErrs ? blockingErrs(draft) : [];
@@ -873,22 +1002,50 @@ function renderDetails(focus) {
   const supLine = supAll && !v.some((m) => m.msg.startsWith(supAll)) && !all.some((m) => m.msg.startsWith(supAll)) ? `<p class="fea-msgs warn" role="status">Needs attention: ${esc(supAll)}. Unsuppress it or add another Fixed Support. <button type="button" class="sm fea-jump" data-unsup="${esc(supOff)}">Unsuppress ${esc(nodeMap.get(supOff)?.n.label || 'support')}</button></p>` : '';
   // one Unsuppress per suppressed item: when the error list or the support line already names it, the bare action is the same control and is dropped
   const named = errsHtml.includes(`data-unsup="${sel}"`) || supLine.includes(`data-unsup="${sel}"`);
-  const acts = (d.actions || []).filter((a) => !isSolve(a) && !(named && a.id === 'suppress' && a.label === 'Unsuppress')).map((a) => `<button type="button" class="sm${a.id === 'delete' ? ' danger' : ''}" data-act="${esc(a.id)}"${a.id === 'stop' && !busy() ? ' disabled' : ''}>${esc(a.label)}</button>`).join('');
+  const acts = M.detailActions(d.actions).filter((a) => !isSolve(a) && !(named && a.id === 'suppress' && a.label === 'Unsuppress')).map((a) => `<button type="button" class="sm${a.id === 'delete' ? ' danger' : ''}" data-act="${esc(a.id)}"${a.id === 'build-mesh' && meshWhy() ? ` aria-disabled="true" title="${esc(meshWhy())}"` : a.hint ? ` title="${esc(a.hint)}"` : ''}${a.id === 'stop' && !busy() ? ' disabled' : ''}>${esc(a.label)}</button>${a.hint ? `<small class="fdg-hint">${esc(shortLine(a.hint))}</small>` : ''}`).join('');
   // a redraw keeps the face list itself (same elements, so a tick leaves nothing stale), where the user scrolled it, with focus on its tick box
   const lists = $$('[data-pickface]', el);
   const scrolled = $$('[data-pickface]', el).map((x) => x.scrollTop), tick = el.contains(document.activeElement) && document.activeElement.closest('[data-pickface]') ? document.activeElement.value : '';
   // the next step of a hand setup, offered where the user already is: a support, the next face, then the run
   const canEdit = !noModel() && !agent() && !frame();
-  const faceless = canEdit ? M.validate(draft).filter((x) => x.msg.startsWith('No geometry selected')) : [];
+  const faceless = canEdit ? validate(draft).filter((x) => x.msg.startsWith('No geometry selected')) : [];
   const nextFace = /^(bc|load)\/|^step\/\d+\/load\//.test(sel) && !faceless.some((x) => x.nodeId === sel) ? faceless.find((x) => /(^|\/)(bc|load)\//.test(x.nodeId)) : null;
-  const nextStep = nextFace ? `<p class="fea-note">Next: pick the face for another item. <button type="button" class="sm fea-jump" data-jump="${esc(nextFace.nodeId)}">Select ${esc(nodeMap.get(nextFace.nodeId)?.n.label || nextFace.nodeId)}</button></p>`
-    : canEdit && ['analysis', 'supports'].includes(sel) && M.noSupportWhy(draft).startsWith('No supports') ? '<p class="fea-note">A part needs a support. Click the face to hold on the model, then add it. <button type="button" class="sm primary" data-add-kind="fixed">Add Fixed Support</button></p>'
-    : canEdit && sel === 'loads' && !(draft.loads || []).length && !draft.steps?.length ? '<p class="fea-note">No load yet. Add it, then click the face the push lands on in the model. <button type="button" class="sm primary" data-add-kind="force">Add Force</button> <button type="button" class="sm" data-add-kind="pressure">Add Pressure</button></p>'
-    : sel === 'mesh' && canEdit && !busy() && !results() ? '<p class="fea-note">The mesh is built by the first solve. <button type="button" class="sm primary" data-solve-coarse>Quick look: mesh and solve fast</button> then pick the mesh level in the 3D view.</p>'
+  const offer = (x, what) => `<p class="fea-note">Next: pick the face for ${what}. <button type="button" class="sm fea-jump" data-jump="${esc(x.nodeId)}">Select ${esc(nodeMap.get(x.nodeId)?.n.label || x.nodeId)}</button></p>`;
+  // results with no saved setup: say why Supports or Loads is empty, not only that it is
+  const lost = ['supports', 'loads'].includes(sel) && M.unsavedRun(draft, sel, ctx()) ? ' The setup behind the earlier results is not saved with this part.' : '';
+  // any other page still offers the item that waits for a face (a load from the New part form has none), when it has no next step of its own
+  const waiting = faceless.find((x) => /(^|\/)load\//.test(x.nodeId)) || faceless.find((x) => /(^|\/)bc\//.test(x.nodeId));
+  let nextStep = nextFace ? offer(nextFace, 'another item')
+    : canEdit && /^bc\//.test(sel) && !(draft.loads || []).length && !draft.steps?.length ? '<p class="fea-note">Next: the load. <button type="button" class="sm primary" data-add-kind="force">Add Force</button> (also under Loads in the Setup ribbon)</p>'
+    : canEdit && ['analysis', 'supports'].includes(sel) && M.noSupportWhy(draft).startsWith('No supports') ? `<p class="fea-note">A part needs a support.${lost}${briefSays('supports')} Click the face to hold on the model, then add it. <button type="button" class="sm primary" data-add-kind="fixed">Add Fixed Support</button></p>`
+    : canEdit && sel === 'loads' && !(draft.loads || []).length && !draft.steps?.length ? `<p class="fea-note">No load yet.${lost}${briefSays('load_cases')} Add it, then click the face the push lands on in the model. <button type="button" class="sm primary" data-add-kind="force">Add Force</button> <button type="button" class="sm" data-add-kind="pressure">Add Pressure</button></p>`
+    : sel === 'mesh' && canEdit && !busy() && !results() && !bundle?.mesh ? '<p class="fea-note">No mesh yet. Build mesh meshes the part on its own: element and node counts show here and the mesh is drawn on the model while Mesh is selected. A solve builds the same mesh if you skip this. <button type="button" class="sm primary" data-act="build-mesh">' + esc(M.buildMeshAction(ctx()).label) + '</button></p>'
     : sel === 'mesh' && canEdit && results()?.converged === false ? `<p class="fea-note">The last solve did not converge on this mesh, so its safety factor is not proven. ${esc(M.notProvenNext(results()))}</p>`
+    : sel === 'geometry' && noModel() && window.__stepExp?.state === 'failed' ? `<p class="fea-note" role="alert">${esc(window.__stepExp.msg || 'The 3D model did not build.')} <button type="button" class="sm primary" data-step-retry>Retry build</button></p>`   // a failed build is kept after a reload, with its reason
+    : sel === 'geometry' && stepBuilding() ? '<p class="fea-note" role="status">Building the 3D model from your STEP file…</p>'
+    : sel === 'geometry' && M.stepPreparing(bundle, viewerFaces(), window.__stepExp) ? `<p class="fea-note" role="status">${M.BUILD_WORD.preparing}… the part's numbers are ready; the 3D view shows when the picture is written.</p>`
     : sel === 'geometry' && noModel() && !agent() && window.__canStep !== false ? '<p class="fea-note">No 3D model yet. <button type="button" class="sm primary" data-step-upload>Upload STEP file</button> <button type="button" class="sm" data-step-block>Make a block by size</button></p>'
-    : sel === 'geometry' && noModel() && !agent() && window.__canStep === false ? '<p class="fea-note">No 3D model yet, and this part takes no upload: its CAD is written by your AI (cad/part.py), so an uploaded STEP file would be rebuilt over. Ask your AI to build or fix the CAD; loads and supports unlock when the model exists.</p>'
-    : !solNode && !busy() && !agent() && !no && !pending && (solveDirty() || savedStale()) ? '<p class="fea-note">The setup changed since the last run. <button type="button" class="sm primary" data-solve-now>Full check</button></p>' : '';
+    : sel === 'geometry' && noModel() && !agent() && window.__canStep === false ? '<p class="fea-note">No 3D model yet, and this part takes no upload: its CAD is written by ' + AI_NAME + ' (cad/part.py), so an uploaded STEP file would be rebuilt over. Ask ' + AI_NAME + ' to build or fix the CAD; loads and supports unlock when the model exists.</p>'
+    : !solNode && !busy() && !agent() && !no && !pending && (results() || ['done', 'failed', 'stopped'].includes(bundle?.solve?.state)) && (solveDirty() || savedStale()) ? '<p class="fea-note">The setup changed since the last run. <button type="button" class="sm primary" data-solve-now>Full check</button></p>' : '';
+  if (!nextStep && waiting && waiting.nodeId !== sel && !/^(bc|load)\/|\/load\//.test(sel)) nextStep = offer(waiting, 'the item still missing one');
+  const push = canEdit && item ? pushInto(item) : null;
+  const pushHtml = push ? `<p class="fea-note"><button type="button" class="sm" data-push${push.size ? '' : ' disabled'}>Push into Face ${push.faces.join(', ')}</button> ${push.size ? esc(pushWords(push)) : 'Type the size of the force in any box first.'}</p>` : '';
+  // ONE "Needs attention" box: every warning of this item is a line inside it (a new Force is both faceless and zero: one box, not two), so the fields start higher
+  // a new load's own note ("Type the force and pick the face") already says the load is zero, so the zero warning is not repeated
+  const NA = 'Needs attention: ';
+  const jump = (id, lab) => ` <button type="button" class="sm fea-jump" data-jump="${esc(id)}">Select ${esc(lab || nodeMap.get(id)?.n.label || id)}</button>`;
+  const lines = [
+    ...v.filter((m) => !(newLoad && m.msg.startsWith('Load is zero'))).map((m) => { const [cls, text] = detMsg({ ...m, msg: gapText(m.msg) }); return { cls, text, tail: (sel === 'analysis' && m.nodeId !== sel ? jump(m.nodeId) : '') + (m.other ? jump(m.other) : '') }; }),
+    ...(agent() ? [] : openWhy.map((r) => ({ cls: 'warn', text: NA + r, tail: '' }))),
+    ...(matRow ? [{ cls: 'warn', text: '', tail: '', raw: matRow.replace(/^<li class="warn">|<\/li>$/g, '') }] : []),
+  ];
+  const isNA = (l) => l.cls === 'warn' && (l.raw != null || l.text.startsWith(NA));
+  const na = lines.filter(isNA), rest = lines.filter((l) => !isNA(l));
+  const line = (l) => `<li class="${esc(l.cls)}">${esc(l.text)}${l.tail}</li>`;
+  const naBody = na.map((l) => (l.raw != null ? l.raw.replace(/^Needs attention: /, '') : esc(l.text.slice(NA.length)) + l.tail));
+  const msgBox = rest.length || na.length ? `<ul class="fea-msgs" role="status">${rest.map(line).join('')}${na.length ? `<li class="warn fea-one">${NA.trim()} ${naBody.length > 1 ? naBody.map((x) => `<span class="fea-ml">${x}</span>`).join('') : naBody[0]}</li>` : ''}</ul>` : '';
+  if (sel !== shownSel) { shownSel = sel; const pane = el.closest('.pbody'); if (pane) pane.scrollTop = 0; }
+  redrawing = true;   // replacing the box someone is typing in makes the browser fire a change for it: that value is already in the draft, so the redraw must not answer it with another save and redraw
   el.innerHTML = `<div class="fea-det">
     <div class="fea-title">Details of ${/["“”]/.test(d.title) ? esc(d.title) : `&ldquo;${esc(d.title)}&rdquo;`}</div>
     ${lead}
@@ -898,13 +1055,15 @@ function renderDetails(focus) {
     ${sel === 'analysis' && sup ? `<p class="fea-plain">${esc(sup)}</p>` : ''}
     ${supLine}
     ${sel === 'analysis' && frame() && !agent() ? `<p class="fea-plain">${esc(FRAME_SOLVE)}</p>` : ''}
-    ${v.length || (!agent() && openWhy.length) || matRow ? `<ul class="fea-msgs" role="status">${v.map((m) => [m, detMsg({ ...m, msg: gapText(m.msg) })]).map(([m, [cls, text]]) => `<li class="${esc(cls)}">${esc(text)}${sel === 'analysis' && m.nodeId !== sel ? ` <button type="button" class="sm fea-jump" data-jump="${esc(m.nodeId)}">Select ${esc(nodeMap.get(m.nodeId)?.n.label || m.nodeId)}</button>` : ''}${m.other ?` <button type="button" class="sm fea-jump" data-jump="${esc(m.other)}">Select ${esc(nodeMap.get(m.other)?.n.label || m.other)}</button>` : ''}</li>`).join('')}${agent() ? '' : openWhy.map((r) => `<li class="warn">Needs attention: ${esc(r)}</li>`).join('')}${matRow}</ul>` : ''}
-    ${agent() ? '<p class="fea-note" role="status">The agent is working on this part. Save and Solve are off until it finishes.</p>' : ''}
-    ${busy() && solNode ? `<p class="fea-note" id="fea-prog">${esc(progress())}</p>` : ''}
-    ${emptyNote}
+    ${msgBox}
+    ${agent() ? `<p class="fea-note" role="status">${AI_NAME_CAP} is working on this part. Save, ${M.ACTIONS.full} and ${M.ACTIONS.quick} are off until it finishes.</p>` : ''}
+    ${busy() && solNode && !lead ? `<p class="fea-note" id="fea-prog">${esc(progress())}</p>` : ''}
+    ${emptyNote}${newLoad}
     <table class="fdg">${groups}</table>
-    ${srvErrors.length ? `<ul class="fea-msgs err" role="alert">${srvErrors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+    ${pushHtml}
+    ${srvErrors.length ? `<ul class="fea-msgs err" role="alert">${srvErrors.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>${srvRetry ? '<p class="fea-note"><button type="button" class="sm" data-save-retry>Retry</button></p>' : ''}` : ''}
     ${nextStep}${conf}<div class="fea-acts">${d.actionsFirst ? '' : acts}</div></div>`;
+  redrawing = false;
   if (held) $(`#feadetails [data-confirm="${held}"]`)?.focus({ preventScroll: true });
   $$('[data-pickface]', el).forEach((x, i) => {
     const old = lists[i];
@@ -918,15 +1077,58 @@ function renderDetails(focus) {
     x.scrollTop = scrolled[i] || 0;
   });
   if (tick) $(`#feadetails [data-pickface] input[value="${tick}"]`)?.focus({ preventScroll: true });
-  if (focus?.k)$(`#feadetails [data-k="${CSS.escape(focus.k)}"]${focus.ax != null && focus.ax !== '' ? `[data-ax="${focus.ax}"]` : ''}`)?.focus();
+  for (const v of $$('.fdg-ro', el)) if (/^(PASS|FAIL)$/.test(v.textContent.trim())) v.innerHTML = `<span class="badge ${v.textContent.trim() === 'PASS' ? 'b-pass' : 'b-failed'}">${v.textContent.trim() === 'PASS' ? 'Pass' : 'Fail'}</span>`;   // one pass style in every table
+  syncApplyBar();
+  if (focus?.k) {
+    const f = $(`#feadetails [data-k="${CSS.escape(focus.k)}"]${focus.ax != null && focus.ax !== '' ? `[data-ax="${focus.ax}"]` : ''}`);
+    if (f) {
+      // mark typing and restore value BEFORE focus() so fields.js focusin does not call select() or trap the next mouseup
+      if (focus.value != null) { f.value = focus.value; f.dataset.typing = '1'; }
+      else if (focus.typing) { f.dataset.typing = '1'; }
+      f.focus({ preventScroll: true });
+      if (focus.value != null && focus.s0 != null) { try { f.setSelectionRange(focus.s0, focus.s1); } catch { /* not a text input */ } }   // the text being typed is not reformatted under the caret
+    }
+  }
 }
+// the Apply bar over the model: the same confirm as the Details button, where the face was clicked
+const pendingApply = () => $$('#feadetails [data-apply]').find((b) => !b.hidden && !b.disabled);
+function syncApplyBar() {
+  const bar = $('#applybar'); if (!bar) return;
+  const b = pendingApply();
+  bar.hidden = !b;
+  if (b) bar.textContent = `${b.textContent} to ${nodeMap.get(sel)?.n.label || 'this item'}`;
+}
+$('#applybar')?.addEventListener('click', () => pendingApply()?.click());
+// a force on flat faces that all point one way can be aimed into them without sign arithmetic
+function pushInto(it) {
+  if (!['force', 'distributed'].includes(it.type) || it.defineBy === 'vector') return null;
+  const faces = facesOf(it.region), ns = faces.map((f) => H()?.faceNormal?.(f));
+  if (!faces.length || !ns.every((n) => n && n[0] * ns[0][0] + n[1] * ns[0][1] + n[2] * ns[0][2] > 0.999)) return null;
+  const size = Math.hypot(...(it.vector || []).map((x) => x || 0)), len = Math.hypot(...ns[0]);
+  return { faces, size, vector: ns[0].map((x) => +(-x / len * size).toPrecision(12) || 0) };   // full precision: 500 lbf pushed reads 500 lbf, not 499.9998
+}
+// what the Push button will do, in words and in numbers, before it is pressed: the force presses into the part, against the outward normal of the face
+function pushWords(p) {
+  const u = unitOf('force'), v = p.vector, i = v.reduce((m, x, j) => (Math.abs(x) > Math.abs(v[m]) ? j : m), 0);
+  const dir = `${v[i] < 0 ? '-' : '+'}${'XYZ'[i]}`, comp = v.map((x, j) => `${'XYZ'[j]} ${fmt(x, u.k || 1, 4)}`).join(', ');
+  return `Points the force into the part, along ${dir}, not away from it: sets ${comp} ${u.u}.`;
+}
+// a face row ticks from its box or its words, never from the blank space in the row or the cell around it
+$('#feadetails')?.addEventListener('click', (e) => { if (e.target.matches?.('[data-pickface] label')) e.preventDefault(); });
+$('#feadetails')?.addEventListener('click', (e) => {
+  if (e.target.closest('[data-peak]')) return void H()?.showPeak?.();
+  if (!e.target.closest('[data-push]')) return;
+  const p = pushInto(M.getItem(draft, sel));
+  if (p?.size) commit(M.setProp(draft, sel, 'vector', p.vector));
+});
 const num = (s) => { s = s.replace(/,/g, ''); return s.trim() === '' || isNaN(+s) ? NaN : +s; };
 function rowOf(k) { return M.details(draft, sel, ctx()).groups.flatMap((g) => g.rows).find((r) => r.key === k); }
 // Typed values reach the draft on every keystroke ('input', no re-render), so Ctrl+S or a click elsewhere never loses one;
 // 'change' (Enter/blur/select) re-renders AFTER focus has moved on, so the next field a user clicked keeps its focus.
 const LIVE = new Set(['num', 'int', 'vec3', 'text']);
-$('#feadetails')?.addEventListener('input', (e) => { const t = e.target; if (LIVE.has(t.dataset?.t) && !['name', 'json'].includes(t.dataset.k)) edit(t, true); });
-$('#feadetails')?.addEventListener('change', (e) => edit(e.target, false));
+$('#feadetails')?.addEventListener('input', (e) => { const t = e.target; // a load case's name is live too (the outline follows the typing); other names are ids, so they wait for Enter or blur
+  if (LIVE.has(t.dataset?.t) && t.dataset.k !== 'json' && (t.dataset.k !== 'name' || /^step\/\d+$/.test(sel))) edit(t, true); });
+$('#feadetails')?.addEventListener('change', (e) => { if (!redrawing) edit(e.target, false); });
 // Esc in a number, text or vector field puts back its saved value (one axis for an X/Y/Z box); the field keeps focus
 $('#feadetails')?.addEventListener('keydown', (e) => {
   const t = e.target, k = t.dataset?.k;
@@ -968,7 +1170,7 @@ function edit(t, live) {
     const n = num(t.value);
     if (k === 'convergence.tol_pct' && t.value.trim() === '') val = undefined;   // blank = engine default (key removed)
     else if (isNaN(n) || (t.dataset.t === 'int' && !Number.isInteger(n))) return void bad(t.dataset.t === 'int' && !isNaN(n) ? 'Enter a whole number.' : 'Enter a number.');
-    else val = t.dataset.t === 'int' ? n : n / u.k;
+    else { val = t.dataset.t === 'int' ? n : n / u.k; if (!live && t.dataset.t === 'num') typedTxt.set(`${sel}|${k}`, { text: t.value.trim(), u: u.u }); }
   } else if (t.dataset.t === 'vec3') {
     const ins = $$(`[data-k="${CSS.escape(k)}"][data-t="vec3"]`, root), old = row.value || [];
     val = [];
@@ -977,6 +1179,7 @@ function edit(t, live) {
       if (s === '' && old[i] == null) { val.push(null); continue; }
       const n = num(s); if (isNaN(n)) return void bad(`Enter a number for ${'XYZ'[i]} (0 for none).`);
       val.push(n / u.k);
+      if (!live) typedTxt.set(`${sel}|${k}.${i}`, { text: s, u: u.u });
     }
   } else if (t.dataset.t === 'bool') val = t.checked;
   else if (t.dataset.t === 'dofs') {
@@ -984,7 +1187,11 @@ function edit(t, live) {
     val = os.filter((_, i) => c[i]).map((o) => o.value);
   } else if (t.dataset.t === 'nsel') { if (!t.value) return; val = t.value; }
   else val = t.value;
-  if (k.startsWith('brief.')) return void saveBrief(k, val, bad);   // Part details edits to the brief save at once; the setup is not touched
+  if (k.startsWith('brief.')) {   // Part details edits to the brief save on their own (a short pause while typing, at once on Enter or blur); the setup is not touched
+    clearTimeout(briefTimer);
+    if (live) { briefTimer = setTimeout(() => saveBrief(k, val, bad), 700); return; }
+    return void saveBrief(k, val, bad);
+  }
   // a name another probe or named selection already has is refused out loud, never silently reverted
   if (k === 'name' && /^(probe|ns)\//.test(sel)) {
     const isP = sel.startsWith('probe/'), cur = sel.split('/').slice(1).join('/'), names = (isP ? draft?.probes : draft?.regions) || {};
@@ -994,9 +1201,14 @@ function edit(t, live) {
   if (sel === 'material' && k === 'preset' && val !== 'custom' && !saved?.material) matPicked = true;
   const next = M.setProp(draft, sel, k, val, part_bbox());
   if (J(next) !== J(draft)) sel = M.renamedId(sel, k, val); // renaming a named selection or probe changes its node id
-  if (live) { draft = next; changed(); return; }
+  if (live) {   // the typed value is in the draft at once; the status lines, warnings and Push button around it follow it now, not after Tab
+    draft = next; changed();
+    const ax = t.dataset.ax, af = { k, ax, value: t.value, s0: t.selectionStart, s1: t.selectionEnd };
+    renderDetails(af);
+    return;
+  }
   draft = next; changed(); showScope();
-  afterPointer(() => { const a = document.activeElement; renderDetails(a?.closest?.('#feadetails') ? { k: a.dataset.k, ax: a.dataset.ax } : null); });
+  afterPointer(() => { const a = document.activeElement; renderDetails(a?.closest?.('#feadetails') ? { k: a.dataset.k, ax: a.dataset.ax, typing: a.dataset.typing === '1' } : null); });
 }
 // brief.json edits (process, required SF, extra analyses) go to POST /brief; the server keeps the other brief keys
 function saveBrief(k, val, bad) {
@@ -1008,11 +1220,11 @@ function saveBrief(k, val, bad) {
 }
 // A field edit commits on blur, which comes between mousedown and mouseup of the next click; re-rendering then replaces the control
 // under the pointer and the click is lost. So the re-render waits for the pointer to come up.
-let ptrDown = false, ptrLater = null;
+var ptrDown = false, ptrLater = [];   // var: renderTree reads them and may run before this line
 addEventListener('pointerdown', () => { ptrDown = true; }, true);
-addEventListener('pointerup', () => { ptrDown = false; if (ptrLater) { const f = ptrLater; ptrLater = null; setTimeout(f, 0); } }, true);
+addEventListener('pointerup', () => { ptrDown = false; for (const f of ptrLater.splice(0)) setTimeout(f, 0); }, true);
 addEventListener('pointercancel', () => { ptrDown = false; }, true);
-function afterPointer(f) { if (ptrDown) ptrLater = f; else setTimeout(f, 0); }
+function afterPointer(f) { if (!ptrDown) setTimeout(f, 0); else if (!ptrLater.includes(f)) ptrLater.push(f); }
 const part_bbox = () => bundle?.props?.bbox;
 // the lead's buttons (Details and the results pane share one lead)
 // the console's pending re-run request (a Note), if any: it can be withdrawn like any pending Note
@@ -1059,7 +1271,7 @@ function sendNoteLater(btn, label, text) {
         // with no AI connected the note waits for one: say so, and keep the request marked as requested (no second send)
         const ai = await H().api('/api/ai').catch(() => null);
         sentNote.add(`${part()}|${label}`);
-        toast(ai?.last_request ? `${label} sent to the agent` : `${label} saved. Your AI picks it up when it connects`, 'success');
+        toast(ai?.last_request ? `${label} sent to ${AI_NAME}` : `${label} saved. ${AI_NAME_CAP} picks it up when it connects`, 'success');
         all().forEach((b) => { b.textContent = `${label.replace(/ request$/, '')} requested`; b.setAttribute('aria-disabled', 'true'); }); H()?.refresh?.();
         setTimeout(() => { if (document.activeElement === document.body) live()?.focus(); }, 300);
       })
@@ -1084,15 +1296,30 @@ $('#feadetails')?.addEventListener('click', (e) => {
     const ids = H()?.selection?.() || [], mate = H()?.mateSelection?.() || [];
     if (!ids.length && mate.length) { const v = M.mateScope(mate); if (!v) return; return void commit(M.setProp(draft, sel, t.dataset.apply, v)); }
     if (!ids.length) return;
-    setFaceUndo(t.dataset.apply, t.dataset.t, savedFaces(t));
+    const bad = badFaces(t.dataset.apply, ids);
+    if (bad.length) { H()?.setSelection?.(ids.filter((f) => !bad.includes(f))); H()?.setPickMsg?.(conflictOf(t.dataset.apply, bad)); return; }   // blocked: one short message naming the conflict
+    const had = savedFaces(t);
+    setFaceUndo(t.dataset.apply, t.dataset.t, had);
     commit(M.setProp(draft, sel, t.dataset.apply, t.dataset.t === 'faces' ? ids : { faces: ids }));
+    const itNow = M.getItem(draft, sel);
+    if (itNow?.type === 'bolt' && t.dataset.apply === 'thread' && !facesOf(itNow.head).length) {
+      // the hole is applied: now move to Head side so a flat seat face click in 3D is accepted directly
+      editKey = 'head';
+      H()?.setSelection?.([]);
+      renderDetails();
+      H()?.setPickNote?.('Threaded hole applied. Next: click the Head side face (flat seat or hole wall), then Apply.');
+    } else if (!had.length) pickNext(ids[ids.length - 1]);
   } else if (t.dataset.addHole) {
     const box = t.parentElement.querySelector('[data-hole]'), size = box?.querySelector('[data-hole-size]')?.value, pre = parseFloat(box?.querySelector('[data-hole-pre]')?.value) / (unitOf('force').k || 1);
     holeOpts = size ? { size, preload_N: pre > 0 ? Math.round(pre) : undefined } : null;
     try { H()?.addHole?.(+t.dataset.addHole, 'bolt'); } finally { holeOpts = null; }
   } else if (t.dataset.faceUndo) {
     const u = faceUndo; if (!u || u.node !== sel) return;
-    faceUndo = null; H()?.setSelection?.(u.before);
+    faceUndo = null;
+    // only this row's own change goes back: faces picked in the viewer and still waiting for Apply stay picked
+    const saved = facesOf(M.getItem(draft, sel)?.[u.key]);
+    const pend = (H()?.selection?.() || []).filter((f) => !saved.includes(f) && !u.before.includes(f));
+    H()?.setSelection?.([...u.before, ...pend]);
     commit(M.setProp(draft, sel, u.key, u.t === 'faces' ? u.before : { faces: u.before }));
     toast('Geometry put back');
   } else if (leadClick(t)) return;
@@ -1126,51 +1353,64 @@ function extra(r) {
   else if (!r.coarseOnly && (bundle?.brief?.analyses || []).includes('buckle')) out.push('buckling ticked, but no buckling factor came back (see Solution Information)');
   return out;
 }
+// the server's finished-run message, without what the status line already says (the not-proven line and its stop reason, the mesh, the safety factor)
+function unsaid(msg, r) {
+  const m = /Solved, but a check failed: /.exec(msg);
+  if (!m) return msg;
+  return msg.slice(m.index + m[0].length).split('; ').filter((x) => !(r.converged === false && x.startsWith('mesh not converged')) && !(r.sf?.pass === false && x.startsWith('safety factor '))).join('; ');
+}
 function syncRibbon() {
-  const off = agent() || busy(), why = agent() ? 'The agent is working on this part.' : busy() ? 'A solve is running.' : '';
+  const off = agent() || busy(), why = agent() ? '' + AI_NAME_CAP + ' is working on this part.' : busy() ? 'A solve is running.' : '';
   // aria-disabled, not disabled: the button stays focusable and clicking it shows the reason in #fea-solvestat
   const set = (id, dis, title, reason = why) => { const b = $('#' + id); if (b) { b.setAttribute('aria-disabled', String(!!dis)); b.title = dis && reason ? reason : title; } };
   const no = solveWhy(), cost = '';
+  // a tooltip names the first reason only (the status line and Details list them all)
+  const rsn = no ? solveReasons() : [], no1 = rsn.length > 1 ? `${rsn[0]} (${rsn.length - 1} more in Details)` : no;
   set('fea-undo-btn', off || !undoSaves.length, undoSaves.length ? 'Undo: restore the previous saved setup (Ctrl+Z)' : 'Nothing to undo yet: edits save as you make them');
   const sample = ctx().sample ? 'Solves the SAMPLE BAR, not your part. ' : '';
   const extras = (bundle?.brief?.analyses || []).filter((x) => ['fatigue', 'modal', 'buckle'].includes(x)).map((x) => ({ buckle: 'buckling' }[x] || x));
-  set('fea-solve-btn', !!no, sample + `Save and solve on a coarse and a fine mesh, to check the result holds as the mesh gets finer. If it has not converged, the Full check refines the mesh by itself (up to 2 more passes). Checks run: static${extras.map((x) => ' + ' + x).join('')}` + cost, no);
-  set('fea-coarse-btn', !!no, sample + 'Save and solve on the coarse mesh only: faster first look, no mesh check' + cost, no);
+  set('fea-solve-btn', !!no || busy(), sample + `Save, then solve on a coarse and a fine mesh. If it has not converged, the Full check refines the mesh by itself (up to 2 more passes). Checks: static${extras.map((x) => ' + ' + x).join('')}` + cost, no1 || why);
+  set('fea-coarse-btn', !!no || busy(), sample + 'Save and solve on the coarse mesh only: faster first look, no mesh check' + cost, no1 || why);
   // one click starts the solve: no confirm, so no ellipsis; the time estimate sits in the label
+  // with a current result there is nothing to solve: Full check stays usable but is no longer the highlighted next step
+  $('#fea-solve-btn')?.classList.toggle('rb-current', !busy() && !!results() && !dirty() && !savedStale() && !H()?.stale?.() && !bundle?.consistency);
   const fullSpan = $('#fea-solve-btn > span'), quick = $('#fea-coarse-btn > span');
   const fullT = modeLabel('full', 'Full check'), quickT = modeLabel('coarse', 'Quick look');
   if (fullSpan && fullSpan.textContent !== fullT) fullSpan.textContent = fullT;
   if (quick && quick.textContent !== quickT) quick.textContent = quickT;
-  set('fea-stop-btn', !busy(), 'Stop the running solve');
+  { const mb = M.buildMeshAction(ctx()); set('fea-mesh-btn', !!meshWhy(), mb.hint, meshWhy()); const sp = $('#fea-mesh-btn > span'); if (sp && sp.textContent !== mb.label) sp.textContent = mb.label; }
+  set('fea-stop-btn', !busy(), RS.stopTitle(rstat()));
+  { const sl = $('#fea-stop-btn > span'), w = RS.stopLabel(rstat()); if (sl && sl.textContent !== w) sl.textContent = w; }
   const s = bundle?.solve; let t = '';
   const ms = (v) => { if (typeof v === 'number' && v < 1e12) v *= 1000; const d = v ? new Date(v) : null; return d && !isNaN(d) ? d : null; };
   // whole minutes only: the status line is a live region, seconds would be read out every tick
-  if (busy() && queueState() === 'queued') { saveMsg = ''; t = `Queued behind ${s.queue?.part ? `part ${s.queue.part}` : 'another part\'s run'}: it starts when that run ends (no time estimate until it starts). Results appear here when it finishes.`; }
-  // the elapsed time runs from the start stamp every tick, in seconds under a minute and minutes after, so it never reads "under 1" late
-  else if (busy() && queueState() !== 'stopped-in-queue') { saveMsg = ''; const d = ms(s.at), el = d ? Math.max(0, Math.round((Date.now() - d) / 1000)) : 0; t = `Solving: ${stepText(s)}…` + (d ? ` (started ${d.toTimeString().slice(0, 5)}, ${dur(el)} so far)` : ''); }
+  if (busy() && queueState() !== 'stopped-in-queue') { saveMsg = ''; t = rstat().short; }   // the short label; the long explanation is in Details
   else if (saveMsg) t = saveMsg;   // Save's own outcome stays until the next edit, so a refused or saved Save is never silent
   else if (dirty()) t = 'Unsaved changes';
+  else if (!['done', 'failed', 'stopped'].includes(s?.state) && rstat().last) t = rstat().last.text;   // a mesh build that ended (built, failed or stopped) with no solve before it: said in words, never left to the warning count
   else if (s?.state === 'done' || s?.state === 'failed' || s?.state === 'stopped') {
     const a = ms(s.at), z = ms(s.end), r = results() || {}, n = (v, d = 2) => (typeof v === 'number' ? v.toFixed(d) : null);
     // the result came from a later agent run (submit_job): its own time, or none when unknown; never the older console solve's
     const tot = a && z ? Math.max(1, Math.round((z - a) / 1000)) : 0, qd = s.queued_s >= 1 && tot > s.queued_s ? s.queued_s : 0;   // a queue wait is named, never counted as solve time
-    const took = s.agent_run ? (s.run_took_s > 0 ? ` in ${s.run_took_s} s` : '') : tot ? ` in ${tot - qd} s${qd ? ` (plus ${qd >= 120 ? `${Math.round(qd / 60)} min` : `${qd} s`} queued behind another part's run)` : ''}` : '';
+    const took = s.agent_run ? (s.run_took_s > 0 ? ` in ${s.run_took_s} s` : '') : tot ? ` in ${tot - qd} s${qd ? ` (after a ${qd >= 120 ? `${Math.round(qd / 60)} min` : `${qd} s`} wait: solves run one at a time, so it was queued behind another part's run)` : ''}` : '';
+    const ML = rstat().last;   // a mesh build is a run of its own kind (runstatus.js): its end is said as a mesh build, apart from the last solve
     if (s.state === 'done' && r.prevFull) t = `Solved (quick)${took} · coarse only: no fine-mesh or convergence numbers; the results shown are from the previous full run`;
-    else if (s.state === 'done') t = (bundle?.consistency ? 'Untrusted, re-run needed: ' : savedStale() || H()?.stale?.() ? 'Out of date: ' : '') + [ctx().sample && 'YOUR PART NOT CHECKED, this is the sample bar', `${r.converged === false && r.sf?.pass !== false && !bundle?.consistency ? notProvenLine(r.mesh_passes?.stop) : 'Solved'}${s.agent_run ? ' (agent run)' : s.mode ? ' (' + (s.mode === 'coarse' ? 'quick' : s.mode) + ')' : ''}${took}`, !ctx().sample && n(r.sf?.value) && `Safety factor ${n(r.sf.value, 1)}${n(r.sf.required) ? ` (required ${n(r.sf.required, 1).replace(/\.0$/, '')}: ${r.sf.pass === false ? 'FAIL' : r.converged === false ? 'estimate, not proven' : r.sf.pass ? 'PASS' : 'not judged'})` : r.sf.pass === false && !bundle?.consistency ? ' FAIL' : ''}`, n(r.fatigue?.n_min) && `fatigue SF ${n(r.fatigue.n_min)}`, r.converged != null && (r.converged ? 'converged' : `mesh not converged${typeof r.change_pct?.verdict === 'number' ? ` (stress changed ${r.change_pct.verdict > 0 ? '+' : ''}${r.change_pct.verdict.toFixed(0)} % coarse to fine)` : ''}: ${M.notProvenNext(r).replace(/^./, (c) => c.toLowerCase())}`), ...extra(r)].filter(Boolean).join(' · ') + (s.msg && !s.agent_run ? ` · ${r.converged === false ? s.msg.replace(/^Solved, but a check failed: /, '') : s.msg}` : '');
-    else if (s.state === 'stopped') t = 'Solve stopped';
-    else { const f = failInfo(s); t = `${f.lead || 'Solve failed.'} ${f.why} ${f.next}`; }   // the reason and the next step, never a bare failure
+    else if (s.state === 'done') t = (bundle?.consistency ? 'Untrusted, re-run needed: ' : savedStale() || H()?.stale?.() ? 'Out of date: ' : '') + [ctx().sample && 'YOUR PART NOT CHECKED, this is the sample bar', `${M.notProven(r, bundle?.dfm) && !bundle?.consistency ? notProvenLine(r.mesh_passes?.stop) : 'Solved'}${s.agent_run ? ' (run by ' + AI_NAME + ')' : s.mode ? ' (' + (s.mode === 'coarse' ? 'quick' : s.mode) + ')' : ''}${took}`, !ctx().sample && n(r.sf?.value) && `Safety factor ${n(r.sf.value, 1)}${n(r.sf.required) ? ` (required ${n(r.sf.required, 1).replace(/\.0$/, '')}: ${M.notProven(r, bundle?.dfm) ? 'estimate, not proven' : r.sf.pass === false ? 'FAIL' : r.converged === false ? 'estimate, not proven' : r.sf.pass ? 'PASS' : 'not judged'})` : r.sf.pass === false && !bundle?.consistency ? ' FAIL' : ''}`, n(r.fatigue?.n_min) && `fatigue SF ${n(r.fatigue.n_min)}`, r.converged != null && (r.converged ? 'converged' : `mesh not converged${typeof r.change_pct?.verdict === 'number' ? ` (stress changed ${r.change_pct.verdict > 0 ? '+' : ''}${r.change_pct.verdict.toFixed(0)} % coarse to fine)` : ''}`), ...extra(r)].filter(Boolean).join(' · ') + (s.msg && !s.agent_run && unsaid(s.msg, r) ? ` · ${unsaid(s.msg, r)}` : '');
+    else if (s.state === 'stopped') t = ML?.state === 'stopped' ? ML.text : 'Solve stopped';
+    else { const f = failInfo(s); t = `${ML?.state === 'failed' ? ML.lead : f.lead || 'Solve failed.'} ${f.why} ${f.next}`; }   // a failed mesh build is a mesh build, not a solve
+    if (ML?.state === 'built') t = `${ML.text}${t ? ` · Last solve: ${t}` : ''}`;   // a mesh built after the last solve is said first; the last solve keeps its own words
   }
   // undecided setup at the setup gate: nothing saved yet, or no supports and loads. Lead the eye to the tools that fill it; the rest stay clickable,
   // just quieter. Other gates (CAD review, analysis ...) get no emphasis: the loop is not asking for supports and loads then.
   const bar = $('#p-rb-setup');
   if (bar) {
-    const acts = $('.fea-nomodel-acts', bar); if (acts) acts.hidden = !window.__canStep || window.__stepExp?.state === 'running';
     const und =bundle?.status?.gate === 'setup' && !!draft && (saved === null || !((draft.bcs || []).length && (draft.loads || []).length || (draft.steps || []).length));
     bar.classList.toggle('fea-undecided', und);
     for (const b of $$('[data-insert]', bar)) {
       const k = b.dataset.insert, lab = M.INSERTS.find((i) => i.kind === k)?.label;
       b.classList.toggle('rb-key', M.INSERTS.some((i) => i.kind === k && (i.group === 'Supports' || i.group === 'Loads')));
-      if (lab && M.PLAIN[k]) b.title = 'Insert ' + lab + ': ' + M.PLAIN[k];
+      if (k === 'step') { const sp = b.querySelector('span'); if (sp) sp.textContent = M.ACTIONS.addCase; }   // the ribbon button says what it does
+      if (lab && M.PLAIN[k]) b.title = (k === 'step' ? M.ACTIONS.addCase : 'Insert ' + lab) + ': ' + M.PLAIN[k];
       // face-scoped tools need faces: off with the reason until the model exists (load steps and mating parts need none)
       const lock = addLock(k);
       b.disabled = !!lock;
@@ -1178,40 +1418,56 @@ function syncRibbon() {
     }
   }
   // why Solve is off is said here in words, not only in its tooltip; open warnings (a duplicate support) follow, unless a solve is running
-  const warns = draft && !busy() ? M.validate(draft).filter((x) => x.level === 'warn' && x.msg !== no).map((x) => x.msg) : [];
+  const warns = draft && !busy() ? validate(draft).filter((x) => x.level === 'warn' && x.msg !== no).map((x) => x.msg) : [];
   // the ribbon line says one thing so it never truncates: why Solve is off when it is, else the last solve and the warning count.
   // Static Structural Details and the tooltip carry the full text
   // a suppressed support or load while Solve is on: the line names what is left holding the part (the Details line says the same)
   const sup = draft && !busy() && !no ? M.suppressedNote(draft) : '';
-  let full = no && !busy() ? `Solve is off: ${no}${t ? ' · ' + t : ''}` : [t, sup].filter(Boolean).join(' · ');
+  let full = no && !busy() ? `${M.RUN_OFF}: ${no}${t ? ' · ' + t : ''}` : [t, sup].filter(Boolean).join(' · ');
   if (warns.length) full = `${full ? full + ' · ' : ''}Warning: ${warns.join('; ')}`;
   // more reasons than the line holds: a real button (click, tap, Enter) opens Static Structural Details, which lists every one
   let more = 0;
-  if (no && !busy()) { const rs = solveReasons(); more = rs.length - 1; const one = (rs.find((r) => /^No 3D model/.test(r)) || rs[0]).split(/(?<=\.)\s/)[0]; const short = /No 3D model/.test(one) ? (window.__stepExp?.state === 'running' ? 'building the 3D model from your STEP file, about a minute' : 'no 3D model yet') : one.replace(/^Solve is off:?\s*/i, '').replace(/\.$/, ''); t = (saveMsg ? `${saveMsg} · ` : '') + `Solve off: ${short}`; }   // Save's outcome is never hidden
+  if (no && !busy()) { const rs = solveReasons(); more = rs.length - 1; const one = (rs.find((r) => /^No 3D model/.test(r)) || rs[0]).split(/(?<=\.)\s/)[0]; const short = /No 3D model/.test(one) ? (stepBuilding() ? RS.buildText(window.__stepExp).replace(/^B/, 'b') : (window.__canStep ? 'no 3D model yet. Upload a STEP file or make a block in the 3D view' : 'no 3D model yet')) : one.replace(/^(Solve|Full check and Quick look) (is|are) off:?\s*/i, '').replace(/\.$/, ''); t = saveMsg.includes(short) ? `${M.RUN_OFF}. ${saveMsg}` : (saveMsg ? `${saveMsg} · ` : '') + (rstat().last?.state === 'built' ? `${rstat().last.text} (shown in the 3D view). ` : '') + `${M.RUN_OFF}: ${short}`; }   // Save's outcome is never hidden
   else if (warns.length) t = `${t ? t + ' · ' : ''}${warns.length} warning${warns.length > 1 ? 's' : ''}, see Static Structural`;
   if (sup) t = t ? `${t} · ${sup}` : sup;
   if (!t && ctx().sample) t = full = 'The model is the sample bar, not your part.';   // said before any solve click
+  let hintOnly = false;   // the run-mode hint is for choosing a first run: a solved part shows none
+  hintOnly = !t && !no && !busy() && s?.state !== 'done' && !results(); if (hintOnly) t = full = 'Full check: two meshes, tests that the answer holds. Quick look: one mesh, faster, not proven.';
   // CAD review open: setup stays editable; one line says when the edits take effect, and Review CAD jumps to the question (only when this revision has a model)
-  const cadRev = window.__gate === 'cad_review' && asking();
+  const cadRev = window.__gate === 'cad_review' && asking() && !busy();   // a queued or running solve is underway: the review note would contradict it
   // with no model yet the lock is named in words (the Review CAD button beside it jumps to the question), not left to a tooltip (UX-250)
-  if (cadRev) t = (noModel() ? 'Supports and loads stay locked until you answer the CAD review question.' : 'Changes apply after CAD review.') + (t ? ' ' + t : '');
+  if (cadRev) t = (noModel() ? 'Supports and loads stay locked until you answer the CAD review question.' : (/^(Unsaved|Not saved)/.test(t) ? 'The CAD review question is still open in ' + AI_NAME + ' chat.' : 'Edits save now; the CAD review question is still open in ' + AI_NAME + ' chat.')) + (t ? ' ' + t : '');
   $('#fea-reviewcad')?.classList.toggle('hide', !(cadRev && !window.__noCad));
   const st = $('#fea-solvestat');
   // why the support/load tools are off is visible text, not only their tooltip
   const tHtml = esc(t).replace(/Safety factor [\d.]+ \(required [^)]*estimate, not proven\)/, (m) => `<span class="muted">${m}</span>`);   // an unproven safety factor is greyed like the header tile
   // a finished solve's result line reads in the neutral text colour (fea.css .is-result), not the amber of a warning
+  if (st) st.classList.toggle('is-hint', hintOnly && t === full);
   if (st) st.classList.toggle('is-result', s?.state === 'done' && !no && !busy() && !dirty() && !saveMsg && !!t);
   // one line: the no-model reason already names supports and loads, so no second line is added
-  if (st) { st.innerHTML = (t ? `<span class="fs-t">${tHtml}</span>` : '') + (more ?`<button type="button" class="linkbtn" data-allwhy>See all ${more + 1} reasons</button>` : ''); st.title = full; }
+  if (st) { st.innerHTML = (t ? `<span class="fs-t">${tHtml}</span>` : '') + (t && more ? ' ' : '') + (more ? `<button type="button" class="linkbtn" data-allwhy>See all ${more + 1} reasons</button>` : ''); st.title = no && !busy() ? `${M.RUN_OFF}: ${no1}` : full; }
+  // an unproven or failed result has one next step: the Safety Factor details, which say why and hold the buttons
+  const r = results();
+  $('#fea-nextstep')?.classList.toggle('hide', !(s?.state === 'done' && !busy() && !dirty() && !no && !ctx().sample && (r?.converged === false || r?.sf?.pass === false)));
 }
+// the next step shows its steps in place, as a short numbered list under the button (each one a real control where it names an action)
+$('#fea-nextstep')?.addEventListener('click', () => {
+  const box = $('#fea-nextlist'); if (!box) return select('criteria', { focus: true });
+  const open = box.hidden;
+  if (open) { box.innerHTML = stepsHtml(M.verdictOf(results(), { dfm: bundle?.dfm, setup: bundle?.setup, canSolve: true }).steps) || '<p class="muted">No further steps: open Safety Factor in the tree for the details.</p>'; }
+  box.hidden = !open; $('#fea-nextstep').setAttribute('aria-expanded', String(open));
+  if (open) box.scrollIntoView?.({ block: 'nearest' });
+});
+// the exclude-zone and show-peak buttons in this list are handled by part.js
+$('#fea-solvestat')?.addEventListener('click', (e) => { if (e.target.closest('[data-allwhy]')) select('analysis', { focus: true }); });
 $('#p-rb-setup')?.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   // a Solve the page refuses still answers the click: askSolve says why and logs it (the button stays focusable)
   if (b.id === 'fea-solve-btn') return askSolve('full');
   if (b.id === 'fea-coarse-btn') return askSolve('coarse');
+  if (b.id === 'fea-mesh-btn') return askSolve('mesh');
   if (b.getAttribute('aria-disabled') === 'true') return;
   if (b.dataset.insert) insert(b.dataset.insert);
-  else if (b.hasAttribute('data-allwhy')) select('analysis', { focus: true });
   else if (b.id === 'fea-undo-btn') undoSave();
   else if (b.id === 'fea-stop-btn') act('stop');
 });
@@ -1220,13 +1476,22 @@ $('#p-rb-setup')?.addEventListener('click', (e) => {
 addEventListener('fea:bundle', (e) => onBundle(e.detail));
 addEventListener('fea:fields', () => { if (draft) renderTree(); });
 $('#units')?.addEventListener('change', () => renderDetails());
+// what the 3D view draws as the setup: the draft when it has unsaved edits, and a load whose faces are picked but not yet applied already draws
+// its arrow on them (the arrow shows where the force goes before Push or Apply is pressed; Apply then keeps what was shown)
+function previewDraft() {
+  const it = draft && sel && /^(step\/\d+\/)?load\/\d+$/.test(sel) ? M.getItem(draft, sel) : null, ids = it ? (H()?.selection?.() || []) : [];
+  if (it && ids.length && ids.join() !== facesOf(it.region).join() && !conflictOf('region', ids)) return M.setProp(draft, sel, 'region', { faces: ids });
+  return dirty() ? draft : null;
+}
 addEventListener('fea:selection', (e) => {
+  queueMicrotask(() => H()?.setPreviewSetup?.(previewDraft()));
   const ids = e.detail?.ids || [];
   $$('#feadetails [data-faces]').forEach((s) => {
     const saved = s.dataset.faces ? s.dataset.faces.split(',').map(Number) : [];
-    const b = s.parentElement.querySelector('[data-apply]'); if (b) { const ap = applyState(ownsSel(b.dataset.apply) ? ids : [], saved, e.detail?.mate || [], (() => { try { return JSON.parse(b.dataset.cur); } catch { return null; } })()); Object.assign(b, ap); b.nextElementSibling.hidden = !ap.hidden; b.nextElementSibling.textContent = ap.note; }
+    const b = s.parentElement.querySelector('[data-apply]'); if (b) { const ap = applyState(ownsSel(b.dataset.apply) ? ids : [], saved, e.detail?.mate || [], (() => { try { return JSON.parse(b.dataset.cur); } catch { return null; } })()); Object.assign(b, ap); b.nextElementSibling.hidden = !ap.hidden; b.nextElementSibling.textContent = ap.note; if (!ap.hidden) b.scrollIntoView({ block: 'nearest' }); }
     s.innerHTML = faceNotes(withPicked(saved), s.dataset.listed === '1', s.dataset.key);
   });
+  syncApplyBar();
 });
 // a stored draft is restored on the next visit, so only warn when it could not be stored
 addEventListener('beforeunload', (e) => { if (dirty() && !persist()) { e.preventDefault(); e.returnValue = ''; } });
@@ -1241,19 +1506,27 @@ $('#feadetails')?.addEventListener('change', (e) => {
   const cell = e.target.closest('td'), b = cell.querySelector('[data-apply]'), f = +e.target.value;
   const old = cell.querySelector('[data-faces]').dataset.faces.split(',').filter(Boolean).map(Number);
   const ids = e.target.checked ? [...old, f] : old.filter((x) => x !== f);
+  const no = e.target.checked ? conflictOf(b.dataset.apply, [f]) : null;
+  if (no) { e.target.checked = false; H()?.setPickMsg?.(no); return; }   // the same scope check as a 3D click
+  // a face ticked here and a face clicked in the 3D view are the same pending pick: the tick replaces an unconfirmed click (and its Apply bar)
+  const pend = [];
   editKey = b.dataset.apply;
   setFaceUndo(b.dataset.apply, b.dataset.t, old);
   commit(M.setProp(draft, sel, b.dataset.apply, b.dataset.t === 'faces' ? ids : { faces: ids }));   // commit first: the selection event then compares with the new faces, not a stale "Apply Face N"
-  H().setSelection(ids);
+  H().setSelection([...ids, ...pend]);
   flushSave();
+  if (!old.length && ids.length) pickNext(f);
 });
 // the list row under the pointer or keyboard focus lights its face in the 3D view
-const rowFace = (e) => e.target.closest?.('[data-pickface] label')?.querySelector('input')?.value;
+const rowFace = (e) => e.target.closest?.('[data-pickface] label')?.querySelector('input')?.value ?? (e.target.closest?.('[data-push]') ? (facesOf(M.getItem(draft, sel)?.region)[0] ?? undefined) : undefined);
 $('#feadetails')?.addEventListener('pointerover', (e) => { const v = rowFace(e); if (v != null) H()?.previewFace?.(+v); });
 $('#feadetails')?.addEventListener('pointerout', (e) => { if (rowFace(e) != null) H()?.previewFace?.(null); });
 $('#feadetails')?.addEventListener('focusin', (e) => { const v = rowFace(e); if (v != null) H()?.previewFace?.(+v); });
 $('#feadetails')?.addEventListener('focusout', (e) => { if (rowFace(e) != null) H()?.previewFace?.(null); });
 window.fea = {
+  // the scope check for a face clicked in the 3D view (part.js): a message naming the conflict, or null
+  pickCheck: (fid) => { const k = editKey ?? defaultScopeKey(); return draft && k && $('#feadetails [data-apply]') ? conflictOf(k, [fid], editKey) : null; },
+  saveSeq: () => saveSeq,
   insertFromFaces: (kind, ids) => insert(kind, ids), select: (id) => select(id), dirty, save,
   // a bolt or pin from a clicked hole (plan from part.js holePlan): adds it to the draft like insert does
   addFastener: (plan) => { const r = M.addFastener(draft, holeOpts ? { ...plan, ...holeOpts, preload_N: holeOpts.preload_N ?? M.boltPreloadFor(holeOpts.size) } : plan); draft = r.setup; changed(); select(r.nodeId); return r.nodeId; },

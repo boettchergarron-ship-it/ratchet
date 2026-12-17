@@ -1,7 +1,7 @@
 {
- "gate": "optimize",
- "state": "running",
+ "gate": "brief",
+ "state": "new",
  "waiting_on": [],
- "msg": "Design 6 of 9: 312 g, SF 1.71",
- "updated": "2026-11-28T12:05:00"
+ "msg": "Example with a brief only: no 3D model, setup or results ship with it",
+ "updated": "2026-11-28T10:40:00"
 }

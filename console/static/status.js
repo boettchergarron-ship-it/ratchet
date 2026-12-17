@@ -1,4 +1,6 @@
+import { sig4 } from './numfmt.js';
 import { probePhrase, singRegion } from './fea-model.js';
+import { AI_NAME, AI_NAME_CAP } from './names.js';
 // Small helpers every page script shares: one copy, imported where needed.
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +24,7 @@ export const revStale = (st, r, geomNewer) => {
   const g = LOOP.indexOf(st.gate);
   if (g > LOOP.indexOf('analysis')) return false;
   if (typeof geomNewer === 'boolean' && g >= LOOP.indexOf('setup')) return geomNewer;
+  if (geomNewer === false && st.results_current) return false;   // solved after the status was last set, on this geometry
   return !(st.gate === 'analysis' && (st.state === 'done' || (st.state === 'failed' && r.pass === false)));
 };
 const ageTxt = (ms) => ms < 3600e3 ? `${Math.round(ms / 60e3)} min` : ms < 48 * 3600e3 ? `${Math.round(ms / 3600e3)} h` : `${Math.round(ms / 86400e3)} d`;
@@ -90,8 +93,50 @@ export const namesStep = (stShort, b) => b.status?.gate !== 'done' && !(stShort 
 export const NOT_PROVEN = 'Not proven yet: refine the mesh';
 // First line of a solved result that is not proven. stop = results.mesh_passes.stop: why the engine's own refinement ended
 // (pass_cap, node_limit, singular, stalled), or null when it did not refine. The engine's stop_reason goes on the next line.
-export const NOT_PROVEN_BY = { node_limit: 'Not proven yet: node limit reached', singular: 'Not proven yet: singular peak', stalled: 'Not proven yet: result still changing' };
+export const NOT_PROVEN_BY = { node_limit: 'Not proven yet: node limit reached', singular: 'Not proven yet: the peak keeps growing as the mesh gets finer', stalled: 'Not proven yet: result still changing' };
 export const notProven = (stop) => NOT_PROVEN_BY[stop] || NOT_PROVEN;
+// the plain answer to "does it pass?" for an unproven result, before any mesh wording
+export const NOT_PROVEN_PLAIN = 'This is not yet a yes or a no: the stress had not settled when the check ended, so the safety factor is only an estimate.';
+// ---- one place for the words around a result (R19c) ----
+// Terms a reader may not know, each explained ONCE here; title text and help read this table, never their own copy.
+export const GLOSS = {
+  'Verdict stress': 'The highest von Mises stress outside any excluded zone. The safety factor compares it with the yield strength.',
+  'Max displacement': 'The largest movement of any point of the part, in mm.',
+  'von Mises': 'One number that sums up the stress at a point, so it can be compared with the yield strength.',
+  'fine mesh': 'The finest of the meshes the check used. The answer is read from it.',
+};
+// html for text that names a glossary term: the term carries its explanation as a title
+export const glossed = (label) => (GLOSS[label] ? `<abbr class="gloss" title="${esc(GLOSS[label])}">${esc(label)}</abbr>` : esc(label));
+// The one name of a selection (a key of setup.regions) for a person: its faces ("Face 1", "Faces 1, 2 and 3") or the box it covers
+// ("the region x 2 to 20 mm"). A key the setup does not define (ALL, an inline region text) is returned as it is. Never the raw key.
+export function regionName(key, setup, faceName = (id) => `Face ${id}`) {
+  const r = typeof key === 'string' ? setup?.regions?.[key] : null;
+  if (!r || typeof r !== 'object') return key;
+  const ids = (Array.isArray(r.faces) ? r.faces : []).map((f) => faceName(f).replace(/^Face (\d+).*$/, '$1'));
+  if (ids.length) return `${ids.length === 1 ? 'Face' : 'Faces'} ${ids.length > 1 ? `${ids.slice(0, -1).join(', ')} and ${ids[ids.length - 1]}` : ids[0]}`;
+  const b = r.box && typeof r.box === 'object' ? Object.entries(r.box).filter(([a, v]) => 'xyz'.includes(a) && Array.isArray(v) && v.length === 2) : [];
+  if (b.length) return `the region ${b.map(([a, v]) => `${a} ${sig4(v[0])} to ${sig4(v[1])} mm`).join(' and ')}`;
+  return 'a marked region';
+}
+// every key of setup.regions that a sentence names reads as regionName (the engine's report text and the part page share this)
+export function nameRegions(text, setup) {
+  const keys = Object.keys(setup?.regions || {}).filter((k) => /^[A-Za-z0-9_]{2,}$/.test(k)).sort((a, b) => b.length - a.length);
+  if (!keys.length) return text;
+  return String(text).replace(new RegExp(`(?<![\\w.])(${keys.join('|')})(?![\\w])`, 'g'), (m, k) => regionName(k, setup));
+}
+// A formula as readable maths: "FL^3/3EI" -> "F L³ / (3 E I)", "P L^3/(3EI)" -> "P L³ / (3 E I)". Text with no such term is returned unchanged.
+const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+export function mathText(s) {
+  const sp = (w) => (/^\d*[A-Z]{2,4}$/.test(w) ? w.replace(/(?<=[A-Z\d])(?=[A-Z])/g, ' ') : w);
+  return String(s ?? '').replace(/([A-Za-z0-9]+)\^(\d+)/g, (m, b, e) => `${sp(b)}${[...e].map((d) => SUP[d]).join('')}`)
+    .replace(/ ?\/ ?\(?(\d*[A-Z]{2,4})\)?(?![\w(])/g, (m, w) => ` / (${sp(w)})`);
+}
+// Lines of one result block: each line is its own block and ends in a space, so no sentence runs into the next however the text is read.
+export const lineBlock = (parts) => parts.filter(Boolean).map((p) => `<span class="vl">${p}</span> `).join('');
+// Setup data keeps shouting identifiers (BOSSES, PIVOT_ZONE): shown to a person as words, "Bosses", "Pivot zone". Mixed-case text is left as it is.
+export const plainToken = (t) => (typeof t === 'string' && /^[A-Z][A-Z0-9_]*$/.test(t) && /[A-Z]{2}/.test(t) ? t.toLowerCase().replace(/_+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : t);
+// The one way to join sentences (R20e): each part is trimmed, ends in a full stop (or ! ? : keeps its own mark) and is followed by one space, so two sentences never run together.
+export const joinSentences = (parts) => parts.filter((p) => p != null && String(p).trim()).map((p) => { const t = String(p).trim(); return /[.!?]$/.test(t) ? t : `${t}.`; }).join(' ');
 // results.mesh_passes.stop of a result, null when the engine did not refine
 export const stopOf = (r) => r?.mesh_passes?.stop ?? null;
 // One line under the first line of an unproven result: how far the engine's own refinement got ("Refined by the engine: 2 of 3 passes, element size 4 mm, then 2.67 mm."). '' when it did not refine.
@@ -99,7 +144,9 @@ export function meshPassLine(r) {
   const m = r?.mesh_passes, ps = Array.isArray(m?.passes) ? m.passes : [];
   if (!m || !(m.run >= 1)) return '';
   const sz = ps.map((p) => Number(p?.fine_mm)).filter((x) => x > 0).map((x) => `${+x.toPrecision(3)} mm`);
-  return `Refined by the engine: ${m.run}${m.max ? ` of ${m.max}` : ''} ${m.run === 1 ? 'pass' : 'passes'}${sz.length ? `, element size ${sz.join(', then ')}` : ''}.`;
+  const set = Number(m.start_size_mm);
+  const own = set > 0 && Number(ps[0]?.fine_mm) < set ? ` These are the finer mesh of each pass, smaller than your Element size of ${+set.toPrecision(3)} mm.` : '';
+  return `Refined by the engine: ${m.run}${m.max ? ` of ${m.max}` : ''} ${m.run === 1 ? 'pass' : 'passes'}${sz.length ? `, element size ${sz.join(', then ')}` : ''}.${own}`;
 }
 // the engine's own words for why refining ended, unchanged ('' when proven or not given)
 export const stopReasonOf = (r) => (r?.mesh_passes?.proven ? '' : String(r?.mesh_passes?.stop_reason || ''));
@@ -114,6 +161,22 @@ export function singularAt(r, setup) {
   const kind = t === 'bolt' ? (c.thread != null && key(c.thread) === reg ? 'bolt thread' : 'bolt head') : t === 'bonded' ? 'bonded joint' : t || 'connection';
   return { name: con, kind, region: reg, raw: at.connection_region, label: `singular point at ${kind} ${con}` };
 }
+// The zone that holds the governing peak and that the one "Exclude this zone and re-evaluate" button leaves out of the check:
+// a connection's region (singularAt) or, failing that, the support region the peak sits on (the engine marks it in sf.at.support).
+// raw = what criteria.exclude takes. null when the result names no zone, the zone is already excluded, or nothing is at stake.
+export function peakZone(r, setup) {
+  const s = singularAt(r, setup); if (s) return s;
+  const sf = r?.sf, sup = sf?.at?.support;
+  if (typeof sup !== 'string' || !sup || !(sf.pass === false || r.converged === false || stopOf(r) === 'singular')) return null;
+  if ([...(setup?.criteria?.exclude || []), ...(sf.exclude || [])].includes(sup)) return null;
+  return { name: sup, kind: 'support', region: sup, raw: sup, label: `peak at support ${sup}` };
+}
+// The next-steps list (fea-model.js nextSteps) as html: one renderer for the Details panel and the "See what to do next" list.
+// The first step that has a button gets the one primary button.
+export const stepsHtml = (steps) => {
+  let prim = false;
+  return steps.length ? `<ol class="nextsteps">${steps.map((s) => { const p = s.button && !prim ? (prim = true) : false; return `<li>${esc(s.text)}${s.button ? ` <button type="button" class="sm${p ? ' primary' : ''}" ${s.button.attr}="1">${esc(s.button.label)}</button>` : ''}</li>`; }).join('')}</ol>` : '';
+};
 export const resultUnproven = (stShort, agentWorking, b) => stShort === 'done' && !agentWorking && !b.consistency && b.results?.converged === false && !revStale(b.status, b.results, b.geom_newer);
 export const engineWords = (s, vmLabel) => String(s).replace(/(Layer strength \([^)]*\)): n_min\b/g, '$1: layer safety factor').replace(/\bfdm layer n_min\b/g, 'layer safety factor').replace(/\b\d{4,}(?= (?:nodes|elements|triangles|boundary triangles|faces)\b)/g, (n) => (+n).toLocaleString('en-US')).replace(/\s*\(node \d+\)|,? at node \d+/g, '').replace(/\b(vm_max|n_min|umax|tip_uz|\w+_vm)\b/g, (k) => (k === 'vm_max' && vmLabel ? vmLabel : key(k))).replace(/\bC3D10\b/g, '10-node tetrahedra').replace(/\bccx\b/g, 'solver').replace(/\bAnalysis \(engine\)/g, 'Analysis');
 function cap(s) { return s[0].toUpperCase() + s.slice(1); }
@@ -139,10 +202,10 @@ const NOTE_EV = new Set(['note-added', 'note-applied', 'note-rejected']);
 export const noteText = (ev, note) => {
   const q = (t) => `“${t}”`;
   if (ev === 'note-added') return `You added a note: ${q(note?.text)}`;
-  return `Your AI ${ev === 'note-applied' ? 'applied' : 'rejected'} your note: ${q(note?.text)}${note?.reply ? ` · its reply: ${q(note.reply)}` : ''}`;
+  return `${AI_NAME_CAP} ${ev === 'note-applied' ? 'applied' : 'rejected'} your note: ${q(note?.text)}${note?.reply ? ` · its reply: ${q(note.reply)}` : ''}`;
 };
 // a log line object ({msg, ev, note}): a note line with its structured fields reads from them, any other line from its message text
-export const logLine = (l, vmLabel = '', probes = null) => (NOTE_EV.has(l?.ev) && l.note ? noteText(l.ev, l.note) : logText(l?.msg, vmLabel, probes));
+export const logLine = (l, vmLabel = '', probes = null, setup = null) => (NOTE_EV.has(l?.ev) && l.note ? noteText(l.ev, l.note) : nameRegions(logText(l?.msg, vmLabel, probes), setup));   // a selection key in a log line reads as its faces, like everywhere else
 const logText0 = (m) => {
   const raw = String(m || '').replace(/, engine \S+$/, '');
   const add = raw.match(/^You added Note n-\d+: ([\s\S]*)$/);
@@ -152,11 +215,12 @@ const logText0 = (m) => {
   return PLAIN_LOG.reduce((s, [re, to]) => s.replace(re, to), raw);
 };
 // null when not stalled, else { label, title } with the real age ("No update for 25 h")
-export function stall(state, updated, now = Date.now()) {
+// solving: a console solve is running on this PC. It needs no report from the agent, so it is never stalled, however long it takes
+export function stall(state, updated, now = Date.now(), solving = false) {
   const t = Date.parse(updated || '');
-  if (state !== 'running' || isNaN(t) || now - t <= STALL_MS) return null;
+  if (solving || state !== 'running' || isNaN(t) || now - t <= STALL_MS) return null;
   const a = ageTxt(now - t);
-  return { label: `No update for ${a}`, age: a, title: `Running, but the agent has not reported for ${a}. Check the Activity log, or ask your AI to continue the job.` };
+  return { label: `No update for ${a}`, age: a, title: `Running, but ${AI_NAME} has not reported for ${a}. Check the Activity log, or ask ${AI_NAME} to continue the job.` };
 }
 
 // Activity log runs. A run opens at "solve started" (console) or "... job submitted over MCP" (agent) and closes at its own finish,
@@ -192,3 +256,7 @@ export function runGroups(rows) {
   }
   return { runNo, runStart, runBegan, runQueued, gap, run, open, soloOpen };
 }
+
+// The 3D view's data file is rewritten by a solve under the same name (viz/fine.json again), so the shown view is stale when the server's stamp of that file
+// differs from the stamp it was loaded at: the legend's top and the pins then come from the old run, not the verdict's. One test for the first view after a solve and a reload.
+export const vizStale = (loadedStamp, nowStamp) => loadedStamp != null && nowStamp != null && loadedStamp !== nowStamp;

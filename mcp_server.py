@@ -11,7 +11,10 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import psutil
-import resvg_py
+try:
+    import resvg_py
+except ImportError:
+    resvg_py = None
 
 HERE =Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE / "console"))
@@ -236,7 +239,9 @@ def console_run(pd):
     st, rc, how = s["state"], s.get("rc"), "solved by the user from the console" + (" (coarse mesh only)" if s.get("mode") == "coarse" else "")
     det = {"running": "the user started a solve from the console; it is running", "stopped": "the user stopped the console solve before it finished"}.get(st)
     out_ = "\n".join(tail(pd / ".console" / "solve.out", 200))
-    if st == "running" and out_.rfind(contract.QUEUE_WAIT) > out_.rfind(contract.QUEUE_TURN):  # waiting for the engine lock: queued, as state() reads an MCP run
+    if st == "running" and not console.worker_answered(pd, pd / ".console" / "solve.out"):  # pressed, the worker has not answered: Starting (console.run_phase's rule)
+        st, det = "starting", "the user started a solve from the console; the engine has not answered yet"
+    elif st == "running" and out_.rfind(contract.QUEUE_WAIT) > out_.rfind(contract.QUEUE_TURN):  # waiting for the engine lock: queued, as state() reads an MCP run
         st, det = "queued", "the user started a solve from the console; it is queued behind another part's run to finish"
     if not det: det = (f"exit {rc}: {rc_meaning(pd, rc)}; " if isinstance(rc, int) else "") + how + (f": {str(s['msg'])[:300]}" if st == "failed" and s.get("msg") else "")
     return st, det, t0, iso_ts(s.get("end")), pd / ".console" / "solve.out"
@@ -256,6 +261,9 @@ LOST = "the job process vanished (the app or the PC restarted?); submit again"
 def is_frame(pd):
     """A tube frame or truss part (create_upload frame=true, or solve_frame): it takes no STEP file."""
     return (jread(pd / "setup.json", {}) or {}).get("analysis") == "frame" or (jread(pd / "brief.json", {}) or {}).get("objective") == "frame analysis"
+
+
+BUSY = ("starting", "queued", "running")  # a job in flight: Starting (the worker has not answered), Queued, Running
 
 
 def state(pd, detail=True):
@@ -281,13 +289,15 @@ def state(pd, detail=True):
         if not (m / "rc").exists(): mark_lost(pd, job); return "failed", LOST
         return state(pd, detail)  # the exit code landed between the two reads
     out = "\n".join(tail(m / "engine.out", 200))
-    return ("queued", queue_note(pd) if detail else "") if out.rfind(contract.QUEUE_WAIT) > out.rfind(contract.QUEUE_TURN) else ("running", stage_note(pd, job).lstrip("; "))
+    if out.rfind(contract.QUEUE_WAIT) > out.rfind(contract.QUEUE_TURN): return "queued", (queue_note(pd) if detail else "")
+    if not console.worker_answered(pd, m / "engine.out"): return "starting", "the job was sent; the engine has not answered yet"  # the same proof as console.run_phase
+    return "running", stage_note(pd, job).lstrip("; ")
 
 
 def not_busy(pd):
     """Refuses a tool that changes the part's files while its job is queued or running, naming which (a queued job read "running")."""
     st = state(pd)[0]
-    if st in ("queued", "running"): raise ToolError(f"a job is {st} for this part; wait for it to finish (job_status), or cancel_job")
+    if st in BUSY: raise ToolError(f"a job is {st} for this part; wait for it to finish (job_status), or cancel_job")
 
 
 def queue_note(pd):
@@ -526,7 +536,7 @@ def launch(pd, mode=""):
     """Starts jobs.py on pd in the background (it survives an app restart); mode "" is the two-level solve, else a jobs.CHAINS name.
     jobs.py writes .mcp/rc itself when it ends. It leads its own process group, so cancel_job can stop it and its solvers together."""
     m = pd / ".mcp"
-    for f in (m / "rc", m / "engine.out", m / "stage", m / "cancel", m / "prev-results.json", m / "kept-prev"): f.unlink(missing_ok=True)
+    for f in (m / "rc", m / "engine.out", m / "progress.json", m / "stage", m / "cancel", m / "prev-results.json", m / "kept-prev"): f.unlink(missing_ok=True)
     if (pd / "results.json").exists(): os.replace(pd / "results.json", m / "prev-results.json")  # put back if this job is cancelled before it leaves the queue (console.restore_prev)
     with open(m / "engine.out", "wb") as out:
         p = subprocess.Popen([sys.executable, str(HERE / "jobs.py"), str(pd), *([mode] if mode else [])], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=HERE, **oskit.new_group())
@@ -548,7 +558,7 @@ def submit_job(part_id: str, setup: dict | str) -> str:
     pd = mine(part_id)
     try: S = json.loads(setup) if isinstance(setup, str) else setup
     except ValueError as ex: raise ToolError(f"setup is not valid JSON ({ex})")  # the parser message names the line and column
-    if (st := state(pd)[0]) in ("queued", "running"): raise ToolError(f"a job is already {st} for this part (one at a time); poll job_status, or cancel_job to stop it")  # first, so a fixed setup is never refused for a busy part next
+    if (st := state(pd)[0]) in BUSY: raise ToolError(f"a job is already {st} for this part (one at a time); poll job_status, or cancel_job to stop it")  # first, so a fixed setup is never refused for a busy part next
     mat_echo = material_echo(S)  # before check_setup fills the numbers in: the names as the user typed them
     errs = check_setup(S, pd)
     pre = ("no STEP file uploaded yet: use create_upload, then inspect_part" if not (pd / "inputs" / "part.step").exists()
@@ -586,7 +596,7 @@ def job_pid_is_ours(job, pd):
 def cancel_job(part_id: str) -> str:
     """Stops this part's queued or running job at once: the solver and mesher are killed, the engine queue is freed and the job's state becomes stopped. A job that has already finished cannot be cancelled."""
     pd = mine(part_id)
-    if state(pd)[0] not in ("queued", "running"): raise ToolError("no queued or running job for this part; nothing to cancel")
+    if state(pd)[0] not in BUSY: raise ToolError("no queued or running job for this part; nothing to cancel")
     jp = pd / ".mcp" / "job.json"
     job = jread(jp)
     if job_pid_is_ours(job, pd): oskit.kill_tree(job["pid"])  # a recycled pid belongs to some other process: never kill its tree; the tree is jobs.py, the engine, gmsh and ccx
@@ -639,7 +649,7 @@ def optimize_topology(part_id: str, topology: dict | str, process: str) -> str:
     check_topology(T, S)
     if process not in dfm.PROCESSES: raise ToolError(f"process must be one of {', '.join(dfm.PROCESSES)}")
     if not (T.get("extrude") or process == "profile_2d" or process.startswith("am_")): raise ToolError(f"process {process} is machined from stock, so the layout must be a 2D profile: add topology.extrude (the axis the profile is extruded along), or choose profile_2d or an additive process (am_*). Otherwise the rebuild would be a faceted mesh.")
-    if state(pd)[0] in ("queued", "running"): raise ToolError(f"a job is already {state(pd)[0]} for this part (one at a time); poll job_status, or cancel_job to stop it")
+    if state(pd)[0] in BUSY: raise ToolError(f"a job is already {state(pd)[0]} for this part (one at a time); poll job_status, or cancel_job to stop it")
     if not (pd / "inputs" / "part.step").exists(): raise ToolError("no STEP file uploaded for this part")
     # the confirming solve reuses the face ids of the original setup: keep that setup (setup-static.json) so a repeat run starts from it, not from the ids recon remapped
     so_p = pd / "setup-static.json"
@@ -756,7 +766,7 @@ async def solve_frame(name: str, setup: dict | str, part_id: str = "") -> str:
     if part_id:
         pd = mine(part_id)
         if (pd / "inputs" / "part.step").exists(): raise ToolError(f"{part_id} is a solid part, not a frame; leave part_id empty to start a new frame")
-        if state(pd)[0] in ("queued", "running"): raise ToolError(f"a job is already {state(pd)[0]} for this frame (one at a time); poll job_status, or cancel_job to stop it")
+        if state(pd)[0] in BUSY: raise ToolError(f"a job is already {state(pd)[0]} for this frame (one at a time); poll job_status, or cancel_job to stop it")
         no_open_questions(pd)
     else:
         pd = new_part(name or "frame", "frame analysis")
@@ -789,7 +799,7 @@ def job_status(part_id: str) -> str:
     pd = mine(part_id); st, det = state(pd); job = jread(pd / ".mcp" / "job.json")
     out = [f"state: {st}" + (f" ({det})" if det else "")]
     if (qs := console.queue_of(pd)) and not console_run(pd): out.append(f"queue: {qs}")  # queued | stopped-in-queue | started, the same field the console API serves (queue_state)
-    if st in ("queued", "running") and not console_run(pd) and isinstance(prog := jread(pd / ".mcp" / "progress.json"), dict) and prog.get("pct") is not None:  # P1: jobs.py writes it while the job runs
+    if st in BUSY and not console_run(pd) and isinstance(prog := jread(pd / ".mcp" / "progress.json"), dict) and prog.get("pct") is not None:  # P1: jobs.py writes it while the job runs
         out.append(f"progress: {prog.get('pct')}% ({prog.get('phase') or 'running'}): {prog.get('label') or ''}".rstrip(": "))
     if st == "done" and (jread(pd / "results.json") or {}).get("pass") and (D := jread(pd / "dfm.json") or {}).get("pass") is False:
         out[0] += f"; overall FAIL: {console.dfm_why(D)}, the FEA itself passed (job_results has the details)"  # the verdict job_results and the console give
@@ -831,7 +841,7 @@ def topo_lines(pd):
 def job_results(part_id: str) -> list:
     """After job_status says done. Returns the safety factor against the required one, convergence between the coarse and fine mesh, checks, probe values, equilibrium residual, fatigue if present, the engine report, a link to the 3D viewer and result pictures. If the job failed it returns the error lines instead. Explain the result and its caveats to the user."""
     pd = mine(part_id); st, det = state(pd)
-    if st in ("queued", "running"): return [f"The job is {st}; call job_status and try again when it is done."]
+    if st in BUSY: return [f"The job is {st}; call job_status and try again when it is done."]
     R = jread(pd / "results.json")
     if st == "stopped" and not R: return [f"The last job for {part_id} was stopped before it finished ({det}), so it has no result. Submit again when ready."]
     if st not in ("done", "failed", "stopped"): return [f"No job has been submitted for {part_id} (state: {st})."]
@@ -907,7 +917,9 @@ def job_results(part_id: str) -> list:
             c0_, f0_ = ((R.get("levels") or {}).get("coarse") or {}).get("probes", {}).get(sf["probe"]), ((R.get("levels") or {}).get("fine") or {}).get("probes", {}).get(sf["probe"])
             own_ = fmt(100 * (f0_ / c0_ - 1)) + "%" if isinstance(c0_, (int, float)) and isinstance(f0_, (int, float)) and c0_ else "n/a"
             o.append(f"  the verdict stress (outside criteria.exclude) replaced {sf['probe']} in that change; {sf['probe']} itself: coarse {fmt(c0_)}, fine {fmt(f0_)}, change {own_}")
-    for c in R.get("checks") or []: o.append(f"check {c.get('probe')}: fea {fmt(c.get('fea'))} vs target {fmt(c.get('target'))}, error {fmt(c.get('err_pct'))}% (tol {c.get('tol_pct')}%) {'pass' if c.get('pass') else 'FAIL'}")
+    for c in R.get("checks") or []:
+        res_ = "not comparable: the setup changed since the hand calculation" if c.get("pass") is None else f"error {fmt(c.get('err_pct'))}% (tol {c.get('tol_pct')}%) {'pass' if c.get('pass') else 'FAIL'}"
+        o.append(f"check {c.get('probe')}: fea {fmt(c.get('fea'))} vs target {fmt(c.get('target'))}, {res_}")
     if (R.get("fdm") or {}).get("n_min") is not None:
         F = R["fdm"]; o.append(f"FDM layer check: safety factor {fmt(F['n_min'])} across the layers (required {F.get('required')}, {'pass' if F.get('pass') else 'FAIL'}) for build direction {F.get('build_dir')}; by print axis: " + ", ".join(f"{k} {fmt(v)}" for k, v in (F.get("by_axis") or {}).items()) + " (higher is stronger; 100 means no load across the layers)")
     if (R.get("fatigue") or {}).get("n_min") is not None: o.append(f"fatigue n_min {fmt(R['fatigue']['n_min'])} (required {R['fatigue'].get('required')})")
@@ -1101,6 +1113,7 @@ def show_concepts(part_id: str, concepts: list[dict]) -> list:
         if slug in slugs: raise ToolError(f"two concepts are named {slug!r}; give each a different name")
         slugs.add(slug)
         svg = sanitize_svg(c.get("svg"))
+        if resvg_py is None: raise ToolError("resvg_py is not installed in this Python environment, so concept SVGs cannot be rendered to PNG")
         try: png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
         except Exception as e: raise ToolError(f"concept {name!r}: the SVG could not be drawn ({str(e)[:200]})")
         rows.append((name, summary, slug, svg, png))

@@ -6,8 +6,13 @@
 <title>Report · Ratchet Console</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="home.css">
 <style>
-  .rp { --under: var(--bg); max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+  .hide { display: none !important; }
+  body:has(.rp) .top { padding-inline: max(var(--space-md), calc((100% - 1120px) / 2 + var(--space-md))); }  /* the home page's header and column: brand and content line up */
+  .rp .empty-state { margin: 0; }
+  #warn { margin-bottom: 16px; }
+  .rp { --under: var(--bg); max-width: 1088px; margin: 0 auto; padding: 24px 16px 48px; }
   .rp-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
   .rp-bar .sp { flex: 1; }
   .rp h1 { font-size: 28px; line-height: 1.2; margin: 0 0 4px; }
@@ -17,24 +22,29 @@
   .rp-sum dt { font-size: 12px; color: var(--text-2); }
   .rp-sum dd { margin: 2px 0 0; font: 600 16px/1.3 var(--font-body); }
   .rp-empty { border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 16px; }
-  #zip[aria-disabled="true"] { opacity: .5; pointer-events: none; cursor: default; }
+  #dlrep[aria-disabled="true"], #zip[aria-disabled="true"] { opacity: .5; pointer-events: none; cursor: default; }
   .rp-fix { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 16px; margin: 0 0 24px; }
   .rp-fix h2 { font-size: 18px; margin: 0 0 8px; }
-  .rp-verdict { border-radius: var(--radius-sm); padding: 12px 16px; margin: 0 0 16px; font: 700 20px/1.3 var(--font-mono); }
+  .rp-verdict { border-radius: var(--radius-sm); padding: 12px 16px; margin: 0 0 16px; font: 700 20px/1.3 var(--font-body); }
   .rp-verdict small { display: block; font: 400 14px/1.4 var(--font-body); margin-top: 4px; }
   .rp-verdict-fail { background: #b42318; color: #fff; }
   .rp-verdict-pass { background: #1e7b34; color: #fff; }
   .rp-verdict-warn { background: #8a5a00; color: #fff; }
-  @media print { .rp-bar { display: none; } .rp { padding: 0; } }
+  @media print { .top, .rp-bar { display: none; } .rp { padding: 0; } }
 </style>
 </head>
 <body>
+<header class="top">
+  <a class="brand-link" href="/" aria-label="Ratchet Console home" style="text-decoration: none"><span class="brand"><span class="brand-name">ratchet<span class="slash">/</span><span class="wm-sub">Console</span></span></span></a>
+</header>
 <main class="rp" id="main">
   <nav class="rp-bar" aria-label="Report actions">
     <a class="btn" id="back" href="/">‹ Back to part</a>
+    <a class="btn" href="/" title="All parts">All parts</a>
     <span class="sp"></span>
     <button type="button" class="btn" id="print">Print / save PDF</button>
-    <a class="btn" id="zip" href="#" title="Holds: the report (report.md), results.json, the pictures, the setup, the part model (STEP), your notes and the question record, and START_HERE.txt">Download all files (.zip)</a>
+    <a class="btn hide" id="dlrep" href="#" download aria-disabled="true" title="Saves this report as a text file: the verdict, the numbers and the text. The pictures are in the zip.">Download report (.md)</a>
+    <a class="btn" id="zip" href="#" title="Holds the written report, the solve results, the pictures, the setup, the 3D model (STEP), your notes, the question record and START_HERE.txt">Download all files (.zip)</a>
   </nav>
   <h1 id="ttl">Report</h1>
   <p class="sub mono" id="sub"></p>

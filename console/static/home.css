@@ -19,20 +19,20 @@ body:has(.home) .top { padding-inline: max(var(--space-md), calc((100% - 1120px)
 
 /* parts table: flat, hairline dividers */
 .parts-card { padding: 0; margin: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none; }
-.parts-head, .parts-card .parts a { grid-template-columns: minmax(0, 1fr) 164px 184px 112px 20px; }
+.parts-head, .parts-card .parts a { grid-template-columns: minmax(0, 1fr) 164px 184px 112px; }
 .parts-head { padding: var(--space-sm); margin: 0; background: transparent; border-top: 0; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-2); gap: 0 var(--space-sm); }
 .parts-head > :nth-child(3) { text-align: left; }
 .parts-head > :nth-child(4) { text-align: left; }
 /* the header ends where the row's text ends: the row actions (Get it made 92px, copy 28px, Archive 96px) sit outside the grid */
-.parts-head { padding-right: calc(var(--space-sm) + 216px); }
+.parts { --act-make: 92px; --act-copy: 32px; --act-arch: 96px; }
+.parts-head { --act-make: 92px; --act-copy: 32px; --act-arch: 96px; padding-right: calc(var(--space-sm) + var(--act-make) + var(--act-copy) + var(--act-arch)); }
 .parts-head[hidden] { display: none; }
-.parts li > .arch, .parts li > .unarch { width: 96px; box-sizing: border-box; text-align: center; }
-.parts li > .make { flex: none; width: 92px; box-sizing: border-box; padding-inline: 0; text-align: center; }
+.parts li > .arch, .parts li > .unarch { width: var(--act-arch); box-sizing: border-box; text-align: center; }
+.parts li > .make { flex: none; width: var(--act-make); box-sizing: border-box; padding-inline: 0; text-align: center; }
 /* a chosen file: the browser's own "Choose file  name" text is hidden; .np-file shows the name and Remove */
 .np-has-file { display: none; }   /* the row below names the file and offers Change file / Remove */
 .parts-card.is-empty .parts-head, .parts-card.is-empty .parts-bar { display: none; }
 .parts a { min-height: 64px; padding: 12px var(--space-sm); border-radius: var(--radius-sm); transition: background-color 120ms ease-out; cursor: pointer; }
-.parts .chev { font-size: 20px; width: 20px; text-align: center; grid-column: 5; }
 .parts .upd-wrap { display: contents; }
 .parts .upd { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; grid-column: 4; justify-self: start; white-space: nowrap; }
 .parts li[data-part] { display: flex; align-items: center; }
@@ -41,14 +41,27 @@ body:has(.home) .top { padding-inline: max(var(--space-md), calc((100% - 1120px)
 .np-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--text-2); }
 .np-file:empty { display: none; }
 .np-file .np-fname { overflow-wrap: anywhere; color: var(--text); }
+.np-file .np-mat { flex-basis: 100%; margin: 0; }
+/* New part form spacing: a control, a group's intro line and the submit button never touch what is above them */
+details.newpart select + input[type=file], details.newpart select + input + .np-file + .np-block { margin-top: var(--space-sm); }
+details.newpart fieldset > .hint:first-of-type { margin-bottom: var(--space-sm); }
+details.newpart .np-actions { position: sticky; bottom: 0; z-index: 2; margin: var(--space-md) calc(-1 * var(--space-md)) -24px; padding: var(--space-sm) var(--space-md) var(--space-sm); background: var(--surface); border-top: 1px solid var(--border); }   /* Create part stays in view however far the form scrolls */
+details.newpart .np-actions > :is(p, button) { margin-top: 0; margin-bottom: var(--space-xs, 4px); }
+details.newpart .np-actions > button.primary { margin-top: var(--space-xs, 4px); }
 .np-block { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); }
 .np-block[hidden] { display: none; }
 .ai-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: var(--space-sm) 0; }
 .ai-tabs button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .ai-pane[hidden] { display: none; }
-.ai-pane .ai-copy { grid-template-columns: minmax(0, 1fr) auto; }
+.ai-card .ai-copy { grid-template-columns: minmax(0, 1fr) auto; }
+/* the narrow panel gives each prompt's label its own line; one width for every Copy button */
+.ai-card .ai-copy .ai-k { grid-column: 1 / -1; }
+.ai-card .ai-copy > button { min-width: 112px; }
 .ai-pane .ai-copy code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.ai-pane .ai-copy code .arg { display: inline-block; max-width: 100%; }
 .parts .badge { font-size: 12px; }
+/* a long verdict wraps inside the Status column, clear of the Updated time */
+.parts .meta .badge { height: auto; min-height: 24px; max-width: calc(100% - var(--space-sm)); white-space: normal; line-height: 16px; padding-block: 2px; text-align: center; }
 .b-waiting { font-weight: 600; }
 .parts li.err, .parts li.empty { padding: var(--space-md) var(--space-sm); }
 
@@ -58,7 +71,7 @@ body:has(.home) .top { padding-inline: max(var(--space-md), calc((100% - 1120px)
 .stage-n { font-variant-numeric: tabular-nums; }
 
 /* empty state */
-.parts li.empty-state {
+.parts li.empty-state, div.empty-state {  /* the one empty-state box: the parts list and the report page */
   display: flex; flex-direction: column; align-items: center; text-align: center;
   margin: var(--space-sm) 0; padding: 64px var(--space-md); gap: var(--space-sm);
   border: 1px dashed var(--border-strong); border-radius: var(--radius-lg);
@@ -67,16 +80,12 @@ body:has(.home) .top { padding-inline: max(var(--space-md), calc((100% - 1120px)
 .empty-state svg { color: var(--accent); margin-bottom: var(--space-xs); }
 .es-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--text); }
 .es-sub { margin: 0 0 var(--space-sm); font-size: 14px; line-height: 20px; color: var(--text-2); max-width: 360px; }
-.page.home:has(.parts-card.is-empty) #newpartbtn, .page.home:has(details#newpart[open]) #newpartbtn,
 .page.home:has(details#newpart[open]) .parts li.empty-state { display: none; }
-/* the header control that takes the New part button's place while the draft form is open */
-#draftopen { display: none; }
-.page.home:has(details#newpart[open]) #draftopen { display: inline-flex; }
 /* unverified count on the Done node */
 .pn-unv { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--badge-amber-text); white-space: nowrap; }
 
 /* new part form: opens as a panel above the table */
-details.card.newpart { padding: 0; overflow: hidden; margin: 0; }
+details.card.newpart { padding: 0; overflow: clip; margin: 0; }   /* clip, not hidden: a hidden overflow would make the card the scroller and the sticky Create part could not stick to the window */
 details.newpart:not([open]), #newpart:not([open]) > * { display: none; }
 details.newpart > form { padding: var(--space-md) var(--space-md) 24px; }
 details.newpart label, details.newpart legend { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-2); }
@@ -110,7 +119,7 @@ details.newpart > summary .np-tile, details.newpart > summary .np-steps { displa
   #newpartbtn .npb-s { display: inline; }
   .parts-head { display: none; }
   .parts-card .parts a {
-    grid-template-columns: minmax(0, 1fr) auto 20px; grid-template-areas: "main meta chev" "stage upd upd";
+    grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main meta" "stage upd";
     gap: var(--space-sm); padding: 12px var(--space-sm); min-height: 72px;
   }
   .parts .main { grid-area: main; }
@@ -118,7 +127,6 @@ details.newpart > summary .np-tile, details.newpart > summary .np-steps { displa
   .parts .meta { grid-area: meta; }
   .parts .stage { grid-area: stage; }
   .parts .upd { grid-area: upd; }
-  .parts .chev { grid-area: chev; }
   details.newpart input:not([type=checkbox]):not([type=file]), details.newpart select { min-height: 40px; }
   details.newpart .grid2 { grid-template-columns: 1fr; }
   .parts li.empty-state { padding: 48px var(--space-md); }
@@ -134,7 +142,6 @@ body:has(.home) .top .unit-sel:hover:not(:disabled) { border-color: var(--border
 @media (max-width: 600px) { body:has(.home) .top .unit-sel { min-height: 40px; } }
 
 /* v2: calmer home */
-.parts a:hover { background: var(--hover); }
 .parts a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* activity: plain meta text, per-event icon instead of a dot */
@@ -177,13 +184,12 @@ body:has(.home) .top .unit-sel:hover:not(:disabled) { border-color: var(--border
 .sort[aria-sort="ascending"] .sort-c { opacity: 1; transform: translateY(1px) rotate(-135deg); }
 .sort[aria-sort="descending"] .sort-c { opacity: 1; transform: translateY(-2px) rotate(45deg); }
 .parts li { position: relative; }
-.parts li.is-sel a { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.parts li.nomatch { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 64px; padding: 12px var(--space-sm); color: var(--text-2); font-size: 14px; }
+.parts li.is-sel, .parts li.is-sel:hover { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.parts li.nomatch { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-md); min-height: 64px; padding: 12px var(--space-sm); color: var(--text-2); font-size: 14px; }
 .copy-link { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); cursor: pointer; opacity: 0; transition: opacity 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out; }
 .parts li:hover .copy-link, .parts li:focus-within .copy-link, .copy-link:focus-visible { opacity: 1; }
 .copy-link:hover { background: var(--hover); color: var(--accent); }
-.parts li:hover .chev, .parts li:focus-within .chev { visibility: hidden; }
-@media (hover: none) { .copy-link { display: none; } .parts li:hover .chev { visibility: visible; } }
+@media (hover: none) { .copy-link { display: none; } }
 .parts .why { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* phone: the failure message wraps (up to 3 lines) instead of cutting off */
 @media (max-width: 600px) { .parts .why { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; } }
@@ -202,7 +208,8 @@ body:has(.home) .top .unit-sel:hover:not(:disabled) { border-color: var(--border
 .home.dense .parts a { min-height: 44px; padding-block: var(--space-xs); }
 .home.dense .parts li.skel, .home.dense .parts li.load-err { min-height: 44px; }
 .parts-bar { justify-content: flex-start; }
-.parts-bar .filter { margin-left: auto; }
+/* filter and row density stay together: beside the chips when the row holds both, else on their own line */
+.bar-tools { display: flex; align-items: center; gap: var(--space-sm) var(--space-md); margin-left: auto; }
 .dens { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out; }
 .dens:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .dens[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
@@ -231,7 +238,8 @@ body:has(.home) .top .unit-sel:hover:not(:disabled) { border-color: var(--border
   .parts a { min-height: 72px; }
   .home.dense .parts a { min-height: 56px; padding-block: var(--space-sm); }
   .dens { width: 40px; min-height: 40px; }
-  .parts-bar .filter { flex: 1 1 0; margin-left: 0; }
+  .bar-tools { flex: 1 1 100%; }
+  .parts-bar .filter { flex: 1 1 0; }
   .act-card { padding-inline: 12px; }
   .act-r { grid-template-columns: 16px minmax(0, 1fr) auto; padding-block: var(--space-sm); gap: var(--space-xs) var(--space-sm); }
   .act-m { grid-column: 2 / 4; white-space: normal; }
@@ -287,6 +295,16 @@ body:has(.home) .top .unit-sel:hover:not(:disabled) { border-color: var(--border
 .band-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-sm); }
 .band-scroll { overflow-x: auto; margin: 0 calc(var(--space-sm) * -1); padding: 0 var(--space-sm); }
 .pipe { display: grid; grid-template-columns: repeat(9, minmax(72px, 1fr)); list-style: none; margin: 0; padding: 0; }
+/* the home's own few-parts rule (app.js sets .few: under 3 parts): the pipeline shows only the stages that hold a part, in one short line, not nine stages with one dot */
+.home.few .band { padding-block: var(--space-sm); }
+.home.few .band-head { margin-bottom: var(--space-xs); }
+.home.few .pipe { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.home.few .pn.is-zero { display: none; }
+.home.few .pn { flex: 0 0 auto; }
+.home.few .pn-b { flex-direction: row; align-items: center; min-height: 0; width: auto; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); }
+.home.few .pn-node { width: auto; }
+.home.few .pn:not(:first-child) .pn-node::before { display: none; }
+.home.few .pn-c { order: 2; font-size: 14px; line-height: 20px; }
 .pn { display: flex; align-self: flex-start; min-width: 0; } /* top-aligned: a "stalled" line under one stage never shifts the others */
 .pn-b { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-sm); width: 100%; min-height: 80px; padding: var(--space-sm) var(--space-xs); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font: inherit; text-align: center; }
 button.pn-b { cursor: pointer; color: var(--text-2); }
@@ -329,24 +347,26 @@ button.pn-b:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .stats[data-waiting]:not([data-waiting="0"]) .chip[data-f="waiting"]:not(.is-on)::before { width: 8px; height: 8px; }
 .stats .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .parts-bar { justify-content: flex-start; }
-.parts-bar .filter { flex: 0 1 240px; margin-left: auto; max-width: none; }
-/* 601px and up: the status chips scroll sideways rather than push the filter and the Compact-rows button onto a second row */
+.parts-bar .filter { flex: 0 1 240px; max-width: none; }
+/* above phones the chip strip takes the width it needs before the filter does (the tools move down a line); it wraps only
+   when the card itself is narrower than the chips, so no chip is hidden past an edge */
 @media (min-width: 601px) {
-  .parts-bar { flex-wrap: nowrap; align-items: flex-start; }
-  .stats { min-width: 0; max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .stats { flex-wrap: wrap; min-width: 0; max-width: 100%; row-gap: 2px; }
   .stats .chip { white-space: nowrap; flex: none; }
 }
-/* every width above phones: the chips wrap onto a second line instead of hiding past the strip edge (an added Archived chip was cut off at 1440) */
-@media (min-width: 601px) {
-  .stats { flex-wrap: wrap; overflow-x: visible; row-gap: 2px; }
+/* from 1280 px the strip is one line even with every chip showing (Paused, Stalled, Archived and a long Done count): tighter chips, never a second row */
+@media (min-width: 1280px) {
+  .stats { flex-wrap: nowrap; }
+  .stats .chip { padding: 0 8px; gap: 6px; }
 }
 
 /* ltrack in table rows */
+.seg { display: flex; gap: 2px; width: 96px; }
 .seg > i { flex: 1 1 0; height: 4px; border-radius: var(--radius-pill); background: var(--border-strong); }
 .seg > i.is-done { background: var(--text-3); } /* neutral: a finished stage, not a status */
 .seg > i.is-cur { background: var(--accent); }
 .seg > i.is-cur.is-wait { background: var(--amber-solid); }
-.seg.is-complete > i { background: var(--success); }
+.seg.is-complete > i, .seg > i.is-fin { background: var(--success); }
 /* key to the stage dots: same colours as the track and the pipeline band */
 .stage-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); list-style: none; font-size: 12px; line-height: 16px; color: var(--text-2); border-bottom: 1px solid var(--border); }
 .stage-key li { display: inline-flex; align-items: center; gap: 6px; }
@@ -371,7 +391,8 @@ button.pn-b[aria-pressed="true"] .pn-c { color: var(--accent); }
   .parts-bar { gap: var(--space-sm); }
   .stats { display: flex; flex: 1 1 100%; padding: var(--space-xs); }
   .stats .chip { flex: 1 1 0; justify-content: center; min-height: 40px; height: 40px; padding: 0 var(--space-xs); }
-  .parts-bar .filter { flex: 1 1 0; margin-left: 0; }
+  .bar-tools { flex: 1 1 100%; }
+  .parts-bar .filter { flex: 1 1 0; }
 }
 @media (prefers-reduced-motion: reduce) { .pn-c, .pn-l, .pn-dot, .focus-go { transition: none; } }
 
@@ -421,8 +442,6 @@ button.pn-b[aria-pressed="true"] .pn-c { color: var(--accent); }
 @container scroll-state(scrollable: right) { .stats::after { display: block; } }
 /* browsers without scroll-state queries get the same fade from app.js, which sets .is-overflow while the strip overflows right */
 @supports not (container-type: scroll-state) { .stats.is-overflow::after { display: block; } }
-.filt-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-sm); margin: 0 0 var(--space-xs); font-size: 13px; line-height: 20px; color: var(--text-2); }
-.filt-note[hidden] { display: none; }
 
 /* structured load rows */
 #lc-rows { display: grid; gap: 8px; margin: 8px 0; }
@@ -473,3 +492,38 @@ button.pn-b[aria-pressed="true"] .pn-c { color: var(--accent); }
 }
 .ai-copy[hidden] { display: none; } /* .ai-copy sets display, which beats [hidden] */
 .stats[hidden] { display: none; }
+
+/* toolbar: the chip strip, filter and compact-rows button share one outer height and top line. The bar still wraps:
+   the chips take the width they need and the tools move down a line rather than squeeze them */
+@media (min-width: 601px) {
+  .parts-bar { align-items: flex-start; }
+  .parts-bar .filter input, .parts-bar .dens { box-sizing: border-box; height: 38px; min-height: 38px; }
+}
+/* one line under every part name, so rows keep one height; the tooltip holds the full text */
+.parts .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* New part form: one control per choice (part model radios, process list), section headings stronger than field labels */
+.src-seg { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin: 4px 0 var(--space-sm); }
+.seg-opt { flex: none; white-space: nowrap; width: auto; position: relative; display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-md); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
+.seg-opt:hover { border-color: var(--accent); }
+.seg-opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.seg-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.seg-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.newpart .src-field legend { margin-bottom: 0; padding: 0; }
+details.newpart #process { margin-top: var(--space-sm); }
+details.newpart fieldset.an-group:not(.src-field) > legend { display: block; width: 100%; box-sizing: border-box; margin-bottom: var(--space-sm); padding-top: 24px; border-top: 1px solid var(--border); font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
+details.newpart fieldset.an-group:not(.src-field) > legend .muted { font-weight: 400; font-size: 12px; }
+details.newpart details.an-group { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--border); }
+details.newpart details.an-group > summary { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
+details.newpart details.an-group > summary .muted { font-weight: 400; font-size: 12px; }
+.lc-row .lc-err { grid-column: 1 / -1; margin: 0; font-size: 13px; }
+
+/* parts table: an Example tag is plain text beside the name, Archive is a quiet action */
+.parts .ex-tag { margin-left: var(--space-xs); font-size: 12px; font-weight: 400; color: var(--text-2); font-style: italic; }
+.parts li > .arch, .parts li > .unarch { border-color: transparent; background: transparent; color: var(--text-2); }
+.parts li > .arch:hover, .parts li > .unarch:hover { border-color: var(--border-strong); background: var(--hover); color: var(--text); }
+.parts li > .copy-link { flex: none; width: var(--act-copy); }
+.bar-tools { align-items: flex-start; }
+/* R19f: the filter note is one padded row; its buttons never touch the rule above */
+.filt-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); margin: var(--space-sm) 0 0; padding: var(--space-xs) 0; font-size: 13px; line-height: 20px; color: var(--text-2); }
+.filt-note[hidden] { display: none; }

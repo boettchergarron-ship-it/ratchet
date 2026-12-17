@@ -13,3 +13,9 @@
 {"t": "2026-11-25T19:34:24", "step": "cad", "msg": "Saved pics/box.png"}
 {"t": "2026-11-25T19:36:31", "step": "cad_review", "msg": "Posted q-002: review the 3D"}
 {"t": "2026-11-25T19:38:38", "step": "cad_review", "msg": "Waiting on q-002"}
+{"t": "2026-11-25T19:44:12", "step": "cad_review", "msg": "Approved q-002 (3D model)"}
+{"t": "2026-11-25T19:46:20", "step": "setup", "msg": "Saved setup: fixed face at x = 0, 200 N down on the tip"}
+{"t": "2026-11-25T19:50:31", "step": "analysis", "msg": "Full check: coarse then fine mesh"}
+{"t": "2026-11-25T19:58:40", "step": "results", "msg": "Results written: converged, mesh checked, safety factor 3.30"}
+{"t": "2026-11-25T20:02:05", "step": "report", "msg": "Report written"}
+{"t": "2026-11-25T20:03:00", "step": "done", "msg": "Finished example: proven result for the current revision"}

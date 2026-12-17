@@ -1,7 +1,11 @@
 import { toast, shortcuts, palette, loopHelp, HELP_TOPICS, copied } from './kb.js';
 import { notProven as notProvenLine, stall, logLine, QTITLE, changeStatus } from './status.js';
-import { stageOf, nodeLimit, solveErrWord } from './fea-model.js';
+import { qty } from './numfmt.js';
+import { rowPhase } from './runstatus.js';
+import { stageOf, nodeLimit, solveErrWord, dirSelectHtml } from './fea-model.js';
 import { $, esc } from './status.js';
+import { attachStep, stepProblem, stepTitle, dropTarget, dragHasFiles } from './step-attach.js';
+import { AI_NAME, AI_NAME_CAP } from './names.js';
 
 // the picker lists the materials.py library (GET /api/materials, the list list_materials serves), shown in GPa, MPa and g/cm^3
 // lib: the materials.py key a chip inserts (the same key the MCP and the setup resolve); Z: the layer strength of a printed material
@@ -22,19 +26,14 @@ const renderMatProps = () => {
   if (!m) { matProps.textContent = ''; return; }
   const isSI = !unitSel || unitSel.value === 'si';
   // a printed material's layer (Z) strength, the number the printed part is weakest in
-  const zTxt = m.Z == null ? '' : isSI ? ` · Z ${m.Z} MPa` : unitSel.value === 'ips' ? ` · Z ${Math.round(m.Z * 145.0377).toLocaleString('en-US')} psi` : ` · Z ${(m.Z * 0.1450377).toFixed(1)} ksi`;
+  // every number goes through qty (numfmt.js): 4 significant figures, no padding, the same as Details and the part page
+  const zTxt = m.Z == null ? '' : isSI ? ` · Z ${qty(m.Z)} MPa` : unitSel.value === 'ips' ? ` · Z ${qty(m.Z * 145.0377)} psi` : ` · Z ${qty(m.Z * 0.1450377)} ksi`;
   if (isSI) {
-    matProps.textContent = `E ${m.E} GPa · Yield ${m.Sy} MPa · ρ ${m.rho.toFixed(2)} g/cm³${zTxt}`;
+    matProps.textContent = `E ${qty(m.E * 1000)} MPa · Yield ${qty(m.Sy)} MPa · ρ ${qty(m.rho)} g/cm³${zTxt}`;
   } else if (unitSel.value === 'ips') {
-    const E_msi = (m.E * 0.1450377).toFixed(1);
-    const Sy_psi = Math.round(m.Sy * 145.0377).toLocaleString('en-US');
-    const rho_pci = (m.rho * 0.0361273).toFixed(3);
-    matProps.textContent = `E ${E_msi} Msi · Yield ${Sy_psi} psi · ρ ${rho_pci} lb/in³${zTxt}`;
+    matProps.textContent = `E ${qty(m.E * 1000 * 145.0377)} psi · Yield ${qty(m.Sy * 145.0377)} psi · ρ ${qty(m.rho * 0.0361273)} lb/in³${zTxt}`;
   } else {
-    const E_msi = (m.E * 0.1450377).toFixed(1);
-    const Sy_ksi = (m.Sy * 0.1450377).toFixed(1);
-    const rho_pci = (m.rho * 0.0361273).toFixed(3);
-    matProps.textContent = `E ${E_msi} Msi · Yield ${Sy_ksi} ksi · ρ ${rho_pci} lb/in³${zTxt}`;
+    matProps.textContent = `E ${qty(m.E * 1000 * 0.1450377)} ksi · Yield ${qty(m.Sy * 0.1450377)} ksi · ρ ${qty(m.rho * 0.0361273)} lb/in³${zTxt}`;
   }
 };
 
@@ -60,15 +59,26 @@ const PROCESSES = [
   '3D printed (DMLS metal)',
 ];
 const procInput = $('process');
-const procPresets = $('proc-presets');
-if (procPresets && procInput) {
-  procPresets.innerHTML = PROCESSES.map((p) => `<button type="button" class="preset-chip" data-proc="${esc(p)}">${esc(p)}</button>`).join('');
-  procPresets.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-proc]');
-    if (!b) return;
-    procInput.value = b.dataset.proc;
+const procSel = $('process_sel');
+const PROC_OTHER = '\u0000other';
+let syncProc = () => {};
+if (procSel && procInput) {
+  // one control: a list of the common processes plus "Other", which shows a text box for a process not listed
+  procSel.innerHTML = PROCESSES.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('') + `<option value="${PROC_OTHER}">Other (type it)</option>`;
+  syncProc = () => {
+    const v = procInput.value.trim().toLowerCase(), hit = PROCESSES.find((p) => p.toLowerCase() === v);
+    // an Other box that is open stays open while it is empty or being typed in
+    const other = procSel.value === PROC_OTHER && !hit ? true : !hit && v !== '';
+    procSel.value = other ? PROC_OTHER : hit || PROCESSES[0];
+    procInput.hidden = !other;
+  };
+  procInput.addEventListener('input', () => { if (procSel.value !== PROC_OTHER) syncProc(); });
+  procSel.addEventListener('change', () => {
+    if (procSel.value === PROC_OTHER) { procInput.value = ''; procInput.hidden = false; procInput.focus(); }
+    else { procInput.value = procSel.value; procInput.hidden = true; }
     procInput.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  syncProc();
 }
 
 if (unitSel) {
@@ -90,14 +100,15 @@ if (unitSel) {
 function forceUnit() { return !unitSel || unitSel.value === 'si' ? 'N' : 'lbf'; }
 // every row starts on "Pick direction": a direction is never chosen for the user
 // "Set later" is for a part with no model yet, whose axes the user cannot see; the brief then says the direction is open
-const LC_DIRS = [['', 'Pick direction'], ['?', 'Set later (no model yet)'], ['-Z', '−Z (down)'], ['+Z', '+Z (up)'], ['-X', '−X'], ['+X', '+X'], ['-Y', '−Y'], ['+Y', '+Y']];
+const LC_LEAD = [['', 'Pick direction'], ['?', 'Set later (no model yet)']];
 function addLoadRow() {
   const box = $('lc-rows'); if (!box) return;
   const n = box.children.length + 1, row = document.createElement('div');
   row.className = 'lc-row';
   row.innerHTML = `<input type="number" class="lc-f" min="0" step="any" inputmode="decimal" placeholder="e.g. 500" aria-label="Load ${n} force"><b class="lc-u" aria-hidden="true">${forceUnit()}</b>`
-    + `<select class="lc-dir" aria-label="Load ${n} direction">${LC_DIRS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>`
-    + `<button type="button" class="sm lc-del" aria-label="Remove load ${n}">Remove</button>`;
+    + dirSelectHtml(`class="lc-dir" aria-label="Load ${n} direction"`, '', LC_LEAD)
+    + `<button type="button" class="sm lc-del" aria-label="Remove load ${n}">Remove</button>`
+    + '<p class="err lc-err" role="alert"></p>';
   box.append(row);
   return row;
 }
@@ -107,7 +118,7 @@ function renumberLoadRows() {
     const n = i + 1;
     row.querySelector('.lc-f').setAttribute('aria-label', `Load ${n} force`);
     row.querySelector('.lc-dir').setAttribute('aria-label', `Load ${n} direction`);
-    row.querySelector('.lc-at').setAttribute('aria-label', `Load ${n} location`);
+    row.querySelector('.lc-at')?.setAttribute('aria-label', `Load ${n} location`);
     row.querySelector('.lc-del').setAttribute('aria-label', `Remove load ${n}`);
   });
 }
@@ -134,14 +145,14 @@ function loadCases() {
 }
 
 const GLABEL = {
-  brief: 'Brief', concepts: 'Concepts', cad: 'CAD', cad_review: 'CAD review', setup: 'FEA inputs',
+  brief: 'Requirements', concepts: 'Concepts', cad: 'CAD', cad_review: 'CAD review', setup: 'FEA inputs',
   analysis: 'Analysis', optimize: 'Optimize', report: 'Report', done: 'Done',
 };
 const gateLabel = (g) => GLABEL[g] || String(g ?? '');
 const STATE = { waiting: 'Waiting on you', running: 'Running', queued: 'Queued', done: 'Done', failed: 'Failed' };
 // a running part with no AI connected cannot move on: it is paused, not running
 const PAUSED = 'Paused · AI not connected';
-const PAUSED_TIP = 'Nothing runs until your AI connects through MCP and continues this part.';
+const PAUSED_TIP = 'Nothing runs until ' + AI_NAME + ' connects through MCP and continues this part.';
 // a step the agent finished on a part with no 3D model has nothing to solve yet: paused, as the part header reads it (part.js noModelDone)
 const PAUSED_NOMODEL = 'Paused · no 3D model';
 const stateLabel = (s) => STATE[s] || (String(s ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()));
@@ -158,27 +169,36 @@ const ago = (iso) => {
 };
 
 const GATES = ['brief', 'concepts', 'cad', 'cad_review', 'setup', 'analysis', 'optimize', 'report', 'done'];
+// the stage column's state of a part, ONE place: Done (the Done gate, nothing failed or out of date), bad (the Done gate with a failed or out-of-date result), early (finished before the last stage)
+const stageState = (p) => {
+  const done = p.gate === 'done' && !isBelow(p) && !isRerun(p) && !isSolveErr(p);
+  const bad = p.gate === 'done' && !done && isMine(p) && p.state !== 'queued' && p.state !== 'running';
+  return { done, bad, early: !done && matchF.complete(p) };
+};
 const stageHtml = (p, waiting) => {
   const i = Math.max(0, GATES.indexOf(p.gate));
   const n = i + 1;
-  const cur = waiting ? ' is-wait' : p.state === 'running' ? ' is-run' : '';
-  const done = p.gate === 'done';
-  const segs = GATES.map((g, k) => `<i class="${done || k < i ? 'is-done' : k === i ? 'is-cur' + cur : ''}"></i>`).join('');
-  const lbl = gateLabel(p.gate) + (done && p.state === 'failed' ? ' (results out of date)' : '');
-  return `<span class="stage${waiting ? ' is-waiting' : ''}"><span class="seg${done ? ' is-complete' : ''}" aria-hidden="true">${segs}</span><span class="stage-l" aria-hidden="true"><span class="stage-n">${n}/${GATES.length}</span> · ${esc(lbl)}</span><span class="sr-only">Stage ${n} of ${GATES.length}: ${esc(lbl)}</span></span>`;
+  const cur = waiting ? ' is-wait' : rowPhase(p) === 'running' ? ' is-run' : '';
+  // the Done gate is reached, but Done is the word only for a part the chip counts as finished: a failed or out-of-date check reads as that
+  const { done, bad, early } = stageState(p);
+  const segs = GATES.map((g, k) => `<i class="${early ? (k <= i ? 'is-fin' : '') : done || k < i ? 'is-done' : k === i ? 'is-cur' + cur : ''}"></i>`).join('');
+  const lbl = early ? `Done at ${gateLabel(p.gate)}` : bad ? rowWords(p) : gateLabel(p.gate);
+  const num = early ? '' : `<span class="stage-n">${n}/${GATES.length}</span> · `;
+  return `<span class="stage${waiting ? ' is-waiting' : ''}"><span class="seg${done ? ' is-complete' : ''}" aria-hidden="true">${segs}</span><span class="stage-l" aria-hidden="true">${num}${esc(lbl)}</span><span class="sr-only">${early ? `Finished at stage ${n} of ${GATES.length}: ${esc(gateLabel(p.gate))}, counted under Done` : `Stage ${n} of ${GATES.length}: ${esc(lbl)}`}</span></span>`;
 };
 // Pipeline band: how many parts sit at each gate; amber when one waits on you, accent when one runs.
 // the stage a part sits under in the pipeline and the gate filter: Done holds every Complete part (a "Done at X" part too),
 // and no finished part sits under a stage's current-stage dot. A part at the Done gate that is not Complete (Below SF, unverified,
 // re-run needed) still sits at Done: every part is in exactly one node, so the nodes add up to All
 // one meaning of Done everywhere: the Done chip's count (matchF.complete), so the pipeline's Done number and the chip agree
-const inGate = (p, g) => (g === 'done' ? matchF.complete(p) : (p.gate || 'brief') === g && !matchF.complete(p));
+const atDone = (p) => ['complete', 'unverified'].includes(chipOf(p)) || (p.gate || 'brief') === 'done';
+const inGate = (p, g) => (g === 'done' ? atDone(p) : (p.gate || 'brief') === g && !atDone(p));
 const pipeHtml = (parts) => GATES.map((g) => {
   const at = parts.filter((p) => inGate(p, g));
   // the Done node's count includes its unverified runs (Done · unverified, at the Done gate); the label says how many
   const unv = g === 'done' ? at.filter((p) => isUnver(p)).length : 0;
   const wait = at.some(isW);
-  const run = at.some((p) => isMine(p) && p.state === 'running');
+  const run = at.some((p) => isMine(p) && rowPhase(p) === 'running');
   const stl = at.filter((p) => isStalled(p)).length;
   const cls = wait ? ' is-wait' : stl ? ' is-stall' : run ? ' is-run' : g === 'done' && (at.length || unv) ? ' is-fin' : at.length ? ' is-on' : ' is-zero';
   // an empty stage shows no number and reads "empty", so six "0 parts" do not shout as loud as a stage that holds parts
@@ -189,28 +209,33 @@ const pipeHtml = (parts) => GATES.map((g) => {
 const solveWhy = new Map();
 // the time of a part's newest run start in its feed (a console solve's start, or an agent run's "read" line, as part.js isStart); '' if none
 // "Solving · 6 s of ~15 s": elapsed since the solve started (solve.json "at") against the server's estimate; live via refreshTimes
-const solveText = (at, est) => {
+const solveText = (at, est, word = 'Solving') => {
   const t = Date.parse(at || ''), e = Number(est) > 0 ? Math.round(Number(est)) : 0;
   const el = isNaN(t) ? 0 : Math.max(0, Math.round((Date.now() - t) / 1000));
-  return `Solving · ${el} s${e ? (el > e ? ` · longer than ~${e} s` : ` of ~${e} s`) : ''}`;
+  return `${word} · ${el} s${e && word === 'Solving' ? (el > e ? ` · longer than ~${e} s` : ` of ~${e} s`) : ''}`;
 };
 // Ids made with the New part form in this browser, so a part from elsewhere on the account is not a mystery.
 const MADE_KEY = 'loop-created';
 const madeHere = () => { try { return JSON.parse(localStorage.getItem(MADE_KEY)) || []; } catch { return []; } };
-// Only unstarted parts of your own say where they came from; later the stage tells the story.
-const originText = (p) => !isMine(p) || p.state !== 'new' ? ''
-  : p.by === 'mcp' ? 'added by your AI'
+// An example row always says what its tag means. Of your own parts only unstarted ones say where they came from; later the stage tells the story.
+const EXAMPLE_NOTE = 'came with Ratchet, not your work';
+const originText = (p) => !isMine(p) ? EXAMPLE_NOTE
+  : p.state !== 'new' ? ''
+  : p.by === 'mcp' ? 'added by ' + AI_NAME + ''
   : p.by !== 'user' ? ''
   : madeHere().includes(p.part) ? 'created in this browser' : 'created in another browser or device';
-const rowHtml = (p) => {
-  const q = p.open_questions;
-  // the same stalled test as the chip, the pipeline and refreshTimes: one clock per poll, so they never disagree
-  const stl = isStalled(p) ? stall('running', p.updated, clock) : null;
+// the part's status in words: the list row and the command palette read the same
+// an example row says what the example is, never a call to act (not Waiting, Paused or AI not connected): it ships finished or as a brief only
+// the words come from the same part state as the stage column (stageState): a row never says "brief only" beside a Done stage
+const exampleWords = (p) => { const s = stageState(p); return !(s.done || s.early || p.gate === 'done') ? 'Example · brief only' : isRerun(p) ? 'Example · changed, re-run needed' : 'Example · finished'; };
+const rowWords = (p, stl = isStalled(p) ? stall('running', p.updated, clock) : null) => {
   // the verdict, not a bare "Failed": below the required SF reads apart from a solve error; "Done" only at the last gate
   // a result whose own numbers disagree is not trusted: say re-run, not its SF
   // a queued run is underway: the verdict of the result it sets aside (Fail, Below SF, Re-run needed) is not its state (as the part header reads it)
   // an answer that sent the part back reads the part page's words first (status.js changeStatus, the server's change_gate)
-  const bt = isAns(p) && p.change_gate ? changeStatus(p.change_gate, gateLabel(p.change_gate))
+  // an example is never waiting on you or paused (the Waiting chip leaves it out): its row names what it ships
+  return !isMine(p) ? exampleWords(p)
+    : isAns(p) && p.change_gate ? changeStatus(p.change_gate, gateLabel(p.change_gate))
     : p.state === 'queued' ? stateLabel('queued')
     : p.needs_rerun && p.state !== 'running' ? (p.rerun_requested ? 'Re-run requested' : 'Re-run needed')
     // an unconverged mesh: the SF is not reliable, so the row never reads Pass or Fail beside it (server verdict_summary sets unproven)
@@ -220,29 +245,38 @@ const rowHtml = (p) => {
     // every fail reason, as list_parts and the report name them (mesh not converged and DFM, not DFM alone)
     : p.dfm_pass === false && p.state !== 'running' && !isAgentNext(p) ? `Fail (${p.res_pass === false && p.res_why ? `${p.res_why}; ` : ''}DFM${p.dfm_n ? `: ${p.dfm_n} ${p.dfm_n === 1 ? 'violation' : 'violations'}` : ''})`
     : p.res_pass === false && p.state !== 'running' && !isAgentNext(p) ? `Fail (${p.res_why || 'engine FAIL'})` // an unconverged or flagged run with no SF behind it is not Done
+    : isBelow(p) ? 'Fail'   // a margin the lines above do not name (fatigue, print layer, buckling) still fails: never Done
     : p.state === 'failed' && p.kept_prev ? 'Last run gave no result · earlier result kept'
     : p.state === 'failed' ? solveErrWord({ code: p.solve_code, limit: p.solve_limit })   // a node-limit refusal reads Run refused
     : p.state === 'done' && p.gate === 'done' && p.kept_prev ? 'Done · last rerun gave no result' // the part header's words
     : isNoModel(p) ? PAUSED_NOMODEL
     : isUnver(p) ? 'Done · unverified' // no SF, fatigue or checks behind the Pass: not green, not Complete
-    : isAgentNext(p) ? (aiOn ? 'Agent working' : PAUSED)
+    : isAgentNext(p) ? (aiOn ? `${AI_NAME_CAP} working` : PAUSED)
     : p.state === 'done' && p.gate !== 'done' ? `Done at ${gateLabel(p.gate)}`
-    : (p.state === 'running' || isNewWait(p)) && !aiOn ? PAUSED
+    : rowPhase(p) === 'starting' ? 'Starting' // pressed, the worker has not answered yet: never Running
+    : (p.state === 'running' || isNewWait(p)) && !isSolving(p) && !aiOn ? PAUSED
     : stl ? `Stalled · ${stl.age}`
-    : p.state === 'running' && p.solving ? 'Solving' // the time is filled in by refreshTimes, so the row signature stays put
+    : rowPhase(p) === 'queued' ? 'Queued' // waiting for the engine: the part page says Queued too
+    : isSolving(p) ? (p.solving === 'mesh' ? 'Building mesh' : 'Solving') // the time is filled in by refreshTimes, so the row signature stays put
     // "running" with no solver job queued or running is the agent at work, not a job (server job_status "agent")
-    : p.state === 'running' && p.agent ? 'Agent working'
+    : p.state === 'running' && p.agent ? `${AI_NAME_CAP} working`
     : stateLabel(p.state);
+};
+const rowHtml = (p) => {
+  const q = p.open_questions;
+  // the same stalled test as the chip, the pipeline and refreshTimes: one clock per poll, so they never disagree
+  const stl = isStalled(p) ? stall('running', p.updated, clock) : null;
+  const bt = rowWords(p, stl);
   // a console solve carries its start and the server's estimate (the part page's timer uses the same figure)
-  const solveData = p.state === 'running' && p.solving ? ` data-solve-at="${esc(p.updated || '')}" data-solve-est="${esc(p.estimate_s ?? '')}"` : p.state === 'running' && p.agent ? ' data-agent="1"' : '';
+  const solveData = rowPhase(p) === 'starting' ? ' data-starting="1"' : p.state === 'running' && p.solving ? ` data-solve-at="${esc(p.updated || '')}" data-solve-word="${rowPhase(p) === 'queued' ? 'Queued' : p.solving === 'mesh' ? 'Building mesh' : 'Solving'}" data-solve-est="${esc(p.estimate_s ?? '')}"` : p.state === 'running' && p.agent ? ' data-agent="1"' : '';
   const origin = originText(p);
-  const badge = !isMine(p)
-    ? `<span class="badge b-new">Example</span>`
-    : q
+  // the Status column always shows the part's state; an example is marked by a plain tag beside its name, not by a pill in this column
+  const exTag = isMine(p) ? '' : ` <span class="ex-tag" title="Example part that ${EXAMPLE_NOTE}">Example</span>`;
+  const badge = isW(p)
     ? `<span class="badge b-waiting">Waiting on you (${q})</span>`
     : isAns(p) && p.change_gate ? `<span class="badge b-answered">Changes requested · ${esc(gateLabel(p.change_gate))}${aiOn ? '' : ' · AI not connected'}</span>`
     : isAns(p) ? `<span class="badge b-answered">${ansText()}</span>`
-    : `<span class="badge ${stl ? 'b-stall' : isNoModel(p) ? 'b-nomodel' : isUnver(p) || /^Not proven/.test(bt) ? 'b-unverified' : /^(Below SF|Fail) \(/.test(bt) ? 'b-failed' : `b-${esc(p.state)}`}${bt === PAUSED ? ' b-paused' : ''}"${bt === PAUSED ? ` title="${PAUSED_TIP}"` : stl ? ` title="${esc(stl.title)}"` : /^Not proven/.test(bt) && p.sf != null ? ` title="Safety factor ${Number(p.sf).toFixed(2)} (estimate) is not proven until the mesh is refined"` : ''} data-step="${esc(gateLabel(p.gate))}"${solveData}>${esc(bt)}</span>`;
+    : `<span class="badge ${stl ? 'b-stall' : isNoModel(p) ? 'b-nomodel' : isUnver(p) || /^Not proven/.test(bt) ? 'b-unverified' : /^(Below SF|Fail) \(/.test(bt) ? 'b-failed' : `b-${!isMine(p) && p.state === 'waiting' ? 'idle' : esc(p.state)}`}${bt === PAUSED ? ' b-paused' : ''}"${bt === PAUSED ? ` title="${PAUSED_TIP}"` : stl ? ` title="${esc(stl.title)}"` : /^Not proven/.test(bt) && p.sf != null ? ` title="Safety factor ${Number(p.sf).toFixed(2)} (estimate) is not proven until the mesh is refined"` : ''} data-step="${esc(gateLabel(p.gate))}"${solveData}>${esc(bt)}</span>`;
   // Time text is filled in by refreshTimes() so the row signature ignores "ago" changes.
   // a solve error is dated by its run's start (the feed's "Run N · started" line), not the part's last update
   const when = p.state === 'failed' && p.runAt ? p.runAt : p.updated;
@@ -253,13 +287,13 @@ const rowHtml = (p) => {
   return `
       <li data-part="${esc(p.part)}"><a href="part.html?p=${encodeURIComponent(p.part)}">
         <span class="main">
-          <span class="name">${esc(p.title)}</span>
-          <span class="sub"><span class="pid">${esc(p.part)}</span>${p.archived ? ' · <span class="arch-tag">archived</span>' : ''}${origin ? ` · <span class="origin">${origin}</span>` : ''}</span>
+          <span class="name">${esc(p.title)}${exTag}</span>
+          <span class="sub" title="${esc(p.part)}${origin ? ` · ${esc(origin)}` : ''}"><span class="pid">${esc(p.part)}</span>${p.archived ? ' · <span class="arch-tag">archived</span>' : ''}${origin ? ` · <span class="origin">${origin}</span>` : ''}</span>
           ${isSolveErr(p) && solveWhy.get(p.part) ? `<span class="why">${esc(solveWhy.get(p.part))}</span>` : ''}
         </span>
         ${stageHtml(p, isW(p))}
         <span class="meta">${badge}</span>
-        <span class="upd-wrap">${upd}<span class="chev" aria-hidden="true">›</span></span>
+        <span class="upd-wrap">${upd}</span>
       </a>${canMake ? `<button type="button" class="sm make" data-make="${esc(p.part)}" aria-label="Get ${esc(p.title)} made">Get it made</button>` : '<span class="make"></span>'}<button type="button" class="copy-link" data-copy="${esc(p.part)}" aria-label="Copy link to ${esc(p.title)}" title="Copy link"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a2.5 2.5 0 0 0 3.5 0l2.5-2.5a2.5 2.5 0 0 0-3.5-3.5L8 4.5M9.5 6.5a2.5 2.5 0 0 0-3.5 0L3.5 9a2.5 2.5 0 0 0 3.5 3.5L8 11.5"/></svg></button>${p.archived ? `<button type="button" class="sm unarch" data-unarch="${esc(p.part)}" aria-label="Unarchive ${esc(p.title)}">Unarchive</button>` : `<button type="button" class="sm arch" data-arch="${esc(p.part)}" aria-label="Archive ${esc(p.title)}">Archive</button>`}</li>`;
 };
 
@@ -277,9 +311,11 @@ const evIcon = (m) => /waiting on|question|posted q|q-?\d/i.test(m) ? ICON.q
 const EMPTY_HTML = `<li class="empty-state">
         <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4 34 12v16L20 36 6 28V12z"/><path d="M6 12l14 8 14-8M20 20v16"/></svg>
         <p class="es-title">No parts yet</p>
-        <p class="es-sub">Create a part here, or ask your AI to start one. Its questions and results show up here. Start with New part; connecting an AI is optional.</p>
+        <p class="es-sub">Create a part here, or ask ${AI_NAME} to start one. Its questions and results show up here. Start with New part; connecting an AI is optional.</p>
         <button type="button" class="primary" id="emptynew">New part</button>
-        <button type="button" class="sm" id="emptyai">Set up your AI (optional)</button>
+        <button type="button" class="sm" id="emptyblock" title="Make a 100 × 30 × 10 mm block and open it, with no form to fill in">New block</button>
+        <button type="button" class="sm" id="emptystep">New part from a STEP file</button>
+        <button type="button" class="sm" id="emptyai">Set up ${AI_NAME} (optional)</button>
       </li>`;
 
 const refreshTimes = () => {
@@ -290,12 +326,12 @@ const refreshTimes = () => {
     // a running part with no update for 45 min is probably stuck: say so instead of a plain "Running"
     const b = t.closest('li')?.querySelector('.badge.b-running, .badge.b-stall');
     // a console solve runs without the AI; any other running step is paused while no AI is connected (paused, never stalled: stalled needs the AI)
-    if (b) { const paused = !aiOn && !b.dataset.solveAt, sl = aiOn ? stall('running', ts, clock) : null; b.classList.toggle('b-running', !sl); b.classList.toggle('b-stall', !!sl); b.classList.toggle('b-paused', paused); b.textContent = paused ? PAUSED : sl ? `Stalled · ${sl.age}` : b.dataset.solveAt ? solveText(b.dataset.solveAt, b.dataset.solveEst) : b.dataset.agent ? 'Agent working' : 'Running'; b.title = sl ? `${b.dataset.step ? `Stalled at ${b.dataset.step}. ` : ''}${sl.title}` : paused ? PAUSED_TIP : ''; // the Stage column already names the step
+    if (b) { const start = b.dataset.starting !== undefined, solving = b.dataset.solveAt !== undefined, paused = !aiOn && !solving && !start, sl = aiOn && !start ? stall('running', ts, clock, solving) : null; b.classList.toggle('b-running', !sl); b.classList.toggle('b-stall', !!sl); b.classList.toggle('b-paused', paused); b.textContent = start ? 'Starting' : paused ? PAUSED : sl ? `Stalled · ${sl.age}` : solving ? solveText(b.dataset.solveAt, b.dataset.solveEst, b.dataset.solveWord) : b.dataset.agent ? `${AI_NAME_CAP} working` : 'Running'; b.title = sl ? `${b.dataset.step ? `Stalled at ${b.dataset.step}. ` : ''}${sl.title}` : paused ? PAUSED_TIP : ''; // the Stage column already names the step
     }
   });
   // the stalled advice is said once, above the list, not under every stalled row (touch users still see it: it is visible text)
   const sn = $('stallnote'), nSt = document.querySelectorAll('#parts .badge.b-stall').length;
-  if (sn) { sn.hidden = !nSt; sn.textContent = nSt ? `${nSt === 1 ? '1 part has' : `${nSt} parts have`} stalled (no update for 45 min or more). Open ${nSt === 1 ? 'it' : 'each one'} and check its Feed; if your AI is silent, ask it to continue.` : ''; }
+  if (sn) { sn.hidden = !nSt; sn.textContent = nSt ? `${nSt === 1 ? '1 part has' : `${nSt} parts have`} stalled (no update for 45 min or more). Open ${nSt === 1 ? 'it' : 'each one'} and check its Feed; if ${AI_NAME} is silent, ask it to continue.` : ''; }
 };
 
 // New part card: open only when there are no parts, decided once on the first load and never overriding a user toggle.
@@ -312,11 +348,11 @@ const openNewPart = () => {
 $('newpartbtn')?.addEventListener('click', openNewPart);
 $('parts').addEventListener('click', (e) => {
   if (e.target.closest('#emptynew')) openNewPart();
+  if (e.target.closest('#emptystep')) $('stepquick').click();
+  if (e.target.closest('#emptyblock')) newBlock();
   if (e.target.closest('#emptyai')) { aiTouched = true; $('ai').open = true; $('ai').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 });
 $('ctanew')?.addEventListener('click', openNewPart);
-// "Draft open ↓" shows in the header while the New part form is open (CSS), and scrolls to and focuses the form
-$('draftopen')?.addEventListener('click', openNewPart);
 
 const parseTs = (s) => { const t = Date.parse(s || ''); return isNaN(t) ? 0 : t; };
 
@@ -330,52 +366,49 @@ const isW = (p) => isMine(p) && p.open_questions > 0;
 const isAns = (p) => isMine(p) && p.state === 'waiting' && !(p.open_questions > 0);
 // an answer reaches the agent only through a connected AI: with none, the row says it is waiting (aiOn is set by loadAi)
 let aiOn = false;
-const ansText = () => (aiOn ? 'Answered · agent continuing' : 'Answered · AI not connected');
+const ansText = () => (aiOn ? 'Answered · ' + AI_NAME + ' continuing' : 'Answered · AI not connected');
 // one clock per poll (set in loadParts), so the chip, the pipeline, the row pill and refreshTimes agree and do not flip between renders
 let clock = Date.now();
 // stalled = running with the AI connected and no update past the stall limit; its own chip.
 // Paused is the other side of the same test (no AI connected), so a part is never counted as both.
-const isStalled = (p) => isMine(p) && p.state === 'running' && !isW(p) && aiOn && !!stall('running', p.updated, clock);
+const isStalled = (p) => isMine(p) && p.state === 'running' && !isW(p) && aiOn && !!stall('running', p.updated, clock, isSolving(p));
 // Below SF: the server's verdict (sf_pass false) on a part that is not running. Solve error: failed without that verdict.
 // Re-run needed (the row's own verdict, before Below SF or Solve error): the results contradict themselves, so the SF is not trusted.
 const isRerun = (p) => !!p.needs_rerun && p.state !== 'running';
 // a failed DFM check (dfm_pass false) is a failed verdict too: it counts here, never as Done
-const isBelow = (p) => (p.sf_pass === false || p.dfm_pass === false || p.res_pass === false) && p.state !== 'running' && !isRerun(p) && !isAgentNext(p);
+const isBelow = (p) => (p.sf_pass === false || p.dfm_pass === false || p.res_pass === false || p.fat_pass === false || p.layer_pass === false || p.buckle_pass === false) && p.state !== 'running' && !isRerun(p) && !isAgentNext(p);
 const isSolveErr = (p) => p.state === 'failed' && !isBelow(p) && !isRerun(p);
 // a new part with no AI connected is as blocked as a paused one: it reads and counts as Paused
 const isNewWait = (p) => p.state === 'new' && !aiOn && !isW(p) && !isRerun(p) && !isBelow(p);
 // a done step with no 3D model (set in loadParts from the part's detail, the same test as part.js): paused, not Done
 const isNoModel = (p) => p.state === 'done' && p.gate !== 'done' && !!p.noModel && !isBelow(p) && !isRerun(p);
+// of the run bucket, the parts nothing is working on: no AI connected, or no 3D model. A queued solver job is engine work, never paused
+const isSolving = (p) => p.state === 'running' && !!p.solving;
+// Starting and Queued are told apart from Running by runstatus.js runPhase (rowPhase): the chips, counts, filters and row words all call it
+const isEngineWait = (p) => ['starting', 'queued'].includes(rowPhase(p));
+const isPaused = (p) => !isEngineWait(p) && !isSolving(p) && (!aiOn || isNoModel(p));
 // one matcher per status chip; the counts and the filter both use these
 // archived parts match only the Archived chip: every other chip, count, the pipeline and Recent activity leave them out
-// a console solve (running, solving set) is not Paused or Running: it stays in the Idle or Complete bucket its gate gives
+// a console solve (running, solving set) runs on this PC without the AI: it counts as Running, never as Paused or Idle
 // a queued job (waiting for the engine) counts as Running: it is underway, not Idle
 // a finished run whose agent has not moved the part on (server job_status "agent" on a done state) is the agent at work, not Complete
 const isAgentNext = (p) => p.state === 'done' && !!p.agent && p.gate !== 'done';
-const runBucket = (p) => ((['running', 'queued'].includes(p.state) && !p.solving) || isAgentNext(p) || isAns(p) || isNewWait(p) || isNoModel(p)) && !isW(p) && !isStalled(p);
+const runBucket = (p) => (['running', 'queued'].includes(p.state) || isAgentNext(p) || isAns(p) || isNewWait(p) || isNoModel(p)) && !isW(p) && !isStalled(p);
 // everything the other chips count, so Idle and Complete hold only the rest and the chips add up to All
 // a finished run with no safety factor, no fatigue and no checks (sfMissing, set in loadParts from the detail): its Pass is not backed, so not Complete
 const isUnver = (p) => p.state === 'done' && !!p.noSf && !isBelow(p) && !isRerun(p) && !runBucket(p) && !isW(p);
 const elsewhere = (p) => runBucket(p) || isW(p) || isStalled(p) || isSolveErr(p) || isBelow(p) || isRerun(p) || isUnver(p);
-const matchF = {
-  all: () => true,
-  waiting: isW,
-  // an answered part, or a done step with no 3D model, waits for the agent like a running one (Paused with no AI), so the chips add up to All
-  running: runBucket,
-  stalled: isStalled,
-  solveerr: (p) => !isW(p) && isSolveErr(p),
-  belowsf: (p) => !isW(p) && isBelow(p),
-  rerun: (p) => !isW(p) && isRerun(p),
-  // shown in the Complete chip's count as "(+N unverified)", not added to it
-  unverified: (p) => !isW(p) && isUnver(p),
-  // "Done at X" (the agent finished the part at an earlier stage) is finished: it counts as Complete, never as Idle
-  idle: (p) => p.gate !== 'done' && p.state !== 'done' && !elsewhere(p),
-  // a failed latest solve is not complete: it counts under its own chip, so the chips add up to All
-  complete: (p) => (p.gate === 'done' || p.state === 'done') && !elsewhere(p),
-};
-// every chip but All counts only the user's own parts
-for (const k of Object.keys(matchF)) { const f = matchF[k]; matchF[k] = k === 'all' ? (p) => !p.archived && f(p) : (p) => !p.archived && isMine(p) && f(p); }
-matchF.archived = (p) => !!p.archived;
+// the one place that says which chip a row is under: every count, the filter, the pipeline and the row's own words call it.
+// A row is under exactly one chip (archived and examples first: they are never the user's own work), in the order the row's status reads.
+// "unverified" is not a chip of its own: its rows are shown beside the Done chip's count, and the Done filter does not keep them
+const chipOf = (p) => p.archived ? 'archived' : !isMine(p) ? 'example' : isW(p) ? 'waiting' : isEngineWait(p) ? 'queued' : isStalled(p) ? 'stalled'
+  : runBucket(p) ? (isPaused(p) ? 'paused' : 'running')
+  : isSolveErr(p) ? 'solveerr' : isBelow(p) ? 'belowsf' : isRerun(p) ? 'rerun' : isUnver(p) ? 'unverified'
+  : (p.gate === 'done' || p.state === 'done') ? 'complete' : 'idle';
+// an answered part, or a done step with no 3D model, waits for the agent: Running while it is being worked on, else Paused,
+// so each chip's name is true of every row under it and the chips add up to All
+const matchF = { all: (p) => !p.archived };
+for (const k of ['waiting', 'queued', 'running', 'paused', 'stalled', 'solveerr', 'belowsf', 'rerun', 'unverified', 'idle', 'complete', 'example', 'archived']) matchF[k] = (p) => chipOf(p) === k;
 const sortVal = { part: (p) => String(p.title || p.part).toLowerCase(), stage: (p) => Math.max(0, GATES.indexOf(p.gate)), updated: (p) => parseTs(p.updated) };
 const partUrl = (id) => new URL('part.html?p=' + encodeURIComponent(id), location.href).href;
 const filtEl = $('pfilter');
@@ -401,7 +434,7 @@ let nArch = 0;
 let filtIds = [];
 $('filtnote-ai').addEventListener('click', async () => {
   const txt = `Use the Ratchet connector. Call get_workflow, then continue ${filtIds.length > 1 ? 'these parts' : 'part'}: ${filtIds.join(', ')}.`;
-  try { await navigator.clipboard.writeText(txt); copied($('filtnote-ai')); toast(`Prompt for ${filtIds.length} part${filtIds.length > 1 ? 's' : ''} copied: paste it into your AI`, { kind: 'success' }); }
+  try { await navigator.clipboard.writeText(txt); copied($('filtnote-ai')); toast(`Prompt for ${filtIds.length} part${filtIds.length > 1 ? 's' : ''} copied: paste it into ${AI_NAME}`, { kind: 'success' }); }
   catch { toast('Copy failed: your browser blocked the clipboard', { kind: 'error' }); }
 });
 $('filtnote-all').addEventListener('click', () => { statusF = 'all'; renderParts(); document.querySelector('.chip[data-f="all"]')?.focus(); });
@@ -456,8 +489,8 @@ function renderParts() {
   $('filtnote').hidden = statusF === 'all' || !allParts.length || !v.length;
   $('filtnote-t').textContent = `Filtered: ${chipName}`;
   // batch hand-off: one prompt that names every part in this filtered view, for the user's own AI (archived parts are not handed over)
-  filtIds = statusF === 'archived' ? [] : v.map((p) => p.part);
-  $('filtnote-ai').hidden = !filtIds.length; $('filtnote-ai').textContent = `Copy AI prompt for these ${filtIds.length}`;
+  filtIds = statusF === 'archived' ? [] : v.filter(isMine).map((p) => p.part);
+  $('filtnote-ai').hidden = !filtIds.length; $('filtnote-ai').textContent = filtIds.length === 1 ? 'Copy AI prompt for this part' : `Copy AI prompt for these ${filtIds.length} parts`;
   fadeChips();
   savePrefs();
 }
@@ -544,7 +577,7 @@ shortcuts([
   { keys: '?', label: 'Show keyboard shortcuts', group: 'General' },
 ]);
 palette(() => [
-  ...allParts.map((p) => ({ label: p.title || p.part, hint: `${p.part} · ${!isMine(p) ? 'Example' : isW(p) ? 'Waiting on you' : isAns(p) && p.change_gate ? `Changes requested · ${gateLabel(p.change_gate)}` : isAns(p) ? ansText() : stateLabel(p.state)}`, group: 'Parts', run: () => openPart(p.part) })),
+  ...allParts.map((p) => ({ label: p.title || p.part, hint: `${p.part} · ${!isMine(p) ? 'Example' : isW(p) ? 'Waiting on you' : isAns(p) && p.change_gate ? `Changes requested · ${gateLabel(p.change_gate)}` : isAns(p) ? ansText() : rowWords(p)}`, group: 'Parts', run: () => openPart(p.part) })),
   { label: 'New part', group: 'Commands', run: openNewPart },
   { label: dense ? 'Comfortable rows' : 'Compact rows', group: 'Commands', run: toggleDense },
   // every status chip on the list is a command too (the hidden ones are left out)
@@ -582,8 +615,8 @@ async function loadParts() {
       // plain words and a next step: no mesher program names; a self-intersecting surface is a face that crosses itself, fixed in CAD
       const raw = (m.includes('[mesh]') ? m.split('[mesh]')[1] : m).split('|')[0].replace(/\bgmsh\s*/gi, '').trim(), face = raw.match(/surface (\d+) self-intersects/i)?.[1];
       const lim = nodeLimit({ code: p.solve_code, limit: p.solve_limit });   // a mesh-size choice, not a mesher or CAD fault (the part page's words)
-      const why = !raw ? '' : lim ? `${lim.short} · Next: ${lim.next[0].toLowerCase()}${lim.next.slice(1).replace(/\.$/, '')}` : face ? `Mesher: face ${face} crosses itself · Next: ask your AI to fix face ${face} in CAD`
-        : `${m.includes('[mesh]') ? 'Mesher: ' : ''}${raw} · Next: open the part and copy the failure for your AI`;
+      const why = !raw ? '' : lim ? `${lim.short} · Next: ${lim.next[0].toLowerCase()}${lim.next.slice(1).replace(/\.$/, '')}` : face ? `Mesher: face ${face} crosses itself · Next: ask ${AI_NAME} to fix face ${face} in CAD`
+        : `${m.includes('[mesh]') ? 'Mesher: ' : ''}${raw} · Next: open the part and copy the failure for ${AI_NAME}`;
       if (why) solveWhy.set(p.part, why); else solveWhy.delete(p.part);
     });
     // a done step on a part with no 3D model (no props, no faces, no frame: part.js noModelDone) reads Paused; no_model comes from the server
@@ -616,7 +649,6 @@ async function loadParts() {
     for (const c of document.querySelectorAll('#stats .chip')) {
       const n = all.filter(matchF[c.dataset.f]).length, sn = c.querySelector('.stat-n');
       sn.textContent = n; sn.classList.toggle('is-zero', !n);
-      if (c.dataset.f === 'running') c.firstElementChild.textContent = aiOn ? 'Running' : 'Paused';
       // unverified runs (no SF, fatigue or checks) are not Complete: the count stays, and the chip shows how many sit beside it
       if (c.dataset.f === 'complete') {
         const u = all.filter(matchF.unverified).length;
@@ -634,12 +666,17 @@ async function loadParts() {
         c.setAttribute('aria-label', `Below safety factor or DFM check: ${sn.textContent}. ${tip}`);
       }
     }
+    $('f-example').hidden = !parts.some(matchF.example) && statusF !== 'example';
+    $('f-queued').hidden = !parts.some(matchF.queued) && statusF !== 'queued';
+    $('f-paused').hidden = !parts.some(matchF.paused) && statusF !== 'paused';
     const nst = parts.filter(matchF.stalled).length;
     $('f-stall').hidden = !nst && statusF !== 'stalled';
     $('ai-stall').hidden = !nst;
-    const ph = pipeHtml(parts);
+    // the pipeline counts the same parts the status chips do (yours, not the examples), so no number disagrees with the chips
+    const mine = parts.filter(isMine);
+    const ph = pipeHtml(mine);
     if ($('pipe').dataset.sig !== ph) { $('pipe').innerHTML = ph; $('pipe').dataset.sig = ph; }
-    $('band').hidden = parts.length === 0;
+    $('band').hidden = mine.length === 0;
     $('stats').hidden = all.length === 0;   // no parts: zero counts and an empty pipeline say nothing
     $('home').classList.toggle('few', parts.length < 3);
     // the banner names every part the Waiting chip counts: the first one big, the others as links
@@ -685,6 +722,8 @@ const ansMsg = (q) => q.answer.answer === 'change' ? `You requested changes on $
 // one Approve, one line: the Feed's approval line is the same answer, so humanMsg drops it (see humanMsg)
 // engine plumbing never reaches the feed: [mesh]/[fine] tags and raw coordinate triples are dropped from any line
 const plain = (s) => s.replace(/\s*\[[a-z]+\]\s*/gi, ' ').replace(/\[?-?\d+\.\d+,\s*-?\d+\.\d+,\s*-?\d+\.\d+\]?/g, '').replace(/\s{2,}/g, ' ').trim();
+// an example came with Ratchet: nobody here did what its log says, so its lines drop the "You" subject ("You approved X" reads "Approved X")
+const actorWords = (p, s) => (isMine(p) ? s : s.replace(/^You (?=\S)/, '').replace(/^./, (c) => c.toUpperCase()));
 const humanMsg = (l, p) => {
   const m = l.msg || '';
   if (/^You (answered|requested changes on|approved) /.test(m)) return null; // the answer row says it, with its gate
@@ -692,6 +731,7 @@ const humanMsg = (l, p) => {
   if (/^solve finished/i.test(m)) return `Solve finished${p.sf != null ? `: SF ${Number(p.sf).toFixed(2)}${p.sf_pass == null || p.unproven || p.needs_rerun || isUnver(p) ? '' : p.sf_pass === false || p.dfm_pass === false || p.res_pass === false ? ', fail' : ', pass'}` : ''}`;
   if (/^solve stopped/i.test(m)) return 'You stopped the solve';
   if (/^Setup saved from the console/.test(m)) return 'You saved the setup';
+  if (/^mesh build started from the console/i.test(m)) return 'You started a mesh build';
   if (/^solve started from the console/i.test(m)) return 'You started a solve';
   if (/^Solver or mesher failed/i.test(m)) return 'Solve failed in the mesher: change the geometry or mesh settings';
   if (/^Results do not match/i.test(m)) return 'Solve finished, but its results did not match the setup: not used';
@@ -726,7 +766,7 @@ async function loadActivity(parts) {
     }));
     // newest first across all parts; the same message twice on one part shows once, and one part shows at most 2 events
     const seen = new Set(), per = new Map();
-    const rows = logs.flat().filter((l) => l.msg).sort((a, b) => parseTs(b.t) - parseTs(a.t)).filter((l) => {
+    const rows = logs.flat().filter((l) => l.msg).map((l) => ({ ...l, msg: actorWords(l.p, l.msg) })).sort((a, b) => parseTs(b.t) - parseTs(a.t)).filter((l) => {
       const k = `${l.p.part}|${l.msg}`, n = per.get(l.p.part) || 0;
       if (seen.has(k) || n >= 2) return false;
       seen.add(k); per.set(l.p.part, n + 1); return true;
@@ -752,6 +792,11 @@ pollId = setInterval(loadParts, 10000);
 // a running console solve's row counts up each second; refreshTimes fills only rows that carry a solve
 setInterval(() => { if (document.querySelector('#parts .badge[data-solve-at]')) refreshTimes(); }, 1000);
 
+// a command to copy wraps only between its arguments (a hyphen is no break point); one longer than the line still wraps
+const setCmd = (el, text) => {
+  el.innerHTML = (String(text).match(/(?:"[^"]*"|[^\s"])+|\s+|"/g) || []).map((t) => (/^\s/.test(t) ? t : `<span class="arg">${esc(t)}</span>`)).join('');
+};
+for (const id of ['ai-cmd-claude', 'ai-cmd-codex']) setCmd($(id), $(id).textContent);
 // Your AI: server URL and the time of the AI's last MCP request; the card starts open until the AI has called once
 let aiTouched = false;
 $('ai').querySelector('summary').addEventListener('click', () => { aiTouched = true; });
@@ -767,13 +812,13 @@ async function loadAi() {
     const r = await fetch('/api/ai', { signal: AbortSignal.timeout(10000) });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json();
-    $('ai-cmd-desktop').textContent = j.stdio_cmd || '…'; // the stdio command with this app's real folder
+    setCmd($('ai-cmd-desktop'), j.stdio_cmd || '…'); // the stdio command with this app's real folder
     // the server records each MCP request; no request yet means the connector has not been added or used
     $('ai-seen').textContent = !j.url ? 'Optional' : j.last_request ? `Connected · last request ${ago(j.last_request)}` : 'Not connected yet';
     // the home rows say "waiting for your AI" until a request arrives: redraw them when that changes
     const was = aiOn; aiOn = !!j.last_request;
     if (was !== aiOn && allParts.length) renderParts();
-    $('ai-seen').title = j.last_request ? new Date(j.last_request).toLocaleString() : j.url ? 'No request from your AI has arrived yet. The console works without one.' : '';
+    $('ai-seen').title = j.last_request ? new Date(j.last_request).toLocaleString() : j.url ? 'No request from ' + AI_NAME + ' has arrived yet. The console works without one.' : '';
     if (!aiTouched) $('ai').open = !!j.url && !j.last_request;
   } catch { $('ai-seen').textContent = 'Status unavailable'; }
 }
@@ -781,7 +826,7 @@ loadAi();
 setInterval(loadAi, 60000);
 $('ai').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-copy-el]'); if (!b) return;
-  try { await navigator.clipboard.writeText($(b.dataset.copyEl).textContent); copied(b); }
+  try { await navigator.clipboard.writeText($(b.dataset.copyEl).textContent); copied(b); toast('Copied to the clipboard', { kind: 'success' }); }
   catch { toast('Could not copy', { kind: 'error' }); }
 });
 // AI tool tabs: one command pane per tool
@@ -811,12 +856,15 @@ $('intake').addEventListener('submit', async (ev) => {
     if (ans.length) fd.set('analyses', ans.join(','));
     fd.set('load_cases', loadCases().text || '');
     // Block by size: the server builds the model from the three sizes instead of an uploaded file
-    if (modelSrc.value === 'block') { fd.delete('part_model'); fd.set('block', ['blk_l', 'blk_w', 'blk_t'].map((id) => $(id).value).join(',')); }
+    if (modelSrc.value !== 'file') fd.delete('part_model');
+    if (modelSrc.value === 'block') { fd.set('block', ['blk_l', 'blk_w', 'blk_t'].map((id) => $(id).value).join(',')); }
     // DFM lengths are typed in the selected unit; the server stores mm
     if (unitSel && unitSel.value !== 'si') for (const k of ['dfm_inside_corner_r_mm', 'dfm_min_wall_mm', 'dfm_min_hole_d_mm']) { const v = fd.get(k); if (v !== null && v !== '') fd.set(k, String(+v * 25.4)); }
     const r = await fetch('/api/parts', { method: 'POST', body: fd });
     const j = await r.json().catch(() => ({}));
-    if (r.status === 201) { draftLost = false; try { localStorage.setItem(MADE_KEY, JSON.stringify([...madeHere(), j.part].slice(-200))); localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ } location.href = 'part.html?p=' + encodeURIComponent(j.part); return; }
+    if (r.status === 201) { draftLost = false; try { localStorage.setItem(MADE_KEY, JSON.stringify([...madeHere(), j.part].slice(-200))); localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ }
+      statusF = 'all'; gateF = ''; filtEl.value = ''; renderParts();   // no filter left on may hide the new part on the way back
+      location.href = 'part.html?p=' + encodeURIComponent(j.part); return; }
     const errs = j.errors || { _: j.error || 'Couldn’t create the part (error ' + r.status + '). Your input is kept; try again.' };
     let first = null;
     for (const [k, v] of Object.entries(errs)) {
@@ -833,7 +881,7 @@ $('intake').addEventListener('submit', async (ev) => {
       const old = partEl.value, [, stem, num] = old.match(/^(.*?)(?:-(\d+))?$/);
       const tail = '-' + (+(num || 1) + 1);
       partEl.value = stem.slice(0, 41 - tail.length) + tail;
-      partEdited = true;
+      partEdited = true; syncPartHint();
       saveDraft();
       $('e-part').textContent = `Part not created: the id “${old}” is already taken. Changed it to “${partEl.value}”; press Create part again, or type another id.`;
     }
@@ -860,11 +908,13 @@ const partEl = $('part');
 const PART_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const PART_MSG = 'Use 2–41 characters: lowercase letters, digits, hyphens; start with a letter or digit.';
 let partEdited = false;
+// the helper says what the id does now: it follows the Title until the user types in it
+const syncPartHint = () => { const h = $('h-part'); if (h) h.textContent = partEdited ? 'You set this id. It no longer follows Title. Clear it to follow Title again.' : 'Follows Title until you edit it. Lowercase letters, digits and hyphens, 2–41 characters.'; };
 const checkPart = () => {
   const bad = partEl.value !== '' && !PART_RE.test(partEl.value);
   setErr(partEl, bad ? PART_MSG : '');
 };
-const slug = (s) => s.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]+/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 41).replace(/-+$/, '');
+const slug = (s) => s.trim().toLowerCase().replace(/×/g, 'x').replace(/\s+/g, '-').replace(/[^a-z0-9-]+/g, '').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 41).replace(/-+$/, '');
 
 // Client-side checks before POST: Title, Part id and Objective. Focuses the first invalid field.
 const setErr = (input, msg) => {
@@ -874,49 +924,71 @@ const setErr = (input, msg) => {
 };
 // focus, then centre: plain focus() can leave the field or its label under the sticky header
 const showField = (el) => { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); };
-const validate = () => {
-  // an empty id follows the Title even if no input event did it; with no Title yet, only the Title is asked for
-  if (!partEl.value) partEl.value = slug($('title').value);
+// What is wrong with the form NOW, from the current field values and nothing else: [{ el, msg, label }]. validate shows it; refreshFooter re-reads it on every change.
+const formIssues = () => {
   // the part model: a STEP file, or the three block sizes (checked here, not by setErr, since the sizes have no error line)
-  const blk = modelSrc.value === 'block';
-  const modelMsg = blk
+  const blk = modelSrc.value === 'block', none = modelSrc.value === 'none';
+  const modelMsg = none ? ''
+    : blk
     ? (['blk_l', 'blk_w', 'blk_t'].every((id) => +$(id).value >= 0.5 && +$(id).value <= 2000) ? '' : 'Enter three sizes from 0.5 to 2000 mm.')
-    : (partModel.files.length ? '' : 'Choose a STEP file, or pick “make a block by size”.');
-  const modelEl = blk ? $('blk_l') : partModel;
-  $('e-part_model').textContent = modelMsg;
-  if (modelMsg) modelEl.setAttribute('aria-invalid', 'true'); else modelEl.removeAttribute('aria-invalid');
-  let first = modelMsg ? modelEl : null;
-  const bad = modelMsg ? [blk ? 'Block size' : 'Part model'] : [];
+    : (partModel.files.length ? '' : 'Choose a STEP file, or pick Make a block by size or No model yet.');
+  const idMsg = !partEl.value ? ($('title').value.trim() ? 'Enter a part id.' : '') : PART_RE.test(partEl.value) ? '' : PART_MSG;
+  const out = [{ el: blk ? $('blk_l') : partModel, msg: modelMsg, label: blk ? 'Block size' : 'Part model', model: true }];
   const checks = [
     [$('title'), $('title').value.trim() ? '' : 'Enter a title.'],
-    [partEl, !partEl.value ? ($('title').value.trim() ? 'Enter a part id.' : '') : PART_RE.test(partEl.value) ? '' : PART_MSG],
+    [partEl, idMsg],
     [matInput, matInput.value.trim() ? '' : 'Enter a material (the default is 6061-T6).'],
     [procInput, procInput.value.trim() ? '' : 'Enter a process (the default is CNC milled).'],
     [$('objective'), $('objective').value.trim() ? '' : 'Enter an objective.'],
     [$('sf_required'), $('sf_required').value !== '' && !(+$('sf_required').value >= 1) ? 'Safety factor must be 1 or more (leave blank for the default 1.5).' : ''],
   ];
-  for (const [el, msg] of checks) {
-    setErr(el, msg);
-    if (!msg) continue;
-    first ||= el;
-    bad.push(el.labels[0].firstChild.textContent.trim());
-  }
+  for (const [el, msg] of checks) out.push({ el, msg, label: (el.labels?.[0] || procSel.labels[0]).firstChild.textContent.trim() });
   const lc = loadCases();
-  $('e-load_cases').textContent = lc.err || '';
+  if (lc.err) out.push({ el: lc.el, msg: lc.err, label: lc.el.getAttribute('aria-label'), lc: true });
+  return out.filter((x) => x.msg);
+};
+const formProblems = () => formIssues().map((x) => x.label);
+const validate = () => {
+  // an empty id follows the Title even if no input event did it; with no Title yet, only the Title is asked for
+  if (!partEl.value) partEl.value = slug($('title').value);
+  const issues = formIssues();
+  // every field shows its own message (or none) from the same list
+  const model = issues.find((x) => x.model);
+  $('e-part_model').textContent = model ? model.msg : '';
+  for (const el of [partModel, $('blk_l')]) el.removeAttribute('aria-invalid');
+  if (model) model.el.setAttribute('aria-invalid', 'true');
+  for (const el of [$('title'), partEl, matInput, procInput, $('objective'), $('sf_required')]) setErr(el, issues.find((x) => x.el === el)?.msg || '');
+  // the message sits in the row of the field it is about (force or direction), not at the end of the group
+  document.querySelectorAll('#lc-rows .lc-err').forEach((x) => (x.textContent = ''));
+  $('e-load_cases').textContent = '';
   document.querySelectorAll('#lc-rows [aria-invalid]').forEach((x) => x.removeAttribute('aria-invalid'));
-  if (lc.err) { lc.el.setAttribute('aria-invalid', 'true'); first ||= lc.el; bad.push(lc.el.getAttribute('aria-label')); }
+  const lc = issues.find((x) => x.lc);
+  if (lc) { lc.el.closest('.lc-row').querySelector('.lc-err').textContent = lc.msg; lc.el.setAttribute('aria-invalid', 'true'); }
+  const first = issues[0]?.el;
   if (first) {
-    $('e-_').textContent = `Part not created. Fix: ${bad.join(', ')}.`; // repeated next to the Create button
+    footerBad = true;
+    $('e-_').textContent = footerText(issues.map((x) => x.label)); // repeated next to the Create button
     showField(first);
   }
   return !first;
 };
+// the footer line is computed from the fields as they are now: after each change it lists what is still wrong, or goes
+const footerText = (bad) => `Part not created. Fix: ${bad.join(', ')}.`;
+let footerBad = false;
+const refreshFooter = () => {
+  if (!footerBad) return;
+  const bad = formProblems();
+  if (bad.length) $('e-_').textContent = footerText(bad);
+  else { footerBad = false; $('e-_').textContent = ''; }
+};
 
 $('intake').addEventListener('input', (ev) => {
   clearError(ev);
+  queueMicrotask(refreshFooter);
   if (ev.target === partEl) { partEdited = partEl.value !== ''; checkPart(); } // emptied: follow the Title again
+  syncPartHint();
 });
-$('intake').addEventListener('change', clearError);
+$('intake').addEventListener('change', (ev) => { clearError(ev); queueMicrotask(refreshFooter); });
 $('title').addEventListener('input', () => {
   if (partEdited) return;
   partEl.value = slug($('title').value);
@@ -937,10 +1009,19 @@ const fileBox = (input) => {
   const ch = document.createElement('button'); ch.type = 'button'; ch.className = 'sm'; ch.textContent = 'Change file'; ch.setAttribute('aria-label', `Change file, now ${name}`);
   ch.addEventListener('click', () => input.click());
   box.append(n, ch, rm);
+  if (input.id === 'mating_parts') {
+    // said at the moment of attaching: a mating part's material is assumed, not asked
+    const p = document.createElement('p'); p.className = 'hint np-mat';
+    p.textContent = `Material: starts as the part’s (${matInput.selectedOptions[0]?.textContent || matInput.value}). To change one, open Materials on the part page and click its row.`;
+    box.append(p);
+  }
 };
+matInput?.addEventListener('change', () => fileBox($('mating_parts')));
 document.querySelectorAll('#intake input[type=file]').forEach((f) => f.addEventListener('change', () => fileBox(f)));
 // Part model: upload a STEP file, or Block by size (three sizes; the title and objective default to it, so one Create click makes the part and its model)
-const modelSrc = $('model_src'), partModel = $('part_model'), blockBox = $('block-size');
+const srcRadios = [...document.querySelectorAll('input[name="model_src"]')];
+const modelSrc = { get value() { return srcRadios.find((r) => r.checked)?.value || 'file'; } };
+const partModel = $('part_model'), blockBox = $('block-size');
 let autoBlockTitle = '';
 const blockName = () => `Block ${$('blk_l').value}×${$('blk_w').value}×${$('blk_t').value}`;
 const syncBlockTitle = () => {
@@ -951,20 +1032,48 @@ const syncBlockTitle = () => {
 };
 const syncModel = () => {
   const blk = modelSrc.value === 'block';
-  partModel.hidden = blk; $('part_model-file').hidden = blk;
-  blockBox.hidden = !blk;
+  const file = modelSrc.value === 'file';
+  partModel.hidden = !file; $('part_model-file').hidden = !file;
+  blockBox.hidden = !blk; $('h-nomodel').hidden = modelSrc.value !== 'none';
   if (blk) { syncBlockTitle(); if (!$('objective').value.trim()) $('objective').value = 'Minimum mass'; }
 };
-modelSrc.addEventListener('change', syncModel);
+srcRadios.forEach((r) => r.addEventListener('change', syncModel));
 // a STEP file names the part: its file name (without the extension) fills the Title while the Title is empty or still holds the last file's name; Part id follows the Title as before
 let autoStepTitle = '';
 partModel.addEventListener('change', () => {
   const f = partModel.files[0]; if (!f) return;
+  const bad = stepProblem(f);
+  $('e-part_model').textContent = bad; if (bad) partModel.setAttribute('aria-invalid', 'true'); else partModel.removeAttribute('aria-invalid');
   const t = $('title');
-  if (t.value.trim() && t.value !== autoStepTitle) return;
-  t.value = autoStepTitle = f.name.replace(/\.(step|stp)$/i, '');
+  if (bad || (t.value.trim() && t.value !== autoStepTitle)) return;
+  t.value = autoStepTitle = stepTitle(f.name);
   t.dispatchEvent(new Event('input', { bubbles: true }));
 });
+// a STEP file dropped on the Parts page, or chosen with "New part from a STEP file", opens the New part form with the file attached
+const attachToForm = (file) => {
+  openNewPart();
+  $('src-file').checked = true; syncModel();
+  const ok = attachStep(file, {
+    input: partModel,
+    setError: (m) => { $('e-part_model').textContent = m; if (m) partModel.setAttribute('aria-invalid', 'true'); else partModel.removeAttribute('aria-invalid'); },
+    fire: (el, type) => el.dispatchEvent(new Event(type, { bubbles: true })),
+    makeList: (f) => { const dt = new DataTransfer(); dt.items.add(f); return dt.files; },
+  });
+  if (!ok) { partModel.scrollIntoView({ block: 'center' }); return; }
+  createNow();
+};
+// The form has everything it needs (a STEP file named the part, the other fields hold their defaults): create the part with no confirm click.
+// Anything still missing keeps the form open with its own errors, so nothing is created blind.
+const createNow = () => { $('intake').requestSubmit(); };
+// "New block": the block by its sizes (the form's own, 100 x 30 x 10 until changed), made at once
+const newBlock = () => { openNewPart(); $('src-block').checked = true; syncModel(); createNow(); };
+document.addEventListener('dragover', (e) => { if (dragHasFiles(e.dataTransfer) && !e.target.closest?.('input[type=file]')) e.preventDefault(); });
+document.addEventListener('drop', (e) => { const f = dropTarget(e); if (!f) return; e.preventDefault(); attachToForm(f); });
+const quick = $('stepquick');
+const pickQuick = () => { const f = quick.files[0]; quick.value = ''; if (f) attachToForm(f); };
+quick.addEventListener('change', pickQuick);
+$('stepbtn')?.addEventListener('click', () => quick.click());
+$('blockbtn')?.addEventListener('click', newBlock);
 blockBox.addEventListener('input', () => { if (modelSrc.value === 'block') syncBlockTitle(); });
 syncModel();
 const symKind = $('sym_kind'), symDetail = $('sym-detail'), symNWrap = $('sym-n-wrap');
@@ -1012,14 +1121,14 @@ $('lc-rows')?.addEventListener('click', (e) => { if (e.target.closest('.lc-del')
     for (const [f, dir] of d.l) { const r = addLoadRow(); r.querySelector('.lc-f').value = f || ''; r.querySelector('.lc-dir').value = dir || ''; }
   }
   if ($('title').value) partEdited = partEl.value !== '' && partEl.value !== slug($('title').value);
-  syncModel();
+  syncModel(); syncProc(); syncPartHint();
   syncSymUI();
   $('draftnote').hidden = false;
   newpartTouched = true; newpart.open = true;
 })();
 $('draftclear')?.addEventListener('click', () => {
-  $('intake').reset(); document.querySelectorAll('#intake input[type=file]').forEach(fileBox); syncModel();
-  $('lc-rows').innerHTML = ''; addLoadRow(); partEdited = false; syncSymUI();
+  $('intake').reset(); document.querySelectorAll('#intake input[type=file]').forEach(fileBox); syncModel(); syncProc();
+  $('lc-rows').innerHTML = ''; addLoadRow(); partEdited = false; syncPartHint(); syncSymUI();
   draftLost = false; try { localStorage.removeItem(DRAFT_KEY); } catch { /* storage blocked */ }
   $('draftnote').hidden = true; $('title').focus();
 });

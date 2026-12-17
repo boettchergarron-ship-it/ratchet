@@ -1,3 +1,1 @@
-{"t": "2026-11-28T10:40:00", "step": "analysis", "msg": "Fine converged, SF 2.41"}
-{"t": "2026-11-28T11:15:00", "step": "optimize", "msg": "Size sweep: 9 designs"}
-{"t": "2026-11-28T12:05:00", "step": "optimize", "msg": "Design 6 of 9: 312 g, SF 1.71"}
+{"t": "2026-11-28T10:40:00", "step": "brief", "msg": "Example brief saved. No model, setup or results ship with this example."}

@@ -47,7 +47,7 @@ if np is not None:
     check("F3: top point is visible", not pics._hidden(Va, Ta, po, basis, np.array([5.0, 5, 10])))
     import matplotlib.pyplot as plt
     titles, real = [], plt.close
-    pics.plt.close = lambda fig: titles.append(fig._suptitle.get_text())
+    pics.plt.close = lambda fig: titles.append(fig.texts[-1].get_text())   # W4: the circled-spot note is the caption under the picture; the title is one short line
     try:
         out = tempfile.mkdtemp(prefix="r21-")
         pics.render(vz, "sf", os.path.join(out, "sf.png"), sh)

@@ -2,6 +2,7 @@
 Usage: python frame.py <part_dir> [check]   Exit: 0 pass, 1 a criterion failed, 2 tool failure, 5 invalid setup (check: prints OK or the ERROR lines, writes nothing).
 Axial + torsion + bending in two planes, no shear deformation (exact for nodal loads on prismatic members within beam theory). Units mm, N, MPa, tonne/mm3."""
 import sys, os, json, datetime
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from contract import splice_report

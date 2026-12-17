@@ -24,6 +24,7 @@ RESTART_EXIT = 75  # the console exits with this after an update it applied (con
 
 
 sys.path.insert(0, str(APP))
+import oskit  # first: the environment's DLL folders go on PATH for this launcher and every child it starts (oskit.fix_dll_path)
 from contract import load_env_file  # one .env reader for every program (contract.py also applies it at import)
 
 

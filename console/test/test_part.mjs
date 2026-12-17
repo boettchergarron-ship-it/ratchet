@@ -1,9 +1,12 @@
+import { materialDiff, materialDisplay } from '../static/fea-model.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+// the source with the AI helper's name constants (static/names.js) written out, so pins read the words
+const readSrc = (u, e) => readFileSync(u, e).replace(/\$\{AI_NAME_CAP\}|' \+ AI_NAME_CAP \+ '/g, 'Your AI').replace(/\$\{AI_NAME\}|' \+ AI_NAME \+ '/g, 'your AI');
 import { newestAnswerId, seqOf, stepFailed } from '../static/fea-model.js';
 
 // part.js is DOM-bound, so the pure readout helper is cut out of its source and run here.
-const src = readFileSync(new URL('./part.js', new URL('../static/', import.meta.url)), 'utf8');
+const src = readSrc(new URL('./part.js', new URL('../static/', import.meta.url)), 'utf8');
 const line = src.split('\n').find((l) => l.startsWith('const fmtSf = '));
 assert.ok(line, 'fmtSf definition found');
 const fmt = (v) => String(v);
@@ -23,11 +26,11 @@ assert.equal(fmtSf(null), 'n/a');
   const start = src.indexOf('const PROC_WORD');
   const end = src.indexOf('// what Approve locks in');
   assert.ok(start > 0 && end > start, 'brief helpers found');
-  const briefLine = new Function('fmt', 'lastSetup', `${src.slice(start, end)}; return briefLine;`)(fmt, { material: { name: '7075-T6 (library, yield 503 MPa)' } });
+  const briefLine = new Function('fmt', 'materialDiff', 'lastMatKeys', 'lastSetup', 'FM', `${src.slice(start, end)}; return briefLine;`)(fmt, materialDiff, null, { material: { name: '7075-T6 (library, yield 503 MPa)' } }, { materialDisplay });
   assert.equal(briefLine({ process: 'mill', sf_required: 2 }, false), '7075-T6 (library, yield 503 MPa) · CNC milled · SF ≥ 2');
-  const none = new Function('fmt', 'lastSetup', `${src.slice(start, end)}; return briefLine;`)(fmt, null);
+  const none = new Function('fmt', 'materialDiff', 'lastMatKeys', 'lastSetup', 'FM', `${src.slice(start, end)}; return briefLine;`)(fmt, materialDiff, null, null, { materialDisplay });
   assert.doesNotMatch(none({ process: 'mill' }, false), /not set/);
-  assert.equal(none({ material: '6061-T6' }, false), '6061-T6');
+  assert.equal(none({ material: '6061-T6' }, false), 'Aluminum 6061-T6');   // R19d: one display name of a material
 }
 
 // r7 F2: the convergence table converts a probe by its field in setup.probes ("umax" is a displacement, so it shows in the length unit)
@@ -41,7 +44,7 @@ assert.equal(fmtSf(null), 'n/a');
   assert.equal(kind(null)('pad_uz'), 'len');
 }
 
-// F31: an option reads as the agent wrote it (no underscore-to-space relabelling)
+// F31: an option reads as your AI wrote it (no underscore-to-space relabelling)
 {
   const ol = src.split('\n').find((l) => l.startsWith('const OPT_LABEL = '));
   const ql = src.split('\n').find((l) => l.startsWith('const qLabel = '));
@@ -88,11 +91,11 @@ assert.doesNotMatch(src, /answer.*keepalive: true/, 'no console answer send: que
 assert.match(src, /window\.addEventListener\('beforeunload', \(e\) => \{ if \(!leaving && unsentWork\(\)\)/, 'unsent work warns before unload');
 
 // Brake 10: the legend cap at desktop widths leaves room for the stale strip (top up to 44px) and a 12px bottom gap
-const css = readFileSync(new URL('./part.css', new URL('../static/', import.meta.url)), 'utf8');
+const css = readSrc(new URL('./part.css', new URL('../static/', import.meta.url)), 'utf8');
 assert.match(css, /@media \(min-width: 1024px\) \{ body\.cad \.legend \{ max-height: calc\(100% - 56px\); overflow: auto; \} \}/, 'desktop legend cap');
 
 // r4 F26: a report Question without an Approve option does not say Approve finishes the part
-assert.match(src, /q\.step === 'report' && !q\.options\.includes\('approve'\) \? `your pick decides: accepting moves the agent on to \$\{esc\(GLABEL\[nx\]\)\} and the agent marks the part finished; a rerun or change sends it back to work`/, 'report question without approve names the pick');
+assert.match(src, /q\.step === 'report' && !q\.options\.includes\('approve'\) \? `your pick decides: accepting moves your AI on to \$\{esc\(GLABEL\[nx\]\)\} and your AI marks the part finished; a rerun or change sends it back to work`/, 'report question without approve names the pick');
 
 // r5 F15: the current step's Loop steps lead reads the same word as the Outline (lower-cased first letter, caps kept)
 assert.match(src, /if \(shown\(g\)\) \{ txt = shown\(g\); if \(i === cur\) curStateTxt = txt\.replace\(\/\^\.\/, \(c\) => c\.toLowerCase\(\)\);/, 'current step state text is lower-cased in the Loop steps lead');
@@ -103,7 +106,7 @@ assert.match(src, /Setup load differs from brief: \$\{esc\(loadDiff\)\}/, 'load 
 assert.match(src, /const sig = JSON\.stringify\(\[brief \|\| null, matDiff, loadDiff, lastSetup\?\.material \|\| null\]\);/, 'brief signature covers the load flag');
 
 // r5 F14: the New part load row accepts "Set later" (direction unknown before a model exists) and the brief text says so
-const appSrc = readFileSync(new URL('./app.js', new URL('../static/', import.meta.url)), 'utf8');
+const appSrc = readSrc(new URL('./app.js', new URL('../static/', import.meta.url)), 'utf8');
 assert.match(appSrc, /\['\?', 'Set later \(no model yet\)'\]/, 'load direction offers Set later');
 assert.match(appSrc, /dir\.value === '\?' \? `\$\{\+f\.value\} \$\{forceUnit\(\)\} in a direction set later from the CAD model`/, 'Set later load text in the brief');
 
@@ -115,7 +118,7 @@ assert.ok(!/'Your answer is locked/.test(src), 'no "locked" wording before the r
 assert.match(src, /vmPeakName\(lastSetup\)/, 'part page names the vm_max peak from the setup');
 assert.ok(!/'peak von Mises \(all regions\)'/.test(src), 'no fixed all-regions label left in part.js');
 // report.html's text lives in report.js and report-text.js (shared with the part page's Report pane since r19 F3)
-const repSrc = readFileSync(new URL('./report.js', new URL('../static/', import.meta.url)), 'utf8') + readFileSync(new URL('./report-text.js', new URL('../static/', import.meta.url)), 'utf8');
+const repSrc = readSrc(new URL('./report.js', new URL('../static/', import.meta.url)), 'utf8') + readSrc(new URL('./report-text.js', new URL('../static/', import.meta.url)), 'utf8');
 assert.match(repSrc, /vmPeakName\(b\.setup\)/, 'report names the vm_max peak from the setup');
 assert.ok(!/'Peak von Mises \(all regions\)' : 'Verdict stress'/.test(repSrc), 'no fixed all-regions label left in report.js');
 // round 9 F17: a frame result card names its governing member and stress
@@ -142,10 +145,10 @@ assert.match(src, /fdm_n: \['Layer safety factor', ''\]/, 'Layer SF legend');
 assert.match(src, /f === 'fdm_n' \? rsl\?\.fdm\?\.n_min/, 'Layer SF legend range from fdm n_min');
 assert.match(src, /const isSfF = \(f\) => f === 'sf' \|\| f === 'fatigue_n' \|\| f === 'fdm_n';/, 'Layer SF formats as an SF');
 {
-  const vizPy = readFileSync(new URL('../../viz.py', new URL('../static/', import.meta.url)), 'utf8');
+  const vizPy = readSrc(new URL('../../viz.py', new URL('../static/', import.meta.url)), 'utf8');
   assert.match(vizPy, /fields\["fdm_n"\] = fdm_n/, 'viz.py exports fdm_n from fdm.json');
   assert.match(vizPy, /for k_ in \("mises", "s1", "sf", "fatigue_n", "fdm_n"\)/, 'viz.py legend range covers fdm_n');
-  const engPy = readFileSync(new URL('../../engine.py', new URL('../static/', import.meta.url)), 'utf8');
+  const engPy = readSrc(new URL('../../engine.py', new URL('../static/', import.meta.url)), 'utf8');
   assert.ok(engPy.indexOf('run_viz("fine")') > engPy.indexOf('fdl = fdm.run(P, "fine"'), 'fine viz runs after fdm writes fdm.json');
   assert.match(engPy, /for stale_ in \("fatigue\.json", "fdm\.json"\)/, 'stale fdm.json removed with the mesh');
 }
@@ -183,7 +186,7 @@ assert.match(src, /uy: 'Displacement uy'/, 'Color by offers uy');
 assert.match(src, /uy: \['Displacement uy', 'len'\]/, 'uy legend');
 // r12 F1: a live run that finishes re-renders the Solution tree (the stale flag is part of the tree's signature)
 {
-  const feaSrc = readFileSync(new URL('./fea.js', new URL('../static/', import.meta.url)), 'utf8');
+  const feaSrc = readSrc(new URL('./fea.js', new URL('../static/', import.meta.url)), 'utf8');
   assert.match(feaSrc, /b\.setup_stale, !!H\(\)\?\.stale\?\.\(\)\]\);/, 'onBundle signature includes the live stale flag');
 }
 

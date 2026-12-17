@@ -30,7 +30,7 @@ row = f"| static | [1, 0, 0] | [0, 0, 0] | {rf_(9.66e-07, 'of applied force 1500
 check("F1 data row has the header's 7 cells", len(re.split(r"(?<!\\)\|", row.strip().strip("|"))) == 7, row)
 
 # the bundle carries geom_newer (a frame never; a solid part: part.step newer than the results)
-check("F2 bundle has geom_newer", '"geom_newer": geom_newer(pd, prev is not None)' in ssrc and "def geom_newer(pd, prev=False):" in ssrc)
+check("F2 bundle has geom_newer", '"geom_newer": geom_newer(pd, prev is not None)' in ssrc and "def geom_newer(pd, prev=False, ref=None):" in ssrc)
 import tempfile, time, pathlib
 node = next(n for n in ast.parse(ssrc).body if isinstance(n, ast.FunctionDef) and n.name == "geom_newer")
 gns = {"is_frame": lambda pd: (pd / "frame").exists()}; exec(ast.get_source_segment(ssrc, node), gns); geom_newer = gns["geom_newer"]

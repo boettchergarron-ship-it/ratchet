@@ -8,10 +8,10 @@ const part = rd('./part.js'), fea = rd('./fea.js');
 const find = (ns, id) => { for (const n of ns) { if (n.id === id) return n; const c = n.children && find(n.children, id); if (c) return c; } return null; };
 
 // F1: a console solve waiting on the engine lock (bundle.solve.queued) reads Queued, not Solving, with no progress bar claim
-assert.match(part, /const svQ = solving && queueStateOf\(st, sv\) === 'queued', svWait = svQ;/);  // the ribbon's job-state rule (fea-model.js queueStateOf)
+assert.match(part, /const svQ = solving && queueStateOf\(st, sv\) === 'queued', svWait = svQ, svStart = solving && queueStateOf\(st, sv\) === 'starting';/);  // the ribbon's job-state rule (fea-model.js queueStateOf)
 assert.match(part, /solving \? \(svQ \? 'queued' : 'solving'\)/);
 assert.match(part, /solving && !svQ \? 'running'/);
-assert.match(part, /svQ \? queuedText\(el, sv\.queue, exp\) :/);  // r30 F4: the shared words (fea-model.js queuedText), also used by fea.js
+assert.match(part, /runStatus\(runIn\)/);   // S1: the header and Details text come from the one run status (runstatus.js)  // r30 F4: the shared words (fea-model.js queuedText), also used by fea.js
 assert.match(M.queuedText(65), /^Queued behind another part's run for 1 min 5 s: /);
 
 // F3: changing the display units redraws the load labels on the 3D arrows

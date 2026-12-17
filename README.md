@@ -147,7 +147,7 @@ Report bugs and ask questions in GitHub Issues: https://github.com/boettchergarr
 The test scripts sit next to the code and run in the pixi environment:
 
 - `pixi run check`: imports (prints `imports ok`).
-- `pixi run test`: runs every `tests/test_*.py`, `console/test_server.py`, the `console/test/*.mjs` files and both bridge `test_bridge.js` files (`run_tests.py`). It ends with `N passed, M failed out of K test files`.
+- `pixi run test`: runs every `tests/test_*.py`, `console/test_server.py`, the `console/test/*.mjs` files and both bridge `test_bridge.js` files (`run_tests.py`). It ends with `N passed, M failed out of K test files`. The two browser tests (`tests/test_part_layout.py`, `tests/test_part_text.py`) need Playwright, which is not in the pixi environment: there they are listed as `not run`. Run them with a Python that has pytest and playwright.
 - `pixi run bench`: runs `tests/test_bench.py`, the benchmarks below. It is long (about an hour), so `run_tests.py` skips it unless you pass `--bench`.
 - `python tests/test_fatigue.py`, `python tests/test_viz.py` and the other single files also run on their own (`test_viz.py` reads `VIZ_FIXTURE`, a folder holding a finished cantilever run).
 

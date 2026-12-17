@@ -1,6 +1,6 @@
 """Deterministic engine: cad/part.py + setup.json -> CAD, mesh, two-level CalculiX static, probes, convergence, checks, SF, results.json, report.md.
 Usage: python engine.py <part_dir> [faces|coarse|check]   Exit: 0 pass, 1 check/SF/convergence failed, 2 tool failure, 5 invalid setup.json or part.py missing."""
-import sys, os, re, json, subprocess, datetime, time, math, traceback, hashlib, threading, tempfile, shutil, ast, queue as queue_mod
+import sys, os, re, json, subprocess, datetime, time, math, traceback, hashlib, pickle, threading, tempfile, shutil, ast, queue as queue_mod
 def _crash(et, ev, tb):  # an exception nobody caught (import time, main thread, worker thread) is a tool failure: exit 2 (a failure on our side), never Python's default 1 (= solved, a check failed)
     try: traceback.print_exception(et, ev, tb); sys.stdout.flush(); sys.stderr.flush()
     finally: os._exit(2)
@@ -9,6 +9,7 @@ if __name__ == "__main__":
     sys.excepthook = _crash
     threading.excepthook = lambda a: None if a.exc_type is SystemExit else _crash(a.exc_type, a.exc_value, a.exc_traceback)
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import connections, viz, oskit
@@ -138,10 +139,13 @@ LEVEL_FRAC, PROG_LOCK = {}, threading.Lock()
 MESH_FRAC = {1: 0.1, 2: 0.2, 3: 0.3}  # gmsh's 1D, 2D, 3D meshing; the solve takes 0.3 to 0.9, post-processing 0.95
 CCX_PHASES = (("number of equations", 0.1), ("Decascading", 0.2), ("Determining the structure", 0.3), ("Factoring", 0.5), ("Calculating", 0.8), ("Job finished", 1.0))  # ccx's stdout lines, in the order it prints them
 PASS = [1, 1, None]  # [this mesh pass, most passes the run may take, fine element size mm of this pass]: set by main(); the progress label names them once a run may take more than one pass
+LEVEL_TEXT = {}  # tag: that level's latest words
 def progress(tag, frac, label, phase):  # tag: the level (coarse, fine); frac: 0-1 of that level's work
     if PROG is None: return
+    LEVEL_TEXT[tag] = label
+    if tag == "coarse" and "fine" in LEVEL_FRAC: label = LEVEL_TEXT["fine"]  # both meshes solve at once: once the finer one reports, its words stay
     d, lo, hi, st, n = PROG
-    if PASS[1] > 1 and PASS[2]: label += f" (pass {PASS[0]} of {PASS[1]}, element size {PASS[2]:.3g} mm)"  # e.g. "Fine mesh: solving 80,000 equations (pass 2 of 3, element size 1.6 mm)"
+    if PASS[1] > 1 and PASS[2]: label += f" (pass {PASS[0]} of {PASS[1]}, element size {PASS[2]:.3g} mm; each pass re-meshes finer to check the result has settled)"  # e.g. "Solving the stresses at 46,142 mesh points (pass 2 of 3, element size 1.6 mm)"
     with PROG_LOCK:
         LEVEL_FRAC[tag] = max(LEVEL_FRAC.get(tag, 0.0), min(frac, 1.0))
         f = sum(LEVEL_FRAC.values()) / len(LEVEL_FRAC)
@@ -150,10 +154,8 @@ def progress(tag, frac, label, phase):  # tag: the level (coarse, fine); frac: 0
 def solve_progress(tag, out_f, nodes):  # reads ccx's phase lines from its stdout file (ccx buffers its output, so phases can show late)
     try: txt = open(out_f, encoding="utf-8", errors="replace").read()
     except OSError: return
-    m = re.search(r"number of equations\s*\n\s*(\d+)", txt)
-    what = f"solving {int(m.group(1)):,} equations" if m else f"solving {nodes:,} nodes"
     frac = max([f for s, f in CCX_PHASES if s in txt] or [0.0])
-    progress(tag, 0.3 + 0.6 * frac, f"{tag.capitalize()} mesh: {what}", "solve")
+    progress(tag, 0.3 + 0.6 * frac, f"Solving the stresses at {nodes:,} mesh points", "solve")
 def log(step, msg, **extra):  # extra: structured fields for the log.jsonl line (ev, note); the message and the printed line do not change
     if CHECK: print("ERROR: " + msg.removeprefix("invalid setup.json: "), flush=True); return
     os.makedirs(P, exist_ok=True)
@@ -211,19 +213,27 @@ except (OSError, ValueError): pass
 os._exit(0)  # no interpreter teardown
 """
 def cad(rho=None):  # returns finish(): joins the child and writes props.json; cad/part.step is in place as soon as the child has exported it, so meshing overlaps the volume and bbox
-    src, step = path("cad", "part.py"), path("cad", "part.step")
-    if not os.path.exists(src): die(5, "cad", "cad/part.py missing")
+    src, step, tmp_src_dir = path("cad", "part.py"), path("cad", "part.step"), None
+    if not os.path.exists(src):
+        if not os.path.exists(step): die(5, "cad", "cad/part.py missing")
+        # a part saved with only its STEP file is analysed from that STEP (the stand-in script lives outside the part, so the part stays STEP-only)
+        tmp_src_dir = tempfile.mkdtemp(prefix="ratchet-cad-")
+        src = os.path.join(tmp_src_dir, "part.py")
+        with open(src, "w", encoding="utf-8") as f: f.write(f"from build123d import import_step\npart = import_step({os.path.abspath(step)!r})\n")
     tmp, tmpj = path("cad", "part.new.step"), path("cad", "props.new.json")  # a failed part.py leaves the last good STEP and props in place
     for f_ in (tmp, tmpj):
         if os.path.exists(f_): os.remove(f_)
     err, to, out = tempfile.TemporaryFile("w+"), [], []
     pr = subprocess.Popen([sys.executable, "-c", CAD_CHILD, os.path.abspath(src), os.path.abspath(tmp), os.path.abspath(tmpj), os.path.dirname(os.path.abspath(__file__))], cwd=path("cad"), stdout=subprocess.PIPE, stderr=err, text=True, encoding="utf-8", errors="replace")
-    tm = threading.Timer(120, lambda: (to.append(1), pr.kill())); tm.daemon = True; tm.start()
+    CAD_LIMIT_S = float(os.environ.get("CAD_TIMEOUT_S") or 120)  # the CAD step's own limit (a test sets it short)
+    tm = threading.Timer(CAD_LIMIT_S, lambda: (to.append(1), pr.kill())); tm.daemon = True; tm.start()
+    def _clean_tmp():
+        if tmp_src_dir: shutil.rmtree(tmp_src_dir, ignore_errors=True)
     def bad():
-        tm.cancel(); pr.kill(); pr.wait()
+        tm.cancel(); pr.kill(); pr.wait(); _clean_tmp()
         for f_ in (tmp, tmpj):
             if os.path.exists(f_): os.remove(f_)
-        if to: die(2, "cad", "part.py timed out after 120 s")
+        if to: die(2, "cad", f"part.py timed out after {CAD_LIMIT_S:g} s")
         err.seek(0); die(2, "cad", "part.py failed" + (" (last good cad/part.step kept)" if os.path.exists(step) else "") + ": " + " | ".join((err.read() or "".join(out)).strip().splitlines()[-6:]))
     for ln in pr.stdout:
         if ln.strip() == "@@STEP@@": break
@@ -233,7 +243,7 @@ def cad(rho=None):  # returns finish(): joins the child and writes props.json; c
     os.replace(tmp, step)
     log("cad", "cad/part.step written; meshing starts while its volume is measured")  # the CAD line comes before the mesh lines that overlap the measurement
     def finish():
-        pr.stdout.read(); pr.wait(); tm.cancel()
+        pr.stdout.read(); pr.wait(); tm.cancel(); _clean_tmp()
         if pr.returncode or not os.path.exists(tmpj): bad()
         os.replace(tmpj, path("cad", "props.json"))
         pj = json.load(open(path("cad", "props.json"), encoding="utf-8")); pj["mass_kg"] = rho * pj["volume_mm3"] * 1000 if rho else None
@@ -328,6 +338,8 @@ def faces_json(split):
     log("faces", f"{len(out)} faces -> cad/faces.json")
 
 # --- setup validation (exit 5)
+MESH_ONLY = [False]  # Build mesh (mode mesh): only what the mesh depends on is read and checked; loads, supports and connections are not needed to mesh
+
 def validate(S):
     e, R = [], S.get("regions", {})
     try: FACES = json.load(open(path("cad", "faces.json"), encoding="utf-8")); FIDS = {f["id"] for f in FACES}  # known after inspect_part: unknown face ids and planes off the part are refused here, before a run is queued
@@ -448,7 +460,7 @@ def validate(S):
             if ty == "contact" and (not c.get("friction", 0) >= 0 or not (c.get("stiffness") is None or c["stiffness"] > 0)): e.append(f"contact {c['name']}: friction >= 0 and stiffness > 0")
             if ty == "pin" and (not c.get("dofs") or not set(c["dofs"]) <= {1, 2, 3} or not (c.get("k_N_per_mm") is None or c["k_N_per_mm"] > 0)): e.append(f"pin {c['name']}: dofs must be a subset of 1..3 and k_N_per_mm null or > 0")
             if ty == "bonded" and not c.get("tol_mm", 1) > 0: e.append(f"bonded {c['name']}: tol_mm must be > 0")
-        if not S.get("bcs"): e.append("no bcs (rigid body motion)")
+        if not S.get("bcs") and not MESH_ONLY[0]: e.append("no bcs (rigid body motion)")  # Build mesh meshes the part before any support or load exists
         def offface(spec, seen=()):  # a support region that is one plane lying on no CAD face cuts through the solid: it holds only the nodes that happen to sit on it (a line), a singular support
             if isinstance(spec, str) and spec in R and spec not in seen: return offface(R[spec], seen + (spec,))
             pl = spec.get("plane") if isinstance(spec, dict) and set(spec) <= {"plane", "tol", "body"} and spec.get("body") in (None, "PART") else None
@@ -468,7 +480,7 @@ def validate(S):
             if b.get("coupling") and ("cyl" in b or AN != "static"): e.append("coupling bcs cannot use cyl and need static analysis")
             if "cyl" in b and (b["cyl"].get("axis") not in AX or len(b["cyl"].get("center", [])) != 3): e.append(f"bc cyl needs axis x|y|z and a 3D center, got {b['cyl']}")
         loads = S.get("loads", []) + [l for s in steps or [] for l in s.get("loads", [])]
-        if AN == "buckle" and not loads: e.append("buckle needs loads")
+        if AN == "buckle" and not loads and not MESH_ONLY[0]: e.append("buckle needs loads")
         lab_ = [f"loads[{i}]" for i in range(len(S.get("loads", [])))] + [f"steps[{j}] loads[{i}]" for j, s in enumerate(steps or []) for i in range(len(s.get("loads", [])))]
         LKEYS = {"force": "vector", "distributed": "vector", "pressure": "p_MPa", "bearing": "force"}  # the one value key each load type needs (CONTRACT.md)
         for lb_, l in zip(lab_, loads):  # a missing key names the load and what it needs, not a raw KeyError
@@ -810,10 +822,36 @@ def meshgmsh(stepf, split, size, curv, tag, local, prog=None):  # the gmsh sessi
     return tags, xyz, et, en, fid, fn
 def mesh_prog(tag, d):  # P1: a gmsh dimension of the level (tag: coarse, fine or a mating part's fine/<name>) is meshed
     key = tag.split("/")[0]
-    progress(key, MESH_FRAC[d], f"{key.capitalize()} mesh: meshing, dimension {d} of 3", "mesh")
+    progress(key, MESH_FRAC[d], f"{key.capitalize()} mesh: building the mesh, step {d} of 3", "mesh")
+def mesh_key(stepf, split, size, curv, local):  # what the gmsh result depends on: the STEP file, the split planes, the size, the curvature points and the local sizing
+    b_ = open(stepf or path("cad", "part.step"), "rb").read(); h = hashlib.sha1(b_[b_.find(b"DATA;") + 1:])  # the STEP header carries the export time, so only its DATA section counts
+    h.update(json.dumps([split, size, curv, list(local)], sort_keys=True, default=str).encode())
+    return h.hexdigest()[:20]
+def load_mesh(f):
+    try:
+        with open(f, "rb") as fh: return pickle.load(fh)
+    except (OSError, EOFError, pickle.UnpicklingError, ValueError): return None
+def save_mesh(f, v):  # the newest meshes of this part stay (24 covers multi-body coarse+fine runs); written to a temp name and renamed, so a stopped run never leaves half a file
+    try:
+        d = os.path.dirname(f); os.makedirs(d, exist_ok=True)
+        existing = []
+        for n in os.listdir(d):
+            if n.endswith(".tmp"): continue
+            p_ = os.path.join(d, n)
+            try: existing.append((os.path.getmtime(p_), p_))
+            except OSError: pass
+        for _, old in sorted(existing)[:-24]:
+            try: os.remove(old)
+            except OSError: pass
+        tmp = f"{f}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with open(tmp, "wb") as fh: pickle.dump(v, fh, protocol=4)
+        os.replace(tmp, f)
+    except OSError: pass
 def meshbody(stepf, split, size, curv, tag, local=()):
     check_abort(tag)
-    if WORK is None:
+    ck = path("fea", "meshcache", mesh_key(stepf, split, size, curv, local) + ".pkl"); hit = load_mesh(ck)  # the one mesh path: a Build mesh run and a later solve of the same shape and mesh setup share the gmsh result
+    if hit: tags, xyz, et, en, fid, fn = hit; log("mesh", f"[{tag}] reused the mesh built earlier (same shape and mesh setup)")
+    elif WORK is None:
         with GLOCK: tags, xyz, et, en, fid, fn = meshgmsh(stepf, split, size, curv, tag, local, prog=lambda d: mesh_prog(tag, d))  # one gmsh session at a time (the two levels mesh in turn, then solve together)
     else:
         while True:  # a worker connects once its imports are done; none left alive means none will
@@ -831,6 +869,7 @@ def meshbody(stepf, split, size, curv, tag, local=()):
         WORK.put(w)
         if k == "exit": sys.exit(v)
         tags, xyz, et, en, fid, fn = v
+    if not hit and len(et): save_mesh(ck, (tags, xyz, et, en, fid, fn))
     if not len(et): die(2, "mesh", f"[{tag}] gmsh produced no tet10 elements")
     conn = np.array(en, dtype=np.int64).reshape(-1, 10)
     used = np.unique(conn); tags = np.array(tags, dtype=np.int64); srt = np.argsort(tags)
@@ -1283,7 +1322,7 @@ def no_next_pass(npass, npass_max, ms, rf, co, fi, ch, tolc, prev, sk):  # (code
     if ch:
         wk = max(ch, key=lambda k: abs(ch[k])); mag = abs(ch[wk])
         if prev and prev["worst"] == wk and mag >= 0.8 * prev["mag"]:  # a converging result loses at least a third of its change per refinement (rf 1.5, order 1 or more); one that does not is not an h-convergent value
-            if wk == sk: return "singular", f"the peak stress keeps growing as the mesh is refined ({wk} changed {prev['mag']:.2f}%, then {mag:.1f}%): it is a singular point (a sharp corner, a support edge or a bolt head), which refining cannot fix. Exclude that zone or round the corner, then solve again"
+            if wk == sk: return "singular", f"the peak stress keeps growing as the mesh is refined ({wk} changed {prev['mag']:.2f}%, then {mag:.1f}%): it is a singular point (a sharp corner, a support edge or a bolt head), which refining cannot fix. Round the corner or spread the load, or exclude that zone (the Exclude this zone button), then solve again"
             return "stalled", f"{wk} still changed {mag:.2f}% after the last refinement (it changed {prev['mag']:.2f}% before): it is not settling as the mesh is refined, so more passes would not prove it"
     if npass >= npass_max: return "pass_cap", f"the result still changed {max((abs(c) for c in ch.values()), default=0):.2f}% (limit {tolc}%) after {npass} passes, the last at element size {h:.3g} mm. Refine by hand (mesh.size_mm or mesh.local) or take the number as an estimate"
     cap, nxt = int(os.environ.get("MAX_NODES") or 0), next_pass_nodes(co, fi, rf)
@@ -1425,7 +1464,7 @@ def level_solve(tag, size, Z, rf=1.5):
             pr_ = subprocess.Popen([ccx_exe(), "-i", "job"], cwd=d, stdout=fo, stderr=fe, env=env)
         PROCS.add(pr_); threading.Thread(target=peak_rss, args=(pr_.pid,), daemon=True).start()
         log("fea", f"[{tag}] ccx started ({len(used)} nodes)")  # a long solve shows it is alive (job_status, console feed)
-        progress(tag, 0.3, f"{tag.capitalize()} mesh: solving {len(used):,} nodes", "solve")
+        progress(tag, 0.3, f"Solving the stresses at {len(used):,} mesh points", "solve")
         try:
             t_, last_ = time.time(), None
             def tick_():
@@ -1600,12 +1639,18 @@ def contact_boxes(pt, rf, nmax=5e4):  # mesh.local box entries for the contact p
     return out
 
 
-def level(SU, tag, size, curv, split):
+def level_build(SU, tag, size, curv, split):  # everything up to the solve: mesh, regions, loads, connections, the deck files (mesh/part-<tag>.inp); a mesh-only run stops after meshing/regions
     Z = level_regions(SU, tag, size, curv, split)
-    level_loads(SU, tag, Z); level_connections(SU, tag, Z); Z.bs = BS; level_deck(SU, tag, Z)
+    Z.bs = BS
+    if not MESH_ONLY[0]:
+        level_loads(SU, tag, Z); level_connections(SU, tag, Z); level_deck(SU, tag, Z)
+    return Z
+
+def level(SU, tag, size, curv, split):
+    Z = level_build(SU, tag, size, curv, split)
     r = level_solve(tag, size, Z, SU["mesh"].get("refine", 1.5))
     if Z.AN == "buckle": r = buckle_rescale(SU, tag, size, Z, r)
-    progress(tag, 0.95, f"{tag.capitalize()} mesh: reading the results", "results")
+    progress(tag, 0.95, "Reading the results", "results")
     return level_post(SU, tag, Z, r)
 
 BUCKLE_OK = {}  # the load scale a buckle level found in ccx's accurate range (buckle_rescale)
@@ -1652,7 +1697,7 @@ def main():
         except ValueError as ex: die(5, "setup", f"not valid JSON ({ex})")
         if not isinstance(SU, dict): die(5, "setup", "setup must be a JSON object")
         exprs(SU); validate(SU); print("OK"); return
-    if mode not in ("full", "faces", "coarse"): die(5, "setup", f"unknown mode {mode!r}: use faces, coarse, check or nothing")
+    if mode not in ("full", "faces", "coarse", "mesh"): die(5, "setup", f"unknown mode {mode!r}: use faces, coarse, mesh, check or nothing")
     faces = mode == "faces"
     sp = path("setup.json")
     if faces:  # setup is optional here (CAD Review runs before Setup); only the density matters
@@ -1662,8 +1707,9 @@ def main():
     try: SU = json.load(open(sp, encoding="utf-8"))
     except FileNotFoundError: die(5, "setup", "setup.json missing")
     except ValueError as ex: die(5, "setup", f"invalid setup.json: not valid JSON ({ex})")
+    if mode == "mesh": MESH_ONLY[0] = True; SU = {k: v for k, v in SU.items() if k in ("material", "mesh", "mating_parts", "shell", "regions")}; SU["analysis"] = "static"; SU.setdefault("bcs", []); SU.setdefault("loads", [])  # the mesh depends on the model, mesh settings, mating parts and a shell: nothing else (modal/buckle keys are not needed to mesh)
     exprs(SU); validate(SU)
-    if not os.path.exists(path("cad", "part.py")): die(5, "cad", "cad/part.py missing")
+    if not any(os.path.exists(path("cad", n)) for n in ("part.py", "part.step")): die(5, "cad", "cad/part.py missing")
     mh = SU["mesh"]; ms, rf, cp = mh["size_mm"], mh.get("refine", 1.5), mh.get("curvature_pts", 0); split = mh.get("split_planes", [])
     log("setup", f"read {os.path.basename(os.path.abspath(P))}")
     if 0 < cp < 16: log("setup", f"WARNING: mesh.curvature_pts {cp}: Gmsh puts at least 16 segments on every circle for curvature_pts 1..16, so circles in bodies small enough to be governed by that get the same mesh on coarse and fine (no convergence check there); use 0 (size_mm and mesh.local govern) or >= 16")
@@ -1672,6 +1718,10 @@ def main():
         if os.path.isdir(path("pics")):  # set aside, not deleted: jobs.keep_prev puts them back when this run is refused or fails on our side and writes no result; a topology job set them aside already (jobs.set_aside_pics), so no pics/ leaves its prev-pics alone
             shutil.rmtree(path(".mcp", "prev-pics"), ignore_errors=True); os.makedirs(path(".mcp"), exist_ok=True); os.replace(path("pics"), path(".mcp", "prev-pics"))
     mesh_workers(lock); fin = cad(SU["material"].get("density_t_mm3") or brief_rho(P))
+    if mode == "mesh":  # Build mesh: the coarse-size mesh of the model, drawn (viz/mesh.json, its own view: it never replaces the Quick look drawing) and counted (fea/mesh/mesh.json), nothing solved; a later solve reuses it (meshbody)
+        Z = level_build(SU, "mesh", ms, curv_pts(cp), split); run_viz("mesh"); fin(); mq = mesh_quality("mesh", ms); inv_ = INV.get("mesh") or [0, 0]
+        jwrite(path("fea", "mesh", "mesh.json"), {"elements": int(len(Z.conn)), "nodes": int(len(Z.used)), "size_mm": ms, "mesh_quality": mq, "inverted": int(inv_[0]), "mesh": json.loads(json.dumps(mh, default=str))})
+        log("mesh", f"built: {len(Z.conn)} elements, {len(Z.used)} nodes (nothing solved)"); return
     if mode == "coarse":  # screening run for optimizers: coarse level only, no convergence, no results.json or report
         co = level(SU, "coarse", ms, curv_pts(cp), split); join_viz(); fin(); y = SU["material"].get("yield_MPa"); st = co.get("stress")
         lv = {k: co[k] for k in ("nodes", "elements", "probes", "steps", "stress", "connections", "equilibrium", "equilibrium_note", "tie_warnings", "plausibility") if k in co}
@@ -1695,6 +1745,7 @@ def main():
     sk_ = "verdict" if crx0_.get("exclude") else crx0_.get("stress_probe")  # the key of the stress probe in the change table
     for npass in range(1, npass_max + 1):
         PASS[:] = [npass, npass_max, ms / rf]
+        log("mesh", f"pass {npass} of {npass_max} starts at element size {ms / rf:.3g} mm", ev="pass-start", n=npass, of=npass_max, mesh_mm=ms / rf, at=time.time())  # the console reads these two events: which pass is running, how long each finished pass took
         if npass > 1:  # a finer pass meshes and solves both levels again from nothing
             LEVEL_FRAC.clear(); QUAL.clear(); INV.clear(); NODES.clear()
             for e_ in MESHED.values(): e_.clear()
@@ -1729,6 +1780,7 @@ def main():
         wk_ = max(ch, key=lambda k: abs(ch[k])) if ch else None
         this_ = {"pass": npass, "coarse_mm": ms, "fine_mm": ms / rf, "coarse_nodes": co["nodes"], "fine_nodes": fi["nodes"], "change_pct": ch, "converged": conv}
         passes.append(this_)
+        log("mesh", f"pass {npass} of {npass_max} done: {co['nodes']:,} and {fi['nodes']:,} mesh points", ev="pass-done", n=npass, of=npass_max, mesh_mm=ms / rf, nodes=fi["nodes"], at=time.time())
         if conv or npass_max == 1: break
         stop = no_next_pass(npass, npass_max, ms, rf, co, fi, ch, tolc, prev_p, sk_)
         log("mesh", f"pass {npass} of {npass_max} (element size {ms / rf:.3g} mm, coarse {ms:.3g} mm): not converged" + (f", worst change {wk_} {ch[wk_]:+.2f}% (limit {tolc}%)" if wk_ else "") + (f". Stopping: {stop[1]}" if stop else f". Refining: next pass at element size {ms / rf ** 2:.3g} mm"), ev="pass", n=npass, of=npass_max, fine_mm=ms / rf, converged=False, **({"stop": stop[0]} if stop else {}))
@@ -1743,8 +1795,10 @@ def main():
     except Exception as e_: log("pics", f"pics.py failed to start: {e_}")
     checks = []
     for c in SU.get("checks", []):
-        v = fi["probes"][c["probe"]]; err = 100 * (v / c["target"] - 1)
-        checks.append({"probe": c["probe"], "fea": v, "target": c["target"], "err_pct": err, "tol_pct": c["tol_pct"], "pass": abs(err) <= c["tol_pct"], "source": c.get("source", "")})
+        v = fi["probes"][c["probe"]]; tgt, st = contract.judge_check(c, SU)  # a target computed for other loads is recomputed or not compared, never a Fail
+        if st == "not_comparable": checks.append({"probe": c["probe"], "fea": v, "target": c["target"], "err_pct": None, "tol_pct": c["tol_pct"], "pass": None, "source": c.get("source", ""), "note": "not comparable: the setup changed since the hand calculation"}); continue
+        err = 100 * (v / tgt - 1)
+        checks.append({"probe": c["probe"], "fea": v, "target": tgt, "err_pct": err, "tol_pct": c["tol_pct"], "pass": abs(err) <= c["tol_pct"], "source": c.get("source", ""), **({"note": "target recomputed for the changed load"} if st == "recomputed" else {})})
     cr, sf, bkr = SU.get("criteria"), None, None
     if cr and SU.get("analysis") == "buckle":  # the governing (lowest positive) factor of the fine level against the agreed factor
         lb_ = fi.get("buckle") or {}; v_ = lb_.get("factor")
@@ -1765,7 +1819,7 @@ def main():
         try: fdl = fdm.run(P, "fine", SU, ms / rf)
         except Exception as ex_: die(2, "fdm", f"fdm failed: {ex_}")
     if SU.get("fatigue") or SU.get("fdm"): run_viz("fine")  # after both writers, so the fine viz gets fatigue_n and fdm_n (level_post skips it)
-    ok =conv and all(c["pass"] for c in checks) and (sf is None or sf["pass"]) and (bkr is None or bkr["pass"]) and (fat is None or fat["pass"]) and (fdl is None or fdl["pass"]) and not [f_ for f_ in fi.get("plausibility", []) if f_["code"] not in WARN_ONLY]  # a flagged fine level is never a PASS; free_body, contact_open and buckle_reversed only name a risk (a zero-gap keyed shaft converges fine, a stop pair may never close), and a load that really misses the part shows as displacement, no_load_path or bf1
+    ok =conv and all(c["pass"] is not False for c in checks) and (sf is None or sf["pass"]) and (bkr is None or bkr["pass"]) and (fat is None or fat["pass"]) and (fdl is None or fdl["pass"]) and not [f_ for f_ in fi.get("plausibility", []) if f_["code"] not in WARN_ONLY]  # a flagged fine level is never a PASS; free_body, contact_open and buckle_reversed only name a risk (a zero-gap keyed shaft converges fine, a stop pair may never close), and a load that really misses the part shows as displacement, no_load_path or bf1
     res = {"analysis": SU.get("analysis", "static"), "pass": ok, "converged": conv, "mesh_checked": bool(ch), "mesh_note": None if ch else "mesh not checked (no convergence probes)", "levels": {t: {k: v[k] for k in ("nodes", "elements", "probes", "stress", "steps", "connections", "contact_patches", "equilibrium", "equilibrium_note", "tie_warnings", "plausibility", "buckle", "mesh_quality") if k in v} for t, v in L.items()},
            "change_pct": ch, "checks": checks, "sf": sf, "loads": fi["loads"],
            "mesh": {"size_mm": SU["mesh"]["size_mm"], "refine": SU["mesh"].get("refine", 1.5), **({"ccx_peak_bytes": PEAK[0]} if PEAK[0] else {}), **({"max_nodes": int(os.environ["MAX_NODES"])} if (os.environ.get("MAX_NODES") or "0").isdigit() and int(os.environ.get("MAX_NODES") or 0) > 0 else {})}}  # the sizes the levels used: the node-limit advice of a later run scales from this run
@@ -1778,7 +1832,7 @@ def main():
     try: res["volume_mm3"] = float(json.load(open(path("cad", "props.json"), encoding="utf-8"))["volume_mm3"])  # the volume of the geometry this result solved: a kept result's mass never takes a rebuilt part's volume
     except (OSError, ValueError, KeyError, TypeError): pass
     if ms_: res["mesh_sensitive"] = ms_
-    nosf = ok and SU.get("analysis", "static") == "static" and not sf and not fat and not fdl and not checks  # a static run with no SF, fatigue, layer or analytical check judged nothing: never a bare PASS (the console's sfMissing rule)
+    nosf = ok and SU.get("analysis", "static") == "static" and not sf and not fat and not fdl and not [c for c in checks if c["pass"] is not None]  # a static run with no SF, fatigue, layer or analytical check judged nothing: never a bare PASS (the console's sfMissing rule)
     if nosf: res["sf_missing"] = True
     pf = lambda x: "PASS" if x else "FAIL"
     ovw = "**SF NOT COMPUTED** (the run finished, but nothing checks the result against a limit: no safety factor, fatigue or checks)" if nosf else f"**{pf(ok)}**"
@@ -1786,7 +1840,7 @@ def main():
     if auto: t += [f"Mesh refined by the engine at under-resolved contact ({', '.join(sorted({a['auto'] for a in auto}))}); add to `mesh.local` to skip the first pass: `{json.dumps(auto)}`", ""]
     if checks:
         t += ["| Check | FEA | Target | Error | Limit | Source | Result |", "|---|---|---|---|---|---|---|"]
-        t += [f"| {c['probe']} | {c['fea']:.5g} | {c['target']:.5g} | {c['err_pct']:+.2f}% | {c['tol_pct']}% | {c['source']} | {pf(c['pass'])} |" for c in checks] + [""]
+        t += [f"| {c['probe']} | {c['fea']:.5g} | {c['target']:.5g} | {'n/a' if c['err_pct'] is None else format(c['err_pct'], '+.2f') + '%'} | {c['tol_pct']}% | {c['source']}{' (' + c['note'] + ')' if c.get('note') else ''} | {'NOT COMPARABLE' if c['pass'] is None else pf(c['pass'])} |" for c in checks] + [""]
     if ch:
         t += [f"| Convergence (limit {tolc}%) | Coarse | Fine | Change | Result |", "|---|---|---|---|---|"]
         t += [f"| {'verdict stress (outside ' + ', '.join(map(rlabel, crx_['exclude'])) + ')' if n == 'verdict' else 'lowest positive buckling factor' if n == 'lowest_bf' else n} | {pv_(co, n):.8g} | {pv_(fi, n):.8g} | {c:+.2f}% | {'Converged' if abs(c) < tolc and not ms_ else 'Unconverged'} |" for n, c in ch.items()] + [""]
@@ -1837,7 +1891,7 @@ def main():
     write_report("\n".join(t))
     log("check", "coarse->fine " + (" ".join(f"{n} {c:+.2f}%" for n, c in ch.items()) + f" {'Converged' if conv else 'Unconverged'}" if ch else "no convergence probes: not checked" + ("" if conv else " (Unconverged: " + (ms_ or "see the mesh lines") + ")")))  # no probes is "not checked", never "Converged"
     if stop: log("check", f"Not proven yet: refining stopped after {len(passes)} pass{'es' if len(passes) != 1 else ''} ({stop[0]}): {stop[1]}", ev="refine-stop", stop=stop[0], passes=len(passes))
-    for c in checks: log("check", f"{c['probe']} {c['fea']:.5g} vs {c['target']}: {c['err_pct']:+.2f}% {pf(c['pass'])}")
+    for c in checks: log("check", f"{c['probe']} {c['fea']:.5g} vs {c['target']}: " + ("not comparable, the setup changed since the hand calculation" if c["pass"] is None else f"{c['err_pct']:+.2f}% {pf(c['pass'])}"))
     if fat: log("check", f"fatigue n_min {fat['n_min']:.3f} at node {fat['node']} (required {fat['required']}) {pf(fat['pass'])}")
     if fdl: log("check", f"fdm layer n_min {fdl['n_min']:.3f} at node {fdl['node']} (required {fdl['required']}) {pf(fdl['pass'])}")
     if sf: log("check", f"SF {sf['value'] and round(sf['value'], 2)} (required {sf['required']}, criteria stress {sf['probe']}{(' outside ' + ', '.join(map(rlabel, sf['exclude']))) if sf.get('exclude') else ''} {sf['stress_MPa']:.1f} MPa{(' @ step %s' % sf['at']['step']) if sf.get('at') and sf['at'].get('step') else ''}) {pf(sf['pass'])}")

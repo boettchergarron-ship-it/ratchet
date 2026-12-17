@@ -1,12 +1,54 @@
 """Cross-platform helpers for the local app (Windows, macOS, Linux): the one-run-at-a-time engine lock, child process
 groups and their cleanup, and the localhost check both web servers apply to every request.
 engine.py, topo.py, jobs.py, mcp_server.py and console/server.py use these instead of fcntl, killpg or sh."""
-import os, subprocess, time
+import os, subprocess, sys, time
 from pathlib import Path
 
 import contract
 
 LOOPBACK = ("localhost", "127.0.0.1", "[::1]")
+
+
+def env_dll_dirs(prefix=None):
+    """The folders `conda activate` / `pixi run` put first on PATH for an environment: its own DLLs (numpy's BLAS/LAPACK shims, mkl, gmsh, ccx)
+    live in Library/bin, never next to python.exe. Empty off Windows, and for a Python that is not an environment (no Library/bin)."""
+    if os.name != "nt":
+        return []
+    p = Path(prefix or sys.prefix)
+    if not (p / "Library" / "bin").is_dir() and prefix is None and getattr(sys, "base_prefix", None):
+        p = Path(sys.base_prefix)
+    if not (p / "Library" / "bin").is_dir():
+        return []
+    return [str(d) for d in (p, p / "Library" / "mingw-w64" / "bin", p / "Library" / "usr" / "bin", p / "Library" / "bin", p / "Scripts", p / "bin") if d.is_dir()]
+
+
+_DLL_HANDLES = []
+_DLL_ADDED = set()
+
+
+def fix_dll_path(prefix=None):
+    """Makes an environment's python work without activation (started as <env>/python.exe, not under `pixi run`): without Library/bin on PATH
+    every numpy BLAS/LAPACK call dies with exit code 3228369023 (0xC06D007F, delay-load procedure not found). Puts the env's DLL folders first on
+    PATH (every child process inherits it: the engine, the mesher, a restart) and registers them for this process. Safe to call twice.
+    Runs when oskit is imported, so every program imports oskit before numpy. Returns the folders put first."""
+    dirs = env_dll_dirs(prefix)
+    if not dirs:
+        return []
+    old = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    os.environ["PATH"] = os.pathsep.join(dirs + [d for d in old if os.path.normcase(d) not in {os.path.normcase(x) for x in dirs}])
+    for d in dirs:
+        k = os.path.normcase(d)
+        if k in _DLL_ADDED:
+            continue
+        try:
+            _DLL_HANDLES.append(os.add_dll_directory(d))
+            _DLL_ADDED.add(k)
+        except (OSError, AttributeError):
+            pass
+    return dirs
+
+
+fix_dll_path()
 
 
 def lock_path():

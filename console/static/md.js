@@ -1,7 +1,22 @@
 import { esc } from './status.js';
 // Markdown subset for report.md (shared by part.js and report.js)
+// one size rule for every report picture, old or new: pics.py draws at DPI = PIC_DENSITY * 96 and the report shows a picture at 1/PIC_DENSITY
+// of its pixels, so the text in it lands at its point size * 96/72 CSS px (pics.py FIG_PT, never above the body text), whatever the column width
+export const PIC_DENSITY = 2;
+if (typeof document !== 'undefined') document.addEventListener('load', (e) => {
+  const im = e.target;
+  if (im instanceof HTMLImageElement && im.classList.contains('repimg') && im.naturalWidth && !im.dataset.sized) { im.dataset.sized = '1'; im.style.width = `${im.naturalWidth / PIC_DENSITY}px`; sameWidth(im); }
+}, true);
+// sibling figures (the pictures of one group) share ONE width, the widest of them: pictures drawn a few pixels apart no longer stagger down the page
+// (the drawn text then differs by about 1 percent, far under a type-scale step)
+function sameWidth(im) {
+  const group = [...(im.closest('.repfig')?.parentElement || im.parentElement).querySelectorAll('img.repimg')];
+  if (group.length < 2 || !group.every((g) => g.dataset.sized)) return;
+  const w = Math.max(...group.map((g) => g.naturalWidth)) / PIC_DENSITY;
+  for (const g of group) g.style.width = `${w}px`;
+}
 // SF pictures made before pics.py used the viewer's ramp colour the lowest SF red and the highest green: such a picture
-// (green pixels found) says so under it, so its colours are not read as the 3D view's ramp, where the lowest SF is the hot cream end
+// (green pixels found; the new SF ramp's moss top is olive, g < r + 30, so it never counts) says so under it, so its colours are not read as the 3D view's ramp, where the lowest SF is the hot cream end
 if (typeof document !== 'undefined') document.addEventListener('load', (e) => {
   const im = e.target;
   if (!(im instanceof HTMLImageElement) || im.dataset.ramp || !/(^|[-_/])(sf|fatigue)/i.test(im.getAttribute('src') || '')) return;
@@ -60,8 +75,9 @@ function recolor(im) {
 const CLS = { t: '', n: ' class="num"', c: ' class="ctr"' };
 const yn = (b) => `<span class="badge${b ? ' b-pass' : ' b-failed'}">${b ? 'Pass' : 'Fail'}</span>`;
 function inline(s, base) {
-  return esc(s).replace(/!\[([^\]]*)\]\((pics\/[A-Za-z0-9_.-]+\.png)\)/g, `<span class="repfig"><img class="repimg" alt="$1" src="${esc(base)}$2"></span>`)
-    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  return esc(s).replace(/\[(\s*-?\d[\d.,e+-]*(?:\s*,\s*-?\d[\d.,e+-]*)+\s*)\]/gi, '($1)')   // a list of numbers reads as (x, y, z), not as a raw array
+    .replace(/!\[([^\]]*)\]\((pics\/[A-Za-z0-9_.-]+\.png)\)/g, `<span class="repfig"><img class="repimg" alt="$1" src="${esc(base)}$2"></span>`)
+    .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*(PASS|FAIL)\*\*/g, (m, w) => yn(w === 'PASS')).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');   // a verdict word is the one chip, never bold text
 }
 export function md(src, base) {
   const lines = src.split('\n'); let out = '', i = 0;
@@ -79,10 +95,10 @@ export function md(src, base) {
     } else if (l.includes('|') && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] || '')) {
       const head = cells(l); i += 2; const rows = [];
       while (i < lines.length && lines[i].includes('|')) rows.push(cells(lines[i++]));
-      const isNum = (c) => /^[-+]?[\d.,]+(e[-+]?\d+)?%?$/i.test(c), isYn = (c) => /^(yes|no)$/i.test(c);
+      const isNum = (c) => /^[-+]?[\d.,]+(e[-+]?\d+)?%?$/i.test(c), isYn = (c) => /^(yes|no|pass|fail)$/i.test(c);
       const col = (j) => (rows.length && rows.every((r) => isYn(r[j] || '')) ? 'c' : rows.length && rows.every((r) => isNum(r[j] || '')) ? 'n' : 't');
       // a mode-frequency row (f1, f2…) names its unit: the report header says mm · MPa · N, which does not cover Hz
-      const cell = (c, j) => (isYn(c) ? yn(/^yes$/i.test(c)) : j === 0 && /^f\d+$/.test(c) ? `${esc(c)} (Hz)` : inline(c, base));
+      const cell = (c, j) => (isYn(c) ? yn(/^(yes|pass)$/i.test(c)) : j === 0 && /^f\d+$/.test(c) ? `${esc(c)} (Hz)` : inline(c, base));
       out += `<div class="tablewrap"><table><thead><tr>${head.map((c, j) => `<th${CLS[col(j)]}>${inline(c, base)}</th>`).join('')}</tr></thead><tbody>`
         + rows.map((r) => `<tr>${r.map((c, j) => `<td data-label="${esc(head[j])}"${CLS[col(j)]}><span class="cv">${cell(c, j)}</span></td>`).join('')}</tr>`).join('') + '</tbody></table></div>';
     } else if (/^\s*[-*]\s/.test(l)) {

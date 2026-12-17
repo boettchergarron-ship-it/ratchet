@@ -18,7 +18,7 @@ const s = { analysis: 'static', regions: { BORE_ZONE: { faces: [6] } }, probes: 
   convergence: { probes: ['tip_uz', 'vm_max'], tol_pct: 5 }, criteria: { stress_probe: 'vm_max', sf_required: 2, exclude: ['BORE_ZONE'] } };
 const res = { analysis: 'static', change_pct: { tip_uz: 0.5, verdict: 1.05 }, sf: { probe: 'vm_max', exclude: ['BORE_ZONE'], exclude_names: ['BORE_ZONE'] }, levels: { fine: { probes: { tip_uz: 0.12, vm_max: 103.8 } } } };
 const dj = JSON.stringify(M.details(s, 'convergence', { results: res }));
-assert.match(dj, /was replaced by Verdict stress \(outside BORE_ZONE\) in the convergence check/);
+assert.match(dj, /was replaced by Verdict stress \(outside Face 6\) in the convergence check/);
 assert.doesNotMatch(JSON.stringify(M.details(s, 'convergence', { results: { ...res, change_pct: { tip_uz: 0.5, vm_max: 1.03 } } })), /replaced by Verdict stress/);
 
 // F3: the Note form's topology picker is marked optional, for topology optimisation only

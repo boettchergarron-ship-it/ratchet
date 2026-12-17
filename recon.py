@@ -11,6 +11,7 @@ profile_2d (setup topology.extrude, or a profile_2d process): densities projecte
 mesh_3d: Taubin-smoothed boundary of the solid set, sewn into a solid (additive only).
 cad/part.py (written here) calls build() below with cad/params.json, so the engine and size.py rebuild the same geometry and cad/features.json every run."""
 import sys, os, re, json, math, subprocess, datetime, traceback
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))

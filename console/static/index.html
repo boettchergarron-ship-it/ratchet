@@ -30,8 +30,10 @@
     <div class="ph-row">
       <h1 id="h-parts">Parts</h1>
       <span class="spacer"></span>
+      <button type="button" class="sm" id="blockbtn" title="Make a 100 × 30 × 10 mm block and open it, with no form to fill in">New block</button>
+      <button type="button" class="sm" id="stepbtn">New part from a STEP file</button>
+      <input type="file" id="stepquick" accept=".step,.stp" hidden aria-label="STEP file for a new part" tabindex="-1">
       <button type="button" class="primary" id="newpartbtn" aria-label="New part" title="New part"><span class="npb-plus" aria-hidden="true">+</span><span class="npb-t"> New part</span><span class="npb-s">New</span></button>
-      <button type="button" class="primary" id="draftopen" title="Scroll to the New part draft">Go to New part form ↓</button>
     </div>
     <p class="ph-sub">Ratchet takes a part from a CAD file to a checked design: it sizes the part, runs the stress analysis, and tracks each step here. Start with New part.</p>
   </header>
@@ -42,7 +44,7 @@
     <a class="btn focus-go" id="focus-go" href="#" hidden>Answer now</a>
   </section>
   <section class="band" id="band" aria-labelledby="h-pipe" title="Select a stage to filter parts" aria-description="Select a stage to filter parts" hidden>
-    <div class="band-head"><p id="h-pipe" class="side-t">Loop pipeline</p></div>
+    <div class="band-head"><p id="h-pipe" class="side-t">Loop pipeline <span class="muted">· your parts, not the examples</span></p></div>
     <div class="band-scroll"><ol class="pipe" id="pipe"></ol></div>
   </section>
   <section class="card parts-card" aria-labelledby="h-parts">
@@ -50,17 +52,22 @@
       <div class="stats" id="stats" role="group" aria-label="Filter by status" data-waiting="0">
         <button type="button" class="chip is-on" data-f="all" aria-pressed="true"><span>All</span><span class="stat-n" id="st-total">–</span></button>
         <button type="button" class="chip" data-f="waiting" aria-pressed="false"><span>Waiting</span><span class="stat-n" id="st-waiting">–</span></button>
+        <button type="button" class="chip" data-f="queued" id="f-queued" aria-pressed="false" title="Sent to the engine and not running yet: Starting (the engine has not answered) or Queued (waiting for another run)" hidden><span>Queued</span><span class="stat-n" id="st-queued">–</span></button>
         <button type="button" class="chip" data-f="running" aria-pressed="false"><span>Running</span><span class="stat-n" id="st-running">–</span></button>
+        <button type="button" class="chip" data-f="paused" id="f-paused" aria-pressed="false" title="Nothing is working on these: connect your AI, or give the part a 3D model" hidden><span>Paused</span><span class="stat-n" id="st-paused">–</span></button>
         <button type="button" class="chip is-stall" data-f="stalled" id="f-stall" aria-pressed="false" title="Running, but no update past the stall limit" hidden><span>Stalled</span><span class="stat-n" id="st-stalled">–</span></button>
         <button type="button" class="chip is-fail" data-f="solveerr" aria-pressed="false" title="Solves that failed or stopped: fix the setup or model"><span>Solve error</span><span class="stat-n" id="st-solveerr">–</span></button>
         <button type="button" class="chip is-fail" data-f="belowsf" aria-pressed="false" title="Solved, but the safety factor is below the required value, or the part fails its DFM check. Untrusted runs (results that contradict themselves) are under Re-run needed, not here"><span>Below SF / DFM</span><span class="stat-n" id="st-belowsf">–</span></button>
         <button type="button" class="chip" data-f="rerun" aria-pressed="false" title="Solved, but the results contradict themselves: re-run before trusting the verdict"><span>Re-run needed</span><span class="stat-n" id="st-rerun">–</span></button>
         <button type="button" class="chip" data-f="idle" aria-pressed="false" title="Not finished and nothing running"><span>Idle</span><span class="stat-n" id="st-idle">–</span></button>
         <button type="button" class="chip" data-f="complete" aria-pressed="false" title="Finished: all 9 stages complete, or done at an earlier stage (“Done at X”)"><span>Done</span><span class="stat-n" id="st-complete">–</span></button>
+        <button type="button" class="chip" data-f="example" id="f-example" aria-pressed="false" title="Example parts that came with Ratchet, not your own work" hidden><span>Examples</span><span class="stat-n">–</span></button>
         <button type="button" class="chip" data-f="archived" id="f-arch" aria-pressed="false" title="Archived parts: out of the list and the counts, files kept" hidden><span>Archived</span><span class="stat-n">–</span></button>
       </div>
+      <div class="bar-tools">
       <label class="filter"><span class="sr-only">Filter parts</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input type="search" id="pfilter" placeholder="Filter parts" autocomplete="off" spellcheck="false"><kbd title="Press / to filter">/</kbd></label>
       <button type="button" class="dens" id="density" aria-pressed="false" aria-label="Compact rows" title="Compact rows (d)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+      </div>
     </div>
     <p class="listold" id="listold" role="status" hidden><span id="listold-t"></span> <button type="button" class="sm" id="listold-retry">Retry now</button></p>
     <p class="hint stallnote" id="stallnote" role="status" hidden></p>
@@ -69,7 +76,7 @@
       <li><i class="sk-d sk-cur" aria-hidden="true"></i>Current stage</li>
       <li><i class="sk-d sk-wait" aria-hidden="true"></i>Waiting on you</li>
       <li><i class="sk-d sk-all" aria-hidden="true"></i>All 9 done</li>
-      <li>“Done at X” means the part was finished at stage X</li>
+      <li>“Done at X” means the part was finished at stage X and counts as Done</li>
     </ul>
     <p class="filt-note" id="filtnote" role="status" hidden><span id="filtnote-t"></span> <button type="button" class="sm" id="filtnote-all">Show all</button> <button type="button" class="sm" id="filtnote-ai" hidden>Copy AI prompt for these</button></p>
     <div class="parts-head" id="parts-head">
@@ -87,7 +94,7 @@
   </section>
   <details class="act-card ai-card" id="ai">
     <summary class="cardhead"><h2 id="h-ai">Your AI (optional)</h2><span class="ai-seen" id="ai-seen" role="status">Checking…</span></summary>
-    <p class="hint">Your own AI runs the loop through the Ratchet connector. This console shows its work and takes your answers.</p>
+    <p class="hint">You do not need an AI: you can create, set up and solve parts here. Connect one only if you want it to run the steps for you.</p>
     <div class="ai-tabs" role="tablist" aria-label="AI tool">
       <button type="button" class="sm" role="tab" id="ait-claude" aria-controls="aip-claude" aria-selected="true" data-tab="claude">Claude Code</button>
       <button type="button" class="sm" role="tab" id="ait-codex" aria-controls="aip-codex" aria-selected="false" data-tab="codex" tabindex="-1">Codex / Antigravity</button>
@@ -112,24 +119,27 @@
     <summary><span class="np-tile" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></span><h2 id="h-new">New part</h2><span class="summary-hint">Start a new design loop</span><span class="np-steps"><span class="np-full"><span class="np-step"><span class="np-n">01</span> Brief &amp; requirements</span><span class="np-sep" aria-hidden="true">›</span><span class="np-step"><span class="np-n">02</span> Concepts, CAD and FEA</span><span class="np-sep" aria-hidden="true">›</span><span class="np-step"><span class="np-n">03</span> Report you sign off</span></span><span class="np-short">Brief → Concepts, CAD, FEA → Report</span></span></summary>
     <form id="intake" novalidate>
       <p class="hint"><span class="req" aria-hidden="true">*</span> required</p>
-      <div class="field"><label for="model_src">Part model</label>
-        <select id="model_src" name="model_src" aria-describedby="e-part_model">
-          <option value="file">Upload a STEP file</option>
-          <option value="block">No file: make a block (you set length, width, thickness)</option>
-        </select>
-        <input id="part_model" name="part_model" type="file" accept=".step,.stp" aria-describedby="e-part_model">
+      <fieldset class="field an-group src-field" aria-describedby="e-part_model">
+        <legend>Part model <span class="req" aria-hidden="true">*</span></legend>
+        <div class="src-seg" role="radiogroup" aria-label="Part model">
+          <label class="seg-opt"><input type="radio" name="model_src" id="src-file" value="file" checked><span>Upload a STEP file</span></label>
+          <label class="seg-opt"><input type="radio" name="model_src" id="src-block" value="block"><span>Make a block by size</span></label>
+          <label class="seg-opt"><input type="radio" name="model_src" id="src-none" value="none"><span>No model yet</span></label>
+        </div>
+        <input id="part_model" name="part_model" type="file" accept=".step,.stp" aria-label="STEP file" aria-describedby="e-part_model">
         <div class="np-file" id="part_model-file"></div>
         <div class="np-block" id="block-size" hidden>
           <div class="field"><label for="blk_l">Length (mm)</label><input id="blk_l" type="number" min="0.5" max="2000" step="any" value="100" inputmode="decimal"></div>
           <div class="field"><label for="blk_w">Width (mm)</label><input id="blk_w" type="number" min="0.5" max="2000" step="any" value="30" inputmode="decimal"></div>
           <div class="field"><label for="blk_t">Thickness (mm)</label><input id="blk_t" type="number" min="0.5" max="2000" step="any" value="10" inputmode="decimal"></div>
         </div>
-        <p class="err" id="e-part_model"></p></div>
+        <p class="hint" id="h-nomodel" hidden>Add the 3D model on the part page. Setup tools turn on once it has one.</p>
+        <p class="err" id="e-part_model"></p></fieldset>
       <div class="grid2">
         <div class="field"><label for="title">Title <span class="req" aria-hidden="true">*</span></label>
           <input id="title" name="title" required aria-required="true" placeholder="e.g. Motor mount bracket" aria-describedby="e-title"><p class="err" id="e-title"></p></div>
         <div class="field"><label for="part">Part id <span class="req" aria-hidden="true">*</span></label>
-          <input id="part" name="part" required aria-required="true" autocomplete="off" placeholder="e.g. motor-mount-bracket" pattern="[a-z0-9][a-z0-9\-]{1,40}" aria-describedby="h-part e-part"><p class="hint" id="h-part">Filled from Title. 2–41 chars: lowercase letters, digits, hyphens.</p><p class="err" id="e-part"></p></div>
+          <input id="part" name="part" required aria-required="true" autocomplete="off" placeholder="e.g. motor-mount-bracket" pattern="[a-z0-9][a-z0-9\-]{1,40}" aria-describedby="h-part e-part"><p class="hint" id="h-part">Follows Title until you edit it. Lowercase letters, digits and hyphens, 2–41 characters.</p><p class="err" id="e-part"></p></div>
       </div>
       <div class="field"><label for="description">Description</label>
         <textarea id="description" name="description" placeholder="What the part does, where it mounts, what it must clear"></textarea></div>
@@ -137,21 +147,17 @@
         <div class="field"><label for="material">Material <span class="req" aria-hidden="true">*</span></label>
           <select id="material" name="material" required aria-required="true" aria-describedby="mat-props e-material"><option value="6061-T6">6061-T6</option></select>
           <p class="hint mono" id="mat-props"></p><p class="err" id="e-material"></p></div>
-        <div class="field"><label for="process">Process <span class="req" aria-hidden="true">*</span></label>
-          <input id="process" name="process" list="proc-list" value="CNC milled" required aria-required="true" placeholder="e.g. CNC milled" aria-describedby="e-process">
-          <datalist id="proc-list">
-            <option value="CNC milled"></option><option value="Lathe turned"></option><option value="Mill-turn (lathe + CNC)"></option>
-            <option value="Waterjet / laser cut"></option><option value="Sheet metal"></option>
-            <option value="3D printed (SLS PA12)"></option><option value="3D printed (DMLS metal)"></option>
-          </datalist>
-          <div class="preset-row" id="proc-presets" aria-label="Process presets"></div><p class="err" id="e-process"></p></div>
+        <div class="field"><label for="process_sel">Process <span class="req" aria-hidden="true">*</span></label>
+          <select id="process_sel" aria-label="Process" aria-describedby="e-process"></select>
+          <input id="process" name="process" value="CNC milled" required aria-required="true" placeholder="Type your process" aria-label="Other process" aria-describedby="e-process" hidden>
+          <p class="err" id="e-process"></p></div>
       </div>
       <fieldset class="field an-group" id="lc-group" aria-describedby="lc-hint e-load_cases">
         <legend>Forces <span class="muted">(optional)</span></legend>
-        <p class="hint" id="lc-hint"><b>Each force still needs a face</b>: set only its size and direction here, then click the face on the part page (blocks too). Force in <b class="lc-u">N</b>; direction uses your CAD axes. An empty row adds no load.</p>
+        <p class="hint" id="lc-hint">Enter a force in <b class="lc-u">N</b> and its direction. On the part page, click the face it acts on. Empty rows are ignored.</p>
         <div id="lc-rows"></div>
         <button type="button" class="sm" id="lc-add" aria-describedby="lc-add-hint">Add another load (same load case)</button>
-        <p class="hint" id="lc-add-hint">A separate load case is added on the part page, under Analysis Settings > Add load case.</p>
+        <p class="hint" id="lc-add-hint">A separate load case is added on the part page, under Analysis Settings.</p>
         <div class="field lc-more"><label for="load_cases">Other load details <span class="muted">(optional: torque, pressure, cycles)</span></label>
           <textarea id="load_cases" name="load_cases" placeholder="e.g. 20 N·m torque about Z; 1e6 cycles"></textarea></div>
         <p class="err" id="e-load_cases" role="alert"></p>
@@ -222,14 +228,17 @@
         <div class="field"><label for="mounting_interface">Mounting interface STEP <span class="muted">(one file; only if no mating part covers it)</span></label>
           <input id="mounting_interface" name="mounting_interface" type="file" accept=".step,.stp" aria-describedby="h-mount e-mounting_interface"><p class="hint" id="h-mount">A single STEP of whatever your part mounts to. It is kept as a reference for where the part attaches and is not analysed as a part.</p><div class="np-file" id="mounting_interface-file"></div><p class="err" id="e-mounting_interface"></p></div>
       </fieldset>
+      <div class="np-actions">
       <p class="err" id="e-_" role="alert"></p>
       <p class="hint" id="draftnote" hidden>Draft restored from your last visit (files are not kept; attach them again). <button type="button" class="linkbtn" id="draftclear">Clear form</button></p>
-      <p class="hint">Creating the part saves this brief and its model, then opens the part page. With a STEP file, the 3D model is built after that (larger files take longer) and Solve turns on when it is ready. An AI-run loop pauses for your approval at each gate.</p>
+      <p class="hint">Create part saves your requirements and opens the part page. With a STEP file, the 3D model builds next (larger files take longer) and Full check and Quick look turn on when it is ready.</p>
       <button class="primary" type="submit" id="go">Create part</button>
+      </div>
     </form>
   </details>
   </div>
 </main>
+<script type="module" src="fields.js"></script>
 <script type="module" src="version.js"></script>
 <script type="module" src="app.js"></script>
 <script>

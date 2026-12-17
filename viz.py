@@ -1,5 +1,6 @@
 """python viz.py <part_dir> [tag] [--step name] -> <part_dir>/viz/<tag>.json (see CONTRACT.md, Viz)."""
 import json, math, os, re, sys
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 
 AX = {"x": 0, "y": 1, "z": 2}

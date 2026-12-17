@@ -3,6 +3,7 @@ cad/part.py is the design domain; setup.json "topology": {volume_fraction, keep,
 Usage: python topo.py <part_dir> [check]   Exit: 0 converged, 1 stopped at max_iter, 2 tool failure, 5 invalid topology block / setup / max_iter too low.
 check: validate the topology block and max_iter only (no optimisation, nothing logged): exit 0 when max_iter >= the minimum this layout needs, else 5 with the minimum on stdout."""
 import math, sys, os, re, json, subprocess, datetime, time, traceback
+import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 from scipy.spatial import cKDTree
 from scipy.sparse import coo_matrix

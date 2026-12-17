@@ -37,11 +37,12 @@ assert.match(fea, /frame\(\) && !agent\(\) \? `<p class="fea-plain">\$\{esc\(FRA
 assert.match(part, /Largest displacement · frame/);
 // Q7: a 3D click only selects a face (no window.fea.picked hook exists); the Apply button confirms it, and the hint says so
 assert.doesNotMatch(fea, /picked: \(\) => \{\}/);
-assert.match(fea, /A click in the 3D view only selects a face: press Apply to confirm it/);
+assert.match(fea, /A face clicked in the 3D view is confirmed with the Apply bar/);
 // Q2: a Full check says it refines the mesh by itself, in its tooltip and its confirm text; the running line shows the engine's label whole
 assert.match(fea, /the Full check refines the mesh by itself \(up to 2 more passes\)/);
-assert.match(fea, /return `\$\{p4\.label\}\$\{Number\.isFinite\(liveElapsed\(p4\)\)/);
-assert.match(fea, /<span>\$\{esc\(p4\.label\)\}\$\{Number\.isFinite/);
+// S1: the running line shows the engine's label whole, from the one run status
+assert.match(fea, /function progress\(\) \{ return rstat\(\)\.long; \}/);
+assert.match(fea, /<span>\$\{esc\(r\.long\)\}<\/span>/);
 // Q1: the status chip number of an unproven result is greyed like the header tile
 assert.match(fea, /estimate, not proven\\\)\/, \(m\) => `<span class="muted">/);
 console.log('test_r26: all passed');

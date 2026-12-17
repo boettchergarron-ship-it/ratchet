@@ -67,7 +67,7 @@ body.cad .q.locked > summary { padding: 4px 0; }
 body.cad .q.open .opts { gap: 8px; }
 
 /* results: hairline rows, no nested boxes */
-body.cad .pane .verdict, body.cad .verdict { border-radius: var(--radius-sm); padding: 8px 12px; display: flex; align-items: center; gap: 6px; min-height: 36px; box-sizing: border-box; }   /* equal top and bottom padding: the sign-off text sat on the top edge */
+body.cad .pane .verdict, body.cad .verdict { border-radius: var(--radius-sm); padding: 8px 12px; display: block; line-height: 20px; min-height: 36px; box-sizing: border-box; }   /* equal top and bottom padding: the sign-off text sat on the top edge */
 html body.cad #viewer .vstage #legend:not(.lgon) { background: var(--surface); border-radius: var(--radius-sm); }   /* "Geometry only" on a white chip, readable over the model */
 body.cad .kpis { gap: 0; margin: 0 0 12px; border-top: 1px solid var(--border); }
 body.cad .kpi { padding: 8px 0; background: transparent; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
@@ -831,9 +831,9 @@ body.cad .top .top-ico { display: inline-flex; align-items: center; justify-cont
 body.cad .top .top-ico:hover, body.cad .top .top-ico[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 body.cad .menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; min-width: 224px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-md); }
 body.cad .menu[hidden] { display: none; }
-body.cad .menu button[role=menuitem] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; line-height: 20px; font-weight: 500; text-align: left; cursor: pointer; }
-body.cad .menu button[role=menuitem] svg { flex: none; color: var(--text-2); }
-body.cad .menu button[role=menuitem]:hover, body.cad .menu button[role=menuitem]:focus-visible { background: var(--hover); }
+body.cad .menu :is(button, a)[role=menuitem] { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--ctl); padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; line-height: 20px; font-weight: 500; text-align: left; cursor: pointer; }
+body.cad .menu :is(button, a)[role=menuitem] svg { flex: none; color: var(--text-2); }
+body.cad .menu :is(button, a)[role=menuitem]:hover, body.cad .menu :is(button, a)[role=menuitem]:focus-visible { background: var(--hover); }
 body.cad .menu .mk { margin-left: auto; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--text-2); }
 
 /* header: title / status / metrics groups on 24px gaps; SF + mass + cost read as one baseline-aligned cluster */
@@ -905,6 +905,15 @@ body.cad .fm-row[hidden] { display: none; }
 body.cad #viewer .ribbon .tabbtn[aria-selected="true"]:hover { background: var(--border); }
 body.cad .nextstep button { background: var(--tint-accent); border-color: var(--tint-accent-line); color: var(--accent); font-weight: 600; }
 body.cad .nextstep button:hover:not(:disabled) { background: var(--tint-accent-line); color: var(--accent); }
+/* the one next step is the primary action: solid, like the other primary buttons, not a pale tint */
+body.cad .nextstep button#nextbtn { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent-solid); }
+body.cad .nextstep button#nextbtn:hover:not(:disabled) { background: var(--accent-solid-hover); border-color: var(--accent-solid-hover); color: var(--on-accent-solid); }
+.nextsteps { margin: 8px 0 0; padding-left: 20px; font-size: 13px; line-height: 20px; }
+.nextsteps li { margin: 4px 0; }
+.nextsteps li button { margin-left: 6px; }
+.fea-nextlist[hidden] { display: none; }
+.fea-nextlist { margin: 6px 0 0; }
+.nextsteps button.primary { background: var(--accent-solid); border-color: var(--accent-solid); color: var(--on-accent-solid); }
 
 /* ---- round 20 ---- */
 /* stale: amber badge at the right end of the ribbon (strip removed) */
@@ -1379,7 +1388,7 @@ body:has(#viewmismatch:not(.hide)) .kb-toasts { bottom: 56px; } /* toasts sit ab
   body.toast-on #lbody, body.toast-on .pbody { padding-bottom: calc(var(--toast-h, 0px) + 16px) !important; }
 }
 .solvebar.det > span { animation: none; transition: width 0.9s linear; }
-.solvelabel { flex: none; align-self: center; max-width: 360px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--text-muted, inherit); white-space: nowrap; }
+.solvelabel { flex: none; align-self: center; max-width: 360px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-family: inherit; font-variant-numeric: tabular-nums; color: var(--text-muted, inherit); white-space: nowrap; }
 /* agent strip under the header: an indeterminate bar while the AI works (mode run), text only when it waits on the user */
 .workbar { display: grid; gap: 6px; padding: 8px 16px 9px; border-bottom: 1px solid var(--border); background: var(--tint-accent); font-size: 13px; }
 .workbar[hidden] { display: none; }
@@ -1392,7 +1401,14 @@ body:has(#viewmismatch:not(.hide)) .kb-toasts { bottom: 56px; } /* toasts sit ab
 @keyframes wb-slide { from { left: -32%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .workbar .wb-track > span { animation: none; left: 0; width: 100%; opacity: 0.5; } }
 .solvelabel[hidden] { display: none; }
-.peakrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 0 8px; font-size: 13px; }
+.peakrow { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto; align-items: baseline; gap: 4px 10px; padding: 4px 0 8px; font-size: 13px; }
+.peakrow .peak-l { color: var(--text-2); }
+.peakrow .peak-v { min-width: 0; overflow-wrap: anywhere; }
+.peakrow .peak-a { align-self: center; grid-column: 3; }
+.peakrow .peak-xyz { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.peakrow .peak-xyz > summary { cursor: pointer; }
+.peakrow .peak-xyz[open] > summary { grid-column: 1; }
+.peakrow .peak-xyz[open] > .peak-v { grid-column: 2 / -1; }
 .peakrow .pass { color: var(--success); } .peakrow .fail { color: var(--danger); }
 .peakrow .rb { width: auto; min-height: 28px; padding: 0 10px; font-size: 12px; }
 @keyframes solvebar-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
@@ -1415,7 +1431,7 @@ body.cad #gatemap .gate-tag.is-na { border-style: dashed; color: var(--text-3); 
   body.cad #otree { height: auto; max-height: none; overflow: visible; }  /* the whole outline, no inner scroll box */
 }
 /* the outline keeps at least 6 rows (rows are 28px at this density; 6 x 28 + padding) even when a Question card fills the pane */
-@media (min-width: 601px) { body.cad:has(#p-l-q:not([hidden]) #qlist .q.open) #lpane.pane-l:not(.collapsed) #otree.otree { flex: 0 0 184px; } body.cad .pane-l #otree { min-height: 184px; } }
+@media (min-width: 601px) { body.cad:has(#p-l-q:not([hidden]) #qlist .q.open) #lpane.pane-l:not(.collapsed) #otree.otree { flex: 1 1 0; } body.cad .pane-l #otree { min-height: 232px; } }
 /* phone ribbon rows wrap and grow; a fixed-height box clipped the Step / Mode select */
 @media (max-width: 600px) {
   html body.cad #viewer .ribbon, html body.cad #viewer .ribbon .ribbon-body, html body.cad #viewer .ribbon .rpanel { height: auto; overflow: visible; }
@@ -1461,10 +1477,9 @@ body.cad .q .qwarn { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid
 body.cad header.top .top-id .badge, body.cad header.top #setupgap { white-space: nowrap; flex: none; }
 body.cad header.top #verdictchip { flex: none; white-space: nowrap; }
 /* below 1600 px the fatigue sentence goes (the Results tab keeps it) so the Mass readout and the part title keep their room */
-@media (min-width: 1024px) and (max-width: 1599px) { body.cad header.top #tk-sfmean { display: none; } body.cad header.top { gap: 0 6px; } body.cad header.top .top-id { gap: 6px; flex: none; } body.cad header.top .top-kpis { gap: 12px; padding-left: 12px; } body.cad header.top .top-kpis .tk { padding-left: 8px; padding-right: 8px; } body.cad header.top .top-kpis .tk-q { padding-left: 8px; } body.cad header.top h1#title { flex: none; } }
+@media (min-width: 1024px) and (max-width: 1599px) { body.cad header.top #tk-sfmean { display: none; } body.cad header.top { gap: 0 6px; } body.cad header.top .top-id { gap: 6px; flex: none; } body.cad header.top .top-kpis { gap: 12px; padding-left: 12px; } body.cad header.top .top-kpis .tk { padding-left: 8px; padding-right: 8px; } body.cad header.top .top-kpis .tk-q { padding-left: 8px; } body.cad header.top h1#title { flex: 0 1 auto; min-width: 96px; } }
 @media (min-width: 900px) and (max-width: 1365px) { body.cad header.top #draftl .dl-x { display: none; } }
-/* the header is 64px tall, and wraps onto a second row (min-height) when the KPIs and chips do not fit, so the Mass readout is never dropped */
-@media (min-width: 901px) { body.cad header.top { height: auto; min-height: 64px; flex-wrap: wrap; } body.cad header.top .top-kpis { flex-wrap: wrap; row-gap: 4px; } }
+/* the header is one 64px row at every desktop width: what does not fit drops out in a fixed order (the S6 block at the end of this file) */
 /* the solve progress runs along the header's bottom edge, so it takes no width from the title while a solve runs */
 @media (min-width: 901px) {
   body.cad header.top { position: relative; }
@@ -1684,12 +1699,20 @@ body.cad .steps-group { padding-left: 8px; }
 body.cad .rb[aria-disabled="true"] { color: var(--text-3); cursor: not-allowed; }
 body.cad .rb[aria-disabled="true"]:hover { background: none; }
 /* a disabled Full check drops its orange outline (fea.css loads after this file, so the html prefix wins) */
-html body.cad #viewer .rb-solve[aria-disabled="true"] { border-color: var(--border-strong); }
+html body.cad #viewer .rb-solve[aria-disabled="true"] { border-color: transparent; }
 /* orange stays on the one next action: a disabled primary button goes neutral */
 html body.cad button.sm.primary:is(:disabled, [aria-disabled="true"]) { background: var(--surface-2); border-color: var(--border); color: var(--text-3); }
 /* no face picked yet: the viewport says what to do next */
-body.cad .selprompt { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 2px solid #f59e0b; font-size: 15px; font-weight: 600; line-height: 20px; width: max-content; max-width: calc(100% - 24px); text-align: center; pointer-events: none; z-index: 3; }
+/* ALL the viewer's pick messages sit in ONE stacked container (#vstack): the status line, then the Apply bar. It is centred, clear of the
+   legend column (and its "Geometry only" chip) on both sides at any width, never wider than 560 px, and below the toast stack, so
+   no message can cover another or a chip. Its children stack in the flow; they never position themselves. */
+body.cad .vstack { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, calc(100% - 2 * (var(--legend-w) + 20px))); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 4; }
+body.cad .vstack:not(:has(> :not([hidden]))) { display: none; }
+body.cad .selprompt { margin: 0; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 1px solid var(--border); font-size: 14px; font-weight: 600; line-height: 20px; max-width: 100%; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+body.cad .selprompt.warn { border: 2px solid #f59e0b; }
 body.cad .selprompt[hidden] { display: none; }
+body.cad .applybar { padding: 8px 16px; border-radius: var(--radius-sm); background: var(--surface); color: var(--text); border: 2px solid #f59e0b; font-weight: 600; max-width: 100%; pointer-events: auto; cursor: pointer; }
+body.cad .applybar[hidden] { display: none; }
 /* FEA tree: each row is a fixed caret column (18 px, a toggle button or an empty gap) then the label button, so a toggle never overlaps a label */
 body.cad :is(#featree, #otree) .tn-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: stretch; }
 body.cad :is(#featree, #otree) .tn-row > .tn { min-width: 0; }
@@ -1701,7 +1724,7 @@ body.cad :is(#featree, #otree) .tn-caret[aria-expanded="true"] svg { transform: 
 body.cad :is(#featree, #otree) .tn-kids { margin-left: 8px; border-left: 1px dotted var(--border-strong); }
 body.cad :is(#featree, #otree) .tn-kids[hidden] { display: none; }
 /* a frame part (solve_frame) takes no STEP file: no upload prompts or "no 3D model" to-dos */
-body.frame :is(#resbody, #msg) :is(.if-nomodel, .if-model), body.frame .fea-nomodel { display: none; }
+body.frame :is(#resbody, #msg) :is(.if-nomodel, .if-model) { display: none; }
 body.frame.nodata #viewer .vhud::before { content: 'Frame: no 3D model'; }
 
 /* a frame has no faces and no topology: no face anchor, no rotating / topology constraint */
@@ -1728,9 +1751,9 @@ html body.cad .q.open > .opts > button.primary, html body.cad .q.open > .opts > 
 
 /* the no-face prompt keeps clear of the contour legend column (legend: 8 px inset + 120 px wide + 12 px gap, each side);
    while the legend shows, the prompt wraps inside the width that is left */
-body.cad .vstage:has(#legend.lgon) .selprompt { max-width: calc(100% - 2 * (var(--legend-w) + 20px)); white-space: normal; }
+
 /* a desktop toast stacks at the top of the viewer; the prompt moves below the toast stack (--toast-h, part.js) while one shows */
-@media (min-width: 601px) { body.cad.toast-on .selprompt { top: calc(var(--toast-h, 0px) + 56px); } }
+@media (min-width: 601px) { body.cad.toast-on .vstack { top: calc(var(--toast-h, 0px) + 56px); } }
 
 /* the fatigue factor and the SF sentence are two spans; part.js puts a real ' · ' text between them (fatigue first, never clipped) */
 
@@ -1739,7 +1762,7 @@ html body.cad .badge { background: var(--surface); color: var(--text); border: 2
 html body.cad .badge.b-waiting, html body.cad .badge.b-unverified { border-color: var(--amber-solid); }
 html body.cad .badge.b-running { border-color: var(--accent); }
 html body.cad .badge.b-running.b-paused { border-color: var(--border-strong); }
-html body.cad .badge.b-done { border-color: var(--success); }
+html body.cad .badge.b-done, html body.cad .badge.b-pass { border-color: var(--success); }
 html body.cad .badge.b-failed, html body.cad .badge.b-stall { border-color: var(--danger); }
 html body.cad .badge.b-arch { background: var(--surface); border-style: dashed; }
 html body.cad .sfsum .sfchip { background: var(--surface); border: 2px solid var(--border-strong); border-radius: var(--radius-md); color: var(--text); font-weight: 600; }
@@ -1776,6 +1799,126 @@ html body.cad #viewer .vstage > #legend:not(.lgon) .muted { color: #1A1D22; }
 
 /* round 4.4: ribbon buttons never break mid-word; solve summary stays in its box; legend readable on the grey viewport */
 .rb, .rb span, #vconn { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
-.fea-solvestat { max-height: 4.2em; overflow-y: auto; overflow-wrap: anywhere; }
+.fea-solvestat { overflow-wrap: anywhere; }
 .legend { background: var(--surface, #fff); color: var(--text, #111); }
 .legend .lg-title, .legend .lg-unit, .legend .lg-ticks span { color: var(--text, #111); }
+/* the contour legend has no panel of its own: its words sit on a solid chip, never bare on the grey viewport */
+html body.cad #viewer .vstage > #legend.lgon > :is(.lg-title, .lg-unit, .lg-ex) { background: var(--surface, #fff); text-shadow: none; padding: 0 4px; width: fit-content; max-width: 100%; }
+
+/* header: statuses are pills, actions are buttons. Below 1600 px the Updated time (the status bar keeps it) and the Help and More words give way, so the row holds */
+body.cad header.top button.badge { cursor: pointer; font-family: inherit; }
+body.cad header.top .jobs-btn { white-space: nowrap; }
+@media (min-width: 1024px) and (max-width: 1599px) { body.cad header.top #upd-wrap, body.cad header.top #helpbtn span, body.cad header.top .more-l { display: none; } }
+body.cad .menu a[role=menuitem] { text-decoration: none; }
+/* Get it made: a result that does not back an order is said first */
+.make-warn { border: 1px solid var(--amber-text); color: var(--amber-text); padding: 6px 8px; }
+
+/* a status reading is flat text with its dot; only what can be clicked has a button's box */
+html body.cad header.top .top-id :is(span.badge, button.badge:disabled) { border: 0; background: transparent; padding-inline: 2px; min-width: 0; }
+/* long values wrap in their own column; the label column never shrinks under its words */
+body.cad .pane dl.kv { grid-template-columns: minmax(min-content, 1fr) fit-content(65%); column-gap: 8px; }
+body.cad .pane dl.kv dd { flex-wrap: wrap; column-gap: 4px; }
+/* the question's options are a list to read, not buttons to keep in reach: they scroll with the card */
+html body.cad .q.open > .opts:has(> .qopts) { position: static; margin: 12px 0 0; padding: 0; border-top: 0; box-shadow: none; background: transparent; }
+html body.cad .q.open > .opts:has(> .qopts)::before { content: none; }
+/* one banner at a time: the open-question bar outranks the how-it-works note */
+body.cad:has(#banner:not(.hide)) .intro { display: none; }
+body.cad.nodata.stepbuild #viewer .vhud::before { content: 'Building the 3D model…'; }
+body.cad #canvas .vmsg.loading { z-index: 1; }
+body.cad .otree .ot-item > .ot-state { flex: none; white-space: nowrap; }
+
+/* Get it made: the details are one block of text, the quantity sits beside its copy button */
+#makecard .make-info { margin: 0 0 var(--space-xs); }
+#makecard #make-info-text { display: block; white-space: pre-line; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 13px; line-height: 20px; user-select: all; }
+#makecard .make-copy { display: flex; align-items: center; gap: var(--space-sm); margin: 0 0 var(--space-sm); }
+#makecard .make-qty { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: 13px; }
+#makecard .make-qty input { width: 64px; min-height: 28px; }
+#makecard .make-warn .sm { margin-left: var(--space-xs); }
+.nowrap{white-space:nowrap}
+/* ---- S6: one-row header and one-row ribbon in every state ---- */
+/* Header: never wraps, one 64px row, every item on one centre line. The title takes the spare width (floor 160px); below 1600px the
+   Mass note drops out of the row first (the Mass value stays), so the Safety factor sentence never pushes anything onto a second row. */
+@media (min-width: 1024px) {
+  html body.cad header.top { height: 64px; min-height: 64px; flex-wrap: nowrap; align-items: center; overflow: visible; gap: 0 10px; }
+  html body.cad header.top h1 { flex: 1 1 140px; min-width: 96px; }
+  html body.cad header.top :is(.back, .jobs, .top-meta, .unit-sel, #stopbtn, #helpbtn, #dl, .more) { flex: none; align-self: center; }
+  html body.cad header.top .top-id { flex: 0 1 auto; min-width: 0; align-self: center; overflow: hidden; }
+  html body.cad header.top .top-id > :is(#statebadge, #setupgap, #archbadge, #unarchbtn, #solvebar, #getmade, #samplechip, #swapstep, #dfmchip) { flex: none; }
+  html body.cad header.top .top-id > #verdictchip { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  html body.cad header.top .top-id > #solvelabel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  html body.cad header.top .spacer { flex: 1 1 0; min-width: 0; }
+  html body.cad header.top .top-meta { overflow: visible; }
+  html body.cad header.top .top-kpis, html body.cad header.top .top-kpis .tk-q, html body.cad header.top .top-kpis #tk-sf { align-items: center; align-self: center; flex-wrap: nowrap; min-width: 0; }
+  html body.cad header.top .top-kpis .tk, html body.cad header.top .top-kpis .tk-q, html body.cad header.top .top-kpis .tk-q .tk { padding-top: 0; padding-bottom: 0; }
+}
+@media (min-width: 1024px) and (max-width: 1460px) {
+  html body.cad header.top :is(#tk-mass, #tk-rev) { display: none; }
+  html body.cad header.top #tk-sfmean { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1360px) {
+  html body.cad header.top :is(#dl .lg, #helpbtn > span, #morebtn .more-l) { display: none; }
+  html body.cad header.top :is(#dl, #helpbtn, #morebtn) { padding: 0 8px; min-width: 32px; justify-content: center; }
+  html body.cad header.top #units { width: 118px; min-width: 118px; }
+}
+@media (min-width: 1024px) and (max-width: 1180px) {
+  html body.cad header.top { gap: 0 8px; padding: 0 12px; }
+  html body.cad header.top #tk-sf { display: none; }
+  html body.cad header.top #units { width: 110px; min-width: 110px; }
+  html body.cad header.top h1 { min-width: 80px; }
+}
+@media (min-width: 1024px) and (max-width: 1599px) {
+  html body.cad header.top #tk-massl > span { display: none; }
+}
+/* Ribbon: group captions centre under their own group; the Max readout is the UI face like every other label */
+html body.cad #viewer .rpanel .rgroup > .rcap { align-self: stretch; text-align: center; }
+html body.cad #viewer .rgroup .rrow { justify-content: center; }
+html body.cad output.fieldmax { font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+/* Outline rows: the state word (open, answered, to do) never shrinks or truncates; only the title takes the ellipsis */
+html body.cad .otree .ot-item { min-width: 0; }
+html body.cad .otree .ot-item > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html body.cad .otree .ot-item > .ot-state { flex: none; margin-left: auto; overflow: visible; text-overflow: clip; }
+/* no-model card: the one place with the upload buttons; the export steps sit behind a disclosure */
+body.cad .step-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0; }
+body.cad .step-how { margin-top: 8px; text-align: left; font-size: 13px; line-height: 20px; }
+body.cad .step-how > summary { cursor: pointer; color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 2px; text-align: center; }   /* a disclosure that opens help reads as a link, not as grey caption text */
+body.cad .step-how > p { margin: 8px 0 0; }
+/* ---- R19f: panels and header that fit, by rule ----
+   Text blocks flow as text: a verdict banner is one paragraph (never flex columns with a stray separator per piece). */
+html body.cad .verdict { display: block; line-height: 20px; }
+html body.cad .verdict > b { margin-right: 4px; }
+/* a word or a number is never broken to make a table fit; a table with many columns becomes stacked rows in a narrow panel instead */
+th, td, .fdg-row td, .fdg-row th { overflow-wrap: normal; word-break: normal; }
+.tablewrap { container-type: inline-size; }
+@container (max-width: 560px) {
+  table:has(th:nth-child(5)) { border-collapse: separate; border-spacing: 0 var(--space-sm); }
+  table:has(th:nth-child(5)) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  table:has(th:nth-child(5)) td { display: grid; grid-template-columns: minmax(88px, 42%) 1fr; gap: var(--space-sm); align-items: baseline; padding: 4px 12px; background: var(--surface); border: 1px solid var(--border); border-width: 0 1px 1px; text-align: right; }
+  table:has(th:nth-child(5)) td:first-child { border-top-width: 1px; border-radius: var(--radius-md) var(--radius-md) 0 0; }
+  table:has(th:nth-child(5)) td:last-child { border-radius: 0 0 var(--radius-md) var(--radius-md); }
+  table:has(th:nth-child(5)) td::before { content: attr(data-label); font-weight: 500; color: var(--text-2); text-align: left; }
+  table:has(th:nth-child(5)) td > .cv { grid-column: 2; justify-self: end; text-align: right; min-width: 0; }
+}
+/* Details rows: the unit sits right after its value; helper text has the same padding as the value */
+.fdg .fdg-row td { padding: 0 8px 0 4px; }
+.fdg td > input:has(+ .fdg-u) { width: 9ch; max-width: calc(100% - 3.5em); }
+.fdg-hint { padding: 2px 0 3px; white-space: normal; overflow-wrap: break-word; }
+/* a warning box: the sentence is a paragraph, its action is a line of its own */
+.make-warn p { margin: 0; }
+.make-warn .make-warn-act { margin-top: var(--space-xs); }
+/* the File button is a menu button, not a tab: no fill; the run hint shows only under the Setup tab, where the run buttons are */
+body.cad #viewer .ribbon-tabs .rb-file, body.cad #viewer .ribbon-tabs .rb-file:not(:hover) { background: none; box-shadow: none; }
+body.cad #viewer:has(#t-rb-setup[aria-selected="false"]) .fea-solveline:has(.fea-solvestat.is-hint):has(#fea-nextstep.hide) { display: none; }
+/* read-only values (answers, saved marks, chips) are flat labels; only buttons carry a border and a raised fill */
+:is(.pill, .chip, .tag, .qsum-ans, .st-pending, .st-applied, .st-rejected):not(button, a, [role="button"]) { border-color: transparent; box-shadow: none; background: var(--surface-2); cursor: default; }
+/* result pictures sit at text scale in the report */
+.pics img, figure img:not(.repimg) { max-height: 320px; object-fit: contain; }
+.pics figure img { object-fit: cover; background: none; }   /* a thumbnail fills its box: no grey letterbox bars around the plot */
+/* Notes composer: compact so New note and Send note fit inside Details without scrolling (UX-1052) */
+body.cad #notes { padding: 12px; }
+body.cad #notes h2 { margin: 0 0 8px; }
+body.cad #noteform .field { margin-bottom: 6px; }
+body.cad #noteform textarea { min-height: 52px; }
+body.cad #noteform .note-acts { display: flex; gap: 8px; margin: 6px 0; }
+body.cad #noteform .check { margin: 4px 0; font-size: 12px; }
+body.cad #noteform #nhint { margin: 4px 0 8px; }
+body.cad #nlist { margin-top: 8px; }

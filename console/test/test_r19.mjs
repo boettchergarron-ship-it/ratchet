@@ -1,6 +1,8 @@
 // Round-19 e2e findings, console side. Run: node test_r19.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+// the source with the AI helper's name constants (static/names.js) written out, so pins read the words
+const readSrc = (u, e) => readFileSync(u, e).replace(/\$\{AI_NAME_CAP\}|' \+ AI_NAME_CAP \+ '/g, 'Your AI').replace(/\$\{AI_NAME\}|' \+ AI_NAME \+ '/g, 'your AI');
 import { revStale } from '../static/status.js';
 import { md } from '../static/md.js';
 import { reportSource } from '../static/report-text.js';
@@ -16,10 +18,10 @@ const R = { pass: true };
 assert.equal(revStale({ gate: 'analysis', state: 'running' }, R, false), false);   // frame solved once, then set_status(analysis)
 assert.equal(revStale({ gate: 'analysis', state: 'running' }, R, true), true);
 assert.equal(revStale({ gate: 'setup', state: 'running' }, R, false), false);
-assert.equal(revStale({ gate: 'cad', state: 'running' }, R, false), true);          // the agent is reworking the CAD
+assert.equal(revStale({ gate: 'cad', state: 'running' }, R, false), true);          // your AI is reworking the CAD
 assert.equal(revStale({ gate: 'analysis', state: 'running' }, R), true);             // unknown: the gate rule
 assert.equal(revStale({ gate: 'report', state: 'done' }, R, true), false);
-const part = readFileSync(new URL('./part.js', new URL('../static/', import.meta.url)), 'utf8'), rep = readFileSync(new URL('./report.js', new URL('../static/', import.meta.url)), 'utf8');
+const part = readSrc(new URL('./part.js', new URL('../static/', import.meta.url)), 'utf8'), rep = readSrc(new URL('./report.js', new URL('../static/', import.meta.url)), 'utf8');
 assert.match(part, /revStale\(st, r, st\.geomNewer\)/); assert.match(part, /geomNewer: b\.geom_newer/); assert.match(rep, /revStale\(b\.status, b\.results, b\.geom_newer\)/);
 
 // F3/F9: the part page's Report pane uses report.html's text: the verdict stress outside the excluded regions, units on convergence rows
@@ -37,7 +39,7 @@ assert.match(part, /reportSource\(\{ \.\.\.b, setup: b\.setup \|\| lastSetup \},
 
 // F4: a report Question whose only accept option goes on to topology does not say accepting finishes the part
 assert.match(part, /const reportLock = toOpt \?/);
-assert.match(part, /\$\{asIs \? '; accepting as is lets the agent mark the part finished' : ''\}/);
+assert.match(part, /\$\{asIs \? '; accepting as is lets your AI mark the part finished' : ''\}/);
 assert.doesNotMatch(part, /an option that goes on to topology or optimisation runs the Optimize step next; accepting as is lets it mark the part finished/);
 
 // F8: a frame's Yield Safety Factor item opens its own Details (not the solid Results overlay) and shows the member stress

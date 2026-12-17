@@ -1,7 +1,7 @@
 // report.md in the reader's words, from the results record: one text for report.html and the part page's Report pane.
 // The engine's verdict prose is replaced by the record's sentences, probe keys read as words, convergence rows carry units.
-import { engineWords, esc } from './status.js';
-import { overallLine, sfMissing, tidy, vmPeakName, exNames, singRegion } from './fea-model.js';
+import { engineWords, esc, nameRegions, mathText } from './status.js';
+import { overallLine, sfMissing, tidy, vmPeakName, exNames, singRegion, verdictOf } from './fea-model.js';
 export const f2 = (v) => (v == null || isNaN(v) ? '–' : Number(v).toFixed(2));
 export const rq = (v) => (v == null || isNaN(v) ? '–' : String(+Number(v).toFixed(2))); // required SF as the part page prints it: 1.5, not 1.50
 export const f1 = (v) => (v == null || isNaN(v) ? '–' : (+Number(v).toPrecision(4)).toLocaleString('en-US', { maximumFractionDigits: 20 })); // stresses: 4 significant figures, as the part page prints them
@@ -12,16 +12,27 @@ const word = (ok) => (ok == null ? '' : ok ? 'PASS' : 'FAIL');
 // 4 significant figures, the digits the part page's Results panel gives for the same point (0.495, not 0.49)
 export const xyz = (p) => (Array.isArray(p) ? `x, y, z = ${p.map((c) => { const n = Number(c); return Math.abs(n) < 1e-3 ? '0' : String(+n.toPrecision(4)); }).join(', ')} mm` : '');
 
+// '[-2.753e-14, 4,000, 0.0]' -> '[0, 4,000, 0]': near-zero entries read 0 (relative to the largest entry), the rest keep their own digits
+export function tidyVec(m, body) {
+  const parts = body.split(/,\s+/), vals = parts.map((p) => Number(p.replace(/,/g, '')));
+  if (parts.length < 2 || vals.some((x) => !Number.isFinite(x))) return m;
+  const big = Math.max(...vals.map(Math.abs));
+  return `[${parts.map((p, i) => (Math.abs(vals[i]) <= Math.max(1e-6, big * 1e-9) ? '0' : /e/i.test(p) ? String(+vals[i].toPrecision(4)) : p.replace(/^(-?\d+)\.0+$/, '$1'))).join(', ')}]`;
+}
 // The verdict sentences, written from the record. They replace the engine's own prose in report.md.
 // an untrusted run (its two stresses disagree) gets one verdict word everywhere: UNTRUSTED, never PASS or FAIL
 // old: '' for current results, else whose they are ("previous setup", "earlier revision")
+// Out-of-date wording has one builder: the banner above the report says whose results these are (once), every verdict word below only says "was PASS"
+export const wasWord = (word) => `was ${word}`;
 export function verdict(r, untrusted, old = '', dfm = null) {
   const out = {};
-  const word = (ok) => (untrusted ? 'UNTRUSTED (re-run needed)' : ok == null ? '' : old ? `was ${ok ? 'PASS' : 'FAIL'} (${old})` : ok ? 'PASS' : 'FAIL');
+  // the one verdict (fea-model.js verdictOf) decides the word: an unconverged mesh is never PASS or FAIL in a sentence beside an Overall row that says Not proven yet
+  const vd = verdictOf(r, { dfm, old, untrusted }), np = vd.state === 'notproven' || vd.was === 'notproven';
+  const word = (ok) => (untrusted ? 'UNTRUSTED (re-run needed)' : ok == null ? '' : np ? (old ? wasWord('NOT PROVEN') : 'NOT PROVEN (an estimate: the mesh did not converge)') : old ? wasWord(ok ? 'PASS' : 'FAIL') : ok ? 'PASS' : 'FAIL');
   const sf = r.sf;
   if (sf && Number.isFinite(sf.value)) {
     const ex = sf.exclude?.length ? exNames(sf).join(', ') : 'none';
-    const at = sf.at?.xyz ? ` at ${xyz(sf.at.xyz)}${sf.at.step != null ? `, load step ${sf.at.step}` : ''}` : '';
+    const at = sf.at?.xyz ? ` at ${xyz(sf.at.xyz)}${sf.at.step != null ? `, load case ${sf.at.step}` : ''}` : '';
     const ok = meets(sf.value, sf.required);
     // where the peak sits, as report.md says it: in a connection region, or on a held face (the caveat was dropped)
     const sing = sf.at?.connection ? `; likely singular: in connection/coupling ${sf.at.connection}${singRegion(sf.at) ? ` (region ${singRegion(sf.at)})` : ''}` : sf.at?.support ? `; on support region ${sf.at.support} (a peak at a held face may be overstated)` : '';
@@ -36,7 +47,7 @@ export function verdict(r, untrusted, old = '', dfm = null) {
     if (tie.length) out.fatigue += ` The same minimum (${fa.n_min.toPrecision(4)}) is also reached at ${tie.map((s) => xyz(s.xyz)).join('; ')}.`;
   }
   // a pass with no SF, fatigue or checks behind it says so (fea-model.js sfMissing, the part page's rule too)
-  out.overall = overallLine(r, untrusted, old, dfm);
+  out.overall = old && !untrusted ? '' : overallLine(r, untrusted, old, dfm);   // out of date: the banner and the Overall row say it, not a third sentence
   return out;
 }
 
@@ -80,16 +91,29 @@ export function fatigueNote(r) {
 }
 
 // b: the part bundle (report, results, setup); untrusted: the run's two stresses disagree; oldWord: '' for current results, else "earlier revision" / "previous setup"
-export function reportSource(b, untrusted = false, oldWord = '') {
+// said: the page already states the refinement passes and why they stopped (report.html's banner), so the body leaves them out
+// the unit of one probe: displacement probes (field U) are mm, stress probes (field S) MPa, a modal probe f1, f2 ... Hz; unknown = none
+export function probeUnit(key, probes) {
+  const f = probes?.[key]?.field;
+  return f === 'U' ? 'mm' : f === 'S' ? 'MPa' : /^f\d+$/.test(key) ? 'Hz' : '';
+}
+// a report table row that is about one probe (its first cell is the probe's name) names the unit there, so no number in a Checks,
+// Convergence or Probe table stands without its unit; header and separator rows, and rows of other tables, stay as written
+export function unitRows(src, probes) {
+  if (!src || !probes) return src;
+  return src.replace(/^\|\s*([A-Za-z_][\w.-]*)\s*\|/gm, (m, k) => { const u = probes[k] ? probeUnit(k, probes) : ''; return u ? `| ${k} (${u}) |` : m; });
+}
+export function reportSource(b, untrusted = false, oldWord = '', said = false) {
   const r = b.results;
   const v = r ? verdict(r, untrusted, oldWord, b.dfm) : {};
   let src = tidy((b.report || '').replace(/<!--[\s\S]*?-->/g, ''));
+  if (said) { src = src.replace(/^Mesh refined by the engine:.*$\n?/m, ''); if (v.overall) v.overall = v.overall.split('\n')[0]; }
   // the engine's prose verdict lines and its spots table are replaced by the record's sentences
   const note = r ? stressNote(r) : '';
   src = src.replace(/^Safety factor .*$/m, () => (v.sf ? `${v.sf}${note ? ` ${note}` : ''}` : ''))
     .replace(/^Fatigue \(.*$/m, () => (v.fatigue ? `${v.fatigue}${r && fatigueNote(r) ? ` ${fatigueNote(r)}` : ''}` : ''))
     .replace(/^\| Spot \|[^\n]*\n(?:\|[^\n]*\n?)*/m, '')
-    .replace(/Overall: \*\*(PASS|FAIL|SF NOT COMPUTED)\*\*(?: \(the run finished[^)]*\))?/, () => v.overall || '') // the engine's own 'SF NOT COMPUTED' sentence too
+    .replace(/( ?)Overall: \*\*(PASS|FAIL|SF NOT COMPUTED)\*\*(?: \(the run finished[^)]*\))?(\.?)/, (m, sp, w, dot) => (v.overall ? sp + v.overall + dot : '')) // the engine's own 'SF NOT COMPUTED' sentence too
     // one convergence table: the engine's later "Probe | Coarse | Fine" table folds into it, every row with its change
     .replace(/^(\| Convergence[^\n]*\n\|[-| ]+\|\n(?:\|[^\n]*\n)*)([\s\S]*?)^\| Probe \| Coarse \| Fine \|[ \t]*\n\|[-| ]+\|[ \t]*\n((?:\|[^\n]*(?:\n|$))*)/m, (m, conv, mid, rows) => {
       const have = new Set([...conv.matchAll(/^\| ([^|]+?) \|/gm)].map((x) => x[1]));
@@ -135,15 +159,30 @@ export function reportSource(b, untrusted = false, oldWord = '') {
   const srcOf = new Map((r?.checks || []).filter((c) => c.probe && c.source).map((c) => [c.probe, c.source]));
   src = src.split('\n').map((line) => {
     if (!line.startsWith('|')) return line;
+    line = line.replace(/\[([-\d.,e+ ]+)\]/g, (m, body) => tidyVec(m, body));   // a vector cell reads as numbers, never raw floats (-2.753e-14 is 0)
     const cells = line.split('|'), s = srcOf.get(cells[1]?.trim());
-    if (s && cells.length === 9) cells[6] = ` ${s} `;
+    if (s && cells.length === 9) cells[6] = ` ${mathText(s)} `;
     // a table cell that is only "None" is an unloaded spot: "unloaded", as the part page reads it
     return cells.map((c) => (c.trim() === 'None' ? ` unloaded ` : c.replace(/\bmid_uz\b/g, 'Mid uz').replace(/\bsig_mid\b/g, 'Sig mid'))).join('|');
   }).join('\n');
   // out-of-date results: every verdict in the agent's prose and tables reads "was ... (earlier revision / previous setup)", never a bare pass
   if (oldWord) {
-    src = src.replace(/\| *Pass *\|/g, '| Result |').replace(/(?<!was )\b(PASS|FAIL)\b(?! \()/g, (w) => `was ${w} (${oldWord})`)
-      .replace(/([^\n.|]*)\b(passes|fails)\b([^\n.|]*)\./g, (m, a, w, z) => `${a}${w === 'passes' ? 'passed' : 'failed'}${z} (${oldWord}).`);
+    src = src.replace(/\| *Pass *\|/g, '| Result |').replace(/(?<!was )\b(PASS|FAIL)\b(?! \()/g, (w) => wasWord(w))
+      .replace(/([^\n.|]*)\b(passes|fails)\b([^\n.|]*)\./g, (m, a, w, z) => `${a}${w === 'passes' ? 'passed' : 'failed'}${z}.`);
   }
-  return src;
+  return mathText(nameRegions(sections(src), b.setup));
+}
+// the engine writes the whole analysis under one heading; the report reads one heading per section, put in front of the block that starts it
+// (a report that already carries such a heading, or has no engine analysis heading, is left as written)
+const SECTIONS = [[/^(?:Static|Modal|Buckling|Eigenvalue)\b.*\bmesh\b/im, 'Model and mesh'], [/^\| Check \|/m, 'Checks'], [/^\| Convergence\b/m, 'Convergence'],
+  [/^Safety factor\b/m, 'Safety factor'], [/^!\[/m, 'Result plots'], [/^\| Equilibrium\b/m, 'Equilibrium']];
+export function sections(src) {
+  const m = src.match(/^(#{1,6})\s*Analysis(?: \(engine\))?[ \t]*$/m);
+  if (!m) return src;
+  const lvl = m[1], at = m.index, rest = src.slice(at + m[0].length);
+  const have = (h) => new RegExp(`^#{1,6}\\s*${h}\\b`, 'mi').test(rest);
+  let out = rest;
+  const marks = SECTIONS.filter(([, h]) => !have(h)).map(([re, h]) => { const x = re.exec(out); return x && [x.index, h]; }).filter(Boolean).sort((a, c) => c[0] - a[0]);
+  for (const [i, h] of marks) out = `${out.slice(0, i)}${lvl} ${h}\n\n${out.slice(i)}`;
+  return `${src.slice(0, at)}${out.replace(/^\n+/, '')}`.replace(/\n{3,}/g, '\n\n');
 }

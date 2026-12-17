@@ -45,7 +45,7 @@ try:
           "extremes": {"mises": {"min": {"value": 1.0, "node": 0, "xyz": V[0]}, "max": {"value": 179.0, "node": 8237, "xyz": [5, 5, 0.3]}}}}
     import matplotlib.pyplot as plt
     seen, real = [], plt.close
-    pics.plt.close = lambda fig: seen.append((fig._suptitle.get_text(), [t.get_text() for ax in fig.axes for t in ax.texts]))
+    pics.plt.close = lambda fig: seen.append((fig.texts[-1].get_text(), [t.get_text() for ax in fig.axes for t in ax.texts]))
     try:
         pics.render(vz, "mises", os.path.join(tempfile.mkdtemp(prefix="r48p-"), "m.png"), pics.shared(vz))
     finally:
@@ -54,7 +54,7 @@ try:
     marks = [t for t in texts if t.startswith("max")]
     check("F1: each view label is the value only (plus a hidden note)", marks and all(t.split("\n")[0] == "max 179" for t in marks), texts)
     check("F3: no 'far side' tag in a view label", not any("far side" in t for t in marks), texts)
-    check("F1: the title says where the node lies, once", "0.3 mm below Face 1" in title and title.count("below Face") == 1, title)
+    check("F1: the caption (under the picture, W4) says where the node lies, once", "0.3 mm below Face 1" in title and title.count("below Face") == 1, title)
 except ImportError as x:
     print(f"pics: skipped on this host ({x})")
 

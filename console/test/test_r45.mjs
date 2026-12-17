@@ -10,16 +10,16 @@ assert.equal(M.materialDiff('Aluminium 6061-T6 plate', { name: '6061-T6' }, { br
 assert.equal(M.materialDiff('Titanium Grade 5', { name: 'Ti-6Al-4V custom' }, null), 'Ti-6Al-4V custom');
 assert.equal(M.materialDiff('', { name: 'A36' }, null), '');
 
-// F4: an older answer (not the newest) says only the newest reopens; the newest says the agent asked its next question
+// F4: an older answer (not the newest) says only the newest reopens; the newest says your AI asked its next question
 const at = (m) => `2026-12-12T10:${String(m).padStart(2, '0')}:00Z`;
 const qs = [1, 2, 3, 4, 5].map((i) => ({ id: `q-00${i}`, created: at(i), answer: { answer: 'a', at: at(10 + i) } }))
   .concat([{ id: 'q-006', created: at(20), answer: { answer: 'a', at: at(21) } }, { id: 'q-007', created: at(30) }]);
 for (const q of qs.slice(0, 5)) assert.equal(M.lockReasonOf(q, qs, 'report'), 'only the newest answer can be reopened', q.id);
-assert.equal(M.lockReasonOf(qs[5], qs, 'report'), 'the agent asked its next question');
+assert.equal(M.lockReasonOf(qs[5], qs, 'report'), 'your AI asked its next question');
 // answered while later Questions were open and still unanswered: that reason
 const open = [{ id: 'q-001', created: at(1), answer: { answer: 'a', at: at(11) } }, { id: 'q-002', created: at(2) }];
 assert.match(M.lockReasonOf(open[0], open, 'setup'), /later Questions were already open/);
-assert.equal(M.lockReasonOf(qs[0], qs, 'done'), 'the agent marked the part done');
+assert.equal(M.lockReasonOf(qs[0], qs, 'done'), 'your AI marked the part done');
 
 // F5: a failed static result superseded by a passing Optimize run
 const b = { topo: {}, static_results: { pass: false }, results: { pass: true }, dfm: { pass: true } };

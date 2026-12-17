@@ -148,3 +148,57 @@ def formula_string(x):
     for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()):
         if (bad := formula_string(v)) is not None: return bad
     return None
+
+
+def check_basis(setup):
+    """The setup values a hand-calc check target depends on: loads, load steps, supports, regions and the stiffness of the material.
+    A check carries the basis its target was computed for; when the setup's basis differs, the target is out of date (judge_check)."""
+    m = (setup or {}).get("material") or {}
+    return {
+        "loads": (setup or {}).get("loads") or [],
+        "steps": (setup or {}).get("steps") or [],
+        "bcs": (setup or {}).get("bcs") or [],
+        "regions": (setup or {}).get("regions") or {},
+        "material": {k: m.get(k) for k in ("E_MPa", "nu")},
+    }
+
+
+def _load_factor(old, new):
+    """k > 0 when every load of `new` is the load of `old` with its vector multiplied by the same positive k (nothing else changed), else None.
+    Reversed loads (k < 0) are not scaled: unsigned probes (vm_max, umag) cannot scale by a negative factor and asymmetric contacts/bearing change."""
+    if not (isinstance(old, list) and isinstance(new, list) and len(old) == len(new) and old): return None
+    k = None
+    for a, b in zip(old, new):
+        if not (isinstance(a, dict) and isinstance(b, dict)) or {x: y for x, y in a.items() if x != "vector"} != {x: y for x, y in b.items() if x != "vector"}: return None
+        va, vb = a.get("vector"), b.get("vector")
+        if not (isinstance(va, list) and isinstance(vb, list) and len(va) == len(vb)): return None
+        for x, y in zip(va, vb):
+            if not (isinstance(x, (int, float)) and isinstance(y, (int, float))): return None
+            if x == 0 or y == 0:
+                if x != y: return None
+                continue
+            if k is None: k = y / x
+            elif abs(y / x - k) > 1e-9 * max(1.0, abs(k)): return None
+    return k if k and k > 0 else None
+
+
+def judge_check(check, setup):
+    """(target, state) for one hand-calc check against the setup now. state: 'current' (no basis, or the basis still holds), 'recomputed'
+    (the target follows the load: the check says it scales with it, check["scales"] == "load", and the loads changed by one positive factor) or
+    'not_comparable' (the setup changed since the hand calculation and the app does not know the formula: never a Fail)."""
+    b, now = check.get("basis"), check_basis(setup)
+    if not isinstance(b, dict) or b == now: return check["target"], "current"
+    if check.get("scales") == "load" and b.get("bcs") == now["bcs"] and b.get("material") == now["material"] and (b.get("regions") or {}) == now["regions"] and (b.get("steps") or []) == now["steps"]:
+        k = _load_factor(b.get("loads"), now["loads"])
+        if k: return check["target"] * k, "recomputed"
+    return check["target"], "not_comparable"
+
+
+def stamp_check_basis(new, prev):
+    """Give each check of the setup `new` that has no basis the basis of the setup it was saved over (`prev`), so a later change of
+    the loads is seen. A first save has no earlier setup and stamps nothing."""
+    if isinstance(new, dict) and isinstance(prev, dict):
+        for c in new.get("checks") or []:
+            if isinstance(c, dict) and "basis" not in c and any(c.get("probe") == p.get("probe") and c.get("target") == p.get("target") for p in prev.get("checks") or [] if isinstance(p, dict)):
+                c["basis"] = check_basis(prev)
+    return new
