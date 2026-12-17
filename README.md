@@ -1,4 +1,6 @@
 # Ratchet
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d)
+
 
 Free, open-source (GPL-3.0-or-later) mechanical FEA for single parts. It runs natively on your own PC, installed with [pixi](https://pixi.sh). It runs entirely on your PC: no account, no cloud, no AI of its own. Your own AI assistant drives it through MCP, and the local web console (on localhost) shows the results.
 
