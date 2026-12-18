@@ -1,7 +1,7 @@
 """R20a: the run state is one thing in every place (header, ribbon, Details, home row, status line, viewer), sampled in a real browser every 250 ms
 from the click to 5 s after the end of a queued mesh build. Fails on any disagreement, doubled word, stale label, clipped status line, a mesh time
 that includes the queue wait, or a built mesh that is not shown. Engine: a stand-in (r20a_kit.STUB) so no real solve or mesher runs.
-Run: C:/Users/gbfoo/anaconda3/python.exe -m pytest -q tests/test_r20a_run_state.py   (needs playwright + chromium + the pixi env)"""
+Run: python -m pytest -q tests/test_r20a_run_state.py   (needs playwright + chromium + the pixi env)"""
 import re
 import time
 

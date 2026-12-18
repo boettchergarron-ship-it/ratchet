@@ -7,7 +7,7 @@
   last edit is saved; leaving the tab with an unsaved edit does not leave the text behind.
 - UX-1011 / UX-1017 / UX-1028 (5219ebf): the queued Stop button has one name in the ribbon and in Details; the home row says "Queued" like the part page; a built mesh
   is drawn in the 3D view.
-Run: C:/Users/gbfoo/anaconda3/python.exe -m pytest -q tests/test_r21a_status.py   (cwd app; needs playwright + chromium + the pixi env of ux-integration)"""
+Run: python -m pytest -q tests/test_r21a_status.py   (cwd app; needs playwright + chromium + the pixi env of ux-integration)"""
 import json
 import os
 import re
