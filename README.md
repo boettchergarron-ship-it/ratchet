@@ -7,6 +7,7 @@ It is for makers, hobbyists and student teams (FSAE, for example) who 3D-print o
 It is a screening estimate, not a certified analysis or an engineer's sign-off: one solid part at a time, linear analysis only, and not for safety-critical parts (brakes, steering, climbing, lifting, pressure vessels, medical, aircraft). See [Limits and disclaimer](#limits-and-disclaimer).
 
 ![About 10 seconds of the Ratchet demo: a bell-crank redesigned from 297 g to 211 g, 0 CNC rule violations, safety factor 2.01 against 2.0 required](docs/ratchet-demo.gif)
+  [Watch the 60-second demo video on YouTube](https://www.youtube.com/watch?v=FcLouZ_PkVA).
 
 Ratchet is free (GPL-3.0-or-later), with no account, no cloud and no AI of its own. Your AI runs it on your own PC, installed with [pixi](https://pixi.sh). The local web console (on localhost) shows the 3D results. Website: [ratchetdesign.com](https://ratchetdesign.com).
 
