@@ -1,4 +1,6 @@
 # Ratchet Design
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d)
+
 
 Ratchet Design is a free open-source FEA part checker that your own AI drives on your PC over MCP: give the AI a STEP file, the material, where the part is held and the loads, and it returns a safety factor, stress pictures and a report.
 
