@@ -23,7 +23,7 @@ function notRunningText(why) {
   return [
     `Ratchet is not running on this PC (could not reach ${URL_}${why ? ": " + why : ""}).`,
     "This extension is only a connector. It needs the free Ratchet app installed and started locally; nothing runs in the cloud.",
-    "Install: see https://ratchetdesign.com . Install pixi, then `git clone https://github.com/boettchergarron-ship-it/ratchet`, `cd ratchet`, `pixi install`.",
+    "Install: see https://ratchetdesign.com . Install pixi, then `git clone https://github.com/ratchet-design/ratchet`, `cd ratchet`, `pixi install`.",
     "Start: in the ratchet folder run `pixi run start` and leave it running (MCP server on port 8081, console at http://localhost:8080).",
     "Then call this tool again. If you changed the MCP port, set it in this extension's settings.",
   ].join("\n");

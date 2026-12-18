@@ -16,7 +16,7 @@ Install pixi once (see [pixi.sh](https://pixi.sh)):
 
 Then clone the repository and install the environment:
 
-    git clone https://github.com/boettchergarron-ship-it/ratchet
+    git clone https://github.com/ratchet-design/ratchet
     cd ratchet
     pixi install
 
@@ -140,7 +140,7 @@ Ratchet gives unverified screening estimates for engineering use, with no warran
 
 ## Issues
 
-Report bugs and ask questions in GitHub Issues: https://github.com/boettchergarron-ship-it/ratchet/issues. Include the Ratchet version, your OS, the output of `pixi run check` and the part's `log.jsonl`. Report security problems privately through GitHub's private vulnerability reporting (the Security tab of the repository), not in a public issue.
+Report bugs and ask questions in GitHub Issues: https://github.com/ratchet-design/ratchet/issues. Include the Ratchet version, your OS, the output of `pixi run check` and the part's `log.jsonl`. Report security problems privately through GitHub's private vulnerability reporting (the Security tab of the repository), not in a public issue.
 
 ## Tests
 
