@@ -1,8 +1,14 @@
-# Ratchet
+# Ratchet Design
 
-Free, open-source (GPL-3.0-or-later) mechanical FEA for single parts. It runs natively on your own PC, installed with [pixi](https://pixi.sh). It runs entirely on your PC: no account, no cloud, no AI of its own. Your own AI assistant drives it through MCP, and the local web console (on localhost) shows the results.
+Ratchet Design is a free open-source FEA part checker that your own AI drives on your PC over MCP: give the AI a STEP file, the material, where the part is held and the loads, and it returns a safety factor, stress pictures and a report.
 
-Results are screening estimates for engineering use. Read [Limits and disclaimer](#limits-and-disclaimer) before you rely on them.
+It is for makers, hobbyists and student teams (FSAE, for example) who 3D-print or CNC single parts such as brackets, mounts, arms and jigs, and already use an AI assistant.
+
+It is a screening estimate, not a certified analysis or an engineer's sign-off: one solid part at a time, linear analysis only, and not for safety-critical parts (brakes, steering, climbing, lifting, pressure vessels, medical, aircraft). See [Limits and disclaimer](#limits-and-disclaimer).
+
+![About 10 seconds of the Ratchet demo: a bell-crank redesigned from 297 g to 211 g, 0 CNC rule violations, safety factor 2.01 against 2.0 required](docs/ratchet-demo.gif)
+
+Ratchet is free (GPL-3.0-or-later), with no account, no cloud and no AI of its own. Your AI runs it on your own PC, installed with [pixi](https://pixi.sh). The local web console (on localhost) shows the 3D results. Website: [ratchetdesign.com](https://ratchetdesign.com).
 
 The stack: CAD in build123d, meshing in Gmsh, FEA in CalculiX, an MCP server for AI clients, and a local web console. Components never call each other. They all read and write the part folder `parts/<part>/` as specified in [CONTRACT.md](CONTRACT.md).
 
@@ -65,6 +71,54 @@ Run the engine on one part folder by hand, on a copy so the repo stays clean:
 4. Open http://localhost:8080 to watch the run and look at the 3D results.
 
 The longer walkthrough is in [MCP.md](MCP.md).
+
+## Connect your AI over MCP
+
+Ratchet is an MCP server on your own PC. Your AI client calls its tools (inspect the part, set up the run, solve, read results); the solver runs locally and the AI never gets a cloud copy of your part.
+
+- HTTP: after `pixi run start`, the server is at `http://127.0.0.1:8081/mcp`. For Claude Code: `claude mcp add --transport http ratchet http://127.0.0.1:8081/mcp`.
+- Stdio: `pixi run mcp-stdio`, for clients that launch the server themselves.
+- MCPB bundle: `mcpb/` holds a Claude Desktop extension (`ratchet.mcpb`, attached to the GitHub release). It needs the Ratchet app installed on your PC as above.
+- Registry: the official MCP Registry name is `io.github.ratchet-design/ratchet` (see `server.json`).
+
+Claude Code, Claude Desktop, Codex and Antigravity are covered in [MCP.md](MCP.md). Claude.ai custom connectors and ChatGPT cannot reach a server on 127.0.0.1, so use a local client.
+
+## Worked example
+
+The demo on [ratchetdesign.com](https://ratchetdesign.com) is an aluminium (7075-T6) bell-crank. The brief to the AI: loads of 2,500 N and 3,167 N on bores A and B, a fixed pivot ring, safety factor 2.0 or better, make it lighter and machinable.
+
+- The original part weighs 297 g. Ratchet runs a coarse and then a fine mesh in CalculiX; one real run took 23 s from reading the part to the verdict.
+- The size optimizer gets it down to 150 g at safety factor 2.01, but the DFM check finds 15 CNC rule violations.
+- The AI redesigns the pockets and sizes the part again, in steps (297, 288, 263, 253, 220, 211 g; web 6.0 to 2.0 mm, rib 6.0 to 2.6 mm).
+- Final part: 211 g (29 % lighter than the original), safety factor 2.01 against 2.0 required, peak stress 239 MPa against 480 MPa yield, 0 CNC rule violations.
+- Convergence check: the peak stress changed 2.3 % from the coarse to the fine mesh (convergence limit 5 %), on 68,916 fine-mesh nodes.
+
+This is one demo run on the author's PC, not a guarantee for your part.
+
+## FAQ
+
+**Is it really free?** Yes. GPL-3.0-or-later, no account, no sign-up, no run limit. The only income is optional manufacturing referral links (see [Manufacturing referrals](#manufacturing-referrals)); they do not change your price or results.
+
+**Does it need an AI assistant?** Yes. Ratchet has no AI of its own. You use Claude Code, Codex, Antigravity or another MCP client that runs on your PC.
+
+**Does my part leave my PC?** No. The solver and the console run locally and listen on 127.0.0.1 only. The app sends no analytics. The one network call is the update check, which fetches a version number from `https://ratchetdesign.com/version.json`; set `RATCHET_NO_UPDATE_CHECK=1` to turn it off.
+
+**How accurate is it?** The published benchmarks are 50 cases and 94 checks against textbook and NAFEMS results; all 94 are within tolerance (3 to 5 %), worst error 2.32 %, median 0.25 %, on Ratchet 0.1.0. Details: [BENCH.md](BENCH.md) and [ratchetdesign.com/validation](https://ratchetdesign.com/validation.html). Fatigue is an estimate and is not yet validated. There is no side-by-side comparison with a commercial FEA package yet.
+
+**What analyses does it run?** Static, vibration (modal) and buckling, each checked against benchmarks, plus a fatigue estimate. It also has a size optimizer, a topology optimizer, a DFM (manufacturing) checker, tube frames and trusses, 3D-print strength and mating-part connections.
+
+**What can it not do?** One part at a time, one solid body; assemblies are not supported over MCP. Linear analysis only. It does not predict weld or joint strength. Results are only as good as the loads, material and supports you give it, and printed parts are not isotropic. Not for safety-critical parts.
+
+**Which systems does it run on?** Windows, Linux and macOS (win-64, linux-64, osx-64, osx-arm64). Your PC does the work, so big meshes need RAM and time. The STEP file must be in mm.
+
+**Where do I ask something or report a bug?** [GitHub Issues](https://github.com/ratchet-design/ratchet/issues). More answers: [ratchetdesign.com/faq](https://ratchetdesign.com/faq.html).
+
+## Links
+
+- Website: [ratchetdesign.com](https://ratchetdesign.com)
+- FAQ: [ratchetdesign.com/faq](https://ratchetdesign.com/faq.html)
+- Validation: [ratchetdesign.com/validation](https://ratchetdesign.com/validation.html)
+- Issues: [github.com/ratchet-design/ratchet/issues](https://github.com/ratchet-design/ratchet/issues)
 
 ## Update check
 
