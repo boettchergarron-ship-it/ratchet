@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
-TIMEOUT_S = 3600  # one file; a file that runs longer counts as failed
+TIMEOUT_S = 5400  # one file; a file that runs longer counts as failed (tests/test_engine.py takes 47 to 60+ min on GitHub runners)
 TAIL_LINES = 25  # output lines shown for a failed file
 LONG = {"test_bench.py"}  # skipped unless --bench is given
 
