@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.boettchergarron-ship-it/ratchet",
+  "title": "Ratchet",
+  "description": "Free local FEA: safety factor for a STEP part. Needs the free Ratchet app installed on your PC.",
+  "repository": {
+    "url": "https://github.com/boettchergarron-ship-it/ratchet",
+    "source": "github"
+  },
+  "websiteUrl": "https://ratchetdesign.com",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/boettchergarron-ship-it/ratchet/releases/download/v0.1.0/ratchet.mcpb",
+      "fileSha256": "c70f3e1cff54aea1df34bc85239f1016eb236505a73e36f0bd9f3eb1619f8b52",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

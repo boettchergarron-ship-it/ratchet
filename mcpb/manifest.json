@@ -1,0 +1,64 @@
+{
+  "manifest_version": "0.3",
+  "name": "ratchet",
+  "display_name": "Ratchet",
+  "version": "0.1.0",
+  "description": "Connects your AI assistant to the free Ratchet FEA app on your own PC. Needs Ratchet installed locally.",
+  "long_description": "Ratchet is free, open-source mechanical FEA for single parts. It runs on your own PC: you give your AI assistant a STEP file, say where the part is held and what loads it, and get back a safety factor, stress pictures and a report. This extension is only a connector to the local Ratchet MCP server (http://127.0.0.1:8081/mcp). The free Ratchet app must be installed and running on the same PC (install steps at https://ratchetdesign.com); without it, the tools are listed but every call returns install and start steps. Results are screening estimates, not a certified analysis.",
+  "author": { "name": "Ratchet Design", "url": "https://ratchetdesign.com" },
+  "repository": { "type": "git", "url": "https://github.com/boettchergarron-ship-it/ratchet.git" },
+  "homepage": "https://ratchetdesign.com",
+  "support": "https://github.com/boettchergarron-ship-it/ratchet/issues",
+  "license": "GPL-3.0-or-later",
+  "keywords": ["fea", "cad", "engineering", "simulation", "step", "calculix"],
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": { "RATCHET_MCP_PORT": "${user_config.mcp_port}" }
+    }
+  },
+  "user_config": {
+    "mcp_port": {
+      "type": "string",
+      "title": "Ratchet MCP port",
+      "description": "Port of the local Ratchet MCP server. Leave 8081 unless you changed MCP_PORT.",
+      "default": "8081",
+      "required": false
+    }
+  },
+  "tools": [
+    { "name": "get_workflow", "description": "Read the step-by-step workflow first" },
+    { "name": "status", "description": "App version, engine queue and parts folder" },
+    { "name": "import_step", "description": "Make a part from a STEP file on this PC" },
+    { "name": "create_upload", "description": "Upload links for a STEP file, or open the part's brief" },
+    { "name": "add_mating_part", "description": "Add another body that touches the part" },
+    { "name": "inspect_part", "description": "Bounding box, volume and every CAD face" },
+    { "name": "list_materials", "description": "Material library with sources" },
+    { "name": "submit_job", "description": "Run a static, vibration or buckling analysis" },
+    { "name": "job_status", "description": "Progress of the running analysis" },
+    { "name": "job_results", "description": "Safety factor, convergence, checks and pictures" },
+    { "name": "cancel_job", "description": "Stop a queued or running job" },
+    { "name": "list_parts", "description": "Parts and their state" },
+    { "name": "get_setup", "description": "The part's saved setup" },
+    { "name": "solve_frame", "description": "Solve a tube frame or truss with beam elements" },
+    { "name": "optimize_topology", "description": "Make the part lighter for its loads" },
+    { "name": "check_dfm", "description": "Check geometry against a manufacturing process" },
+    { "name": "export_part", "description": "Write STEP, IGES, STL, 3MF and other CAD files" },
+    { "name": "manufacturing_options", "description": "Where a finished part can be made" },
+    { "name": "ask_question", "description": "Record a decision the user must make" },
+    { "name": "record_answer", "description": "Record the user's answer to a Question" },
+    { "name": "get_answers", "description": "The recorded answers for a part" },
+    { "name": "show_concepts", "description": "Show design concept sketches" },
+    { "name": "get_notes", "description": "Change requests the user wrote in the console" },
+    { "name": "reply_to_note", "description": "Reply to a console Note" },
+    { "name": "set_status", "description": "Show the user which gate the work is at" }
+  ],
+  "tools_generated": false,
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": { "node": ">=18.0.0" }
+  }
+}

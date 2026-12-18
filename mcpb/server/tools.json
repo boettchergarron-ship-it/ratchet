@@ -1,0 +1,611 @@
+[
+ {
+  "description": "Call this first. Returns the order of steps (upload, inspect, Questions to the user, submit, results, mating parts, materials, 3D-printed and sheet-metal parts, frames, optimisation), the units (mm, N, MPa) and the full setup.json reference (regions, bcs, loads, probes, criteria, material, fdm, shell, mating_parts, connections) plus the frame reference.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "get_workflowArguments"
+  },
+  "name": "get_workflow"
+ },
+ {
+  "description": "Make a part from a STEP file (.step or .stp) that is already on this PC: `path` is its absolute path. Returns the part_id; then call inspect_part. Use this instead of create_upload when you can name the file.",
+  "inputSchema": {
+   "properties": {
+    "path": {
+     "title": "Path",
+     "type": "string"
+    },
+    "name": {
+     "default": "",
+     "title": "Name",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "type": "object",
+   "title": "import_stepArguments"
+  },
+  "name": "import_step"
+ },
+ {
+  "description": "Step 1. Create a new part for the user. `name` is a short label such as \"bracket\". Returns part_id, an upload_page link to give the user (they open it and drop the STEP file) and a put_url for agents with a shell (curl -T part.step <put_url>). The links work once and expire in 1 hour. Afterwards the user says \"done\" and you call inspect_part. If a CAD bridge tool export_active_part is available, pass put_url to it instead of asking the user to upload. For a part the user already made in the console, pass its `part_id` instead of a name: nothing new is created; you get the brief they typed and, while the part has no STEP file, the upload links. For a tube frame or truss (solve_frame) pass frame=true: the part takes no STEP file, so no upload links are made.",
+  "inputSchema": {
+   "properties": {
+    "name": {
+     "default": "",
+     "title": "Name",
+     "type": "string"
+    },
+    "part_id": {
+     "default": "",
+     "title": "Part Id",
+     "type": "string"
+    },
+    "frame": {
+     "default": false,
+     "title": "Frame",
+     "type": "boolean"
+    }
+   },
+   "type": "object",
+   "title": "create_uploadArguments"
+  },
+  "name": "create_upload"
+ },
+ {
+  "description": "Add another body that touches the part (a bolted plate, a pin, a housing). `name` is a short label in capital letters, digits and underscores, at most 24 characters, e.g. PLATE (not PART); at most 5 per part. Returns a one-time upload_page link and put_url like create_upload (the links work once and expire in 1 hour); give the user the link, then call inspect_part(part_id, body=name). The user must export each mating part from the assembly IN PLACE, in the same coordinate frame as the part (do not re-centre or re-orient it), as a STEP file up to 50 MB. Then name it in the setup: \"mating_parts\": [{\"name\": \"PLATE\", \"material\": {\"E_MPa\": ..., \"nu\": ...}, \"mesh_scale\": 1}] (the server supplies the file; do not set step) and describe how the bodies touch in \"connections\": bonded = glued, never separates (any analysis); contact = presses but can open and slide (static only); bolt = preloaded bolt clamping the bodies (d_mm, preload_N, static only); pin = a pin through aligned holes carrying shear (static only). Mating parts get no safety factor (the safety factor is for the main part only). The full reference is in get_workflow.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "name": {
+     "title": "Name",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id",
+    "name"
+   ],
+   "type": "object",
+   "title": "add_mating_partArguments"
+  },
+  "name": "add_mating_part"
+ },
+ {
+  "description": "Step 2, after the user says the STEP file is uploaded. Waits up to 50 s for the upload, then returns the bounding box, volume (mm, mm3), the CAD faces (id, type, area mm2, centroid, normal) and a picture with the face ids. Use the ids and centroids to choose supports and loaded faces for submit_job (regions by plane, box, cylinder or faces). With `body` set to the name of a mating part (add_mating_part) it describes that body instead; compare its bounding box with the part's to check the two share one frame. Faces are listed largest area first, `limit` per call (default 80); a part with more faces says which range is listed, so call again with `offset` (the number of faces to skip, e.g. 80) to see the rest. The picture labels only the listed faces.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "body": {
+     "default": "",
+     "title": "Body",
+     "type": "string"
+    },
+    "offset": {
+     "default": 0,
+     "title": "Offset",
+     "type": "integer"
+    },
+    "limit": {
+     "default": 80,
+     "title": "Limit",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "inspect_partArguments"
+  },
+  "name": "inspect_part"
+ },
+ {
+  "description": "Step 3, after inspect_part and after you know the material, supports and loads. `setup` is the setup.json object (units mm, N, MPa): analysis, material {E_MPa, nu, yield_MPa, density_t_mm3}, mesh {size_mm}, regions, bcs, loads, probes, convergence, criteria {stress_probe, sf_required, exclude}; see get_workflow for every key. Starts the full two-level FEA in the background (it refines the mesh by itself, up to mesh.auto_passes more passes, default 2; see get_workflow) and returns at once; then poll job_status. One job per part. A mesh over the node limit is refused with a fix (coarser mesh.size_mm): the node count is known only once the mesh is built, so this returns \"Submitted.\" and the refusal comes in job_status, right after meshing and before any solve. Refused while a blocking Question is unanswered (get_answers). A part still at an earlier gate moves to the analysis gate (set_status is not needed for that).",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "setup": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "title": "Setup"
+    }
+   },
+   "required": [
+    "part_id",
+    "setup"
+   ],
+   "type": "object",
+   "title": "submit_jobArguments"
+  },
+  "name": "submit_job"
+ },
+ {
+  "description": "Stops this part's queued or running job at once: the solver and mesher are killed, the engine queue is freed and the job's state becomes stopped. A job that has already finished cannot be cancelled.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "cancel_jobArguments"
+  },
+  "name": "cancel_job"
+ },
+ {
+  "description": "Make the part lighter for its loads. Needs a finished static job for the part (submit_job, then job_results): its setup (regions, supports, loads, material, mesh) is reused. `topology` is the setup.json topology block: {\"volume_fraction\": 0.4 (required, share of the volume kept, 0 to 1), \"keep\": [region names that must stay solid, e.g. bolt bosses and loaded faces], \"filter_mm\", \"er\", \"max_iter\" (1 to 200, default 120; if it is below what this layout needs, the call is refused before any run starts and the error gives the minimum), \"penalty\", \"xmin\", \"cyclic\": {\"axis\", \"n\", \"center\"}, \"extrude\": \"x\"|\"y\"|\"z\" (a constant-section plate profile), \"mirror\": {\"axis\", \"at\"}}. `process` is how it will be made: profile_2d (waterjet/laser plate), cnc_3axis, turning, mill_turn, sheet_metal, am_fdm, am_sla, am_sls or am_metal. A CNC, turning, mill_turn or sheet_metal process needs topology.extrude (a 2D profile): without it the rebuilt part would be a faceted mesh, not machinable geometry. Runs ONE background job: topology optimisation, a manufacturable rebuild, a confirming FEA solve of the rebuilt part, a DFM check against the process and the CAD export. Poll job_status (it shows the stage), then job_results.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "topology": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "title": "Topology"
+    },
+    "process": {
+     "title": "Process",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id",
+    "topology",
+    "process"
+   ],
+   "type": "object",
+   "title": "optimize_topologyArguments"
+  },
+  "name": "optimize_topology"
+ },
+ {
+  "description": "Check the part's current geometry (after inspect_part, or after an optimisation) against the Hard Rules of a manufacturing process: process is one of profile_2d, cnc_3axis, turning, mill_turn, sheet_metal, am_fdm, am_sla, am_sls, am_metal. Free, takes seconds. Returns pass or the violated rules with value, limit, place (mm) and fix, plus the advisory notes that are not checked. It records the process for the part. For 3D printing (am_*), build_dir [x, y, z] is the direction the layers stack in (overhangs are measured against it); it is kept for the part. Without it the check uses the one given before, else the setup's fdm.build_dir, else +z, and says which. supports: true when the part may print with supports (down-facing overhangs are then not a Hard Rule violation); it is kept for the part, like build_dir. Omit it to keep the one given before.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "process": {
+     "title": "Process",
+     "type": "string"
+    },
+    "build_dir": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Build Dir"
+    },
+    "supports": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Supports"
+    }
+   },
+   "required": [
+    "part_id",
+    "process"
+   ],
+   "type": "object",
+   "title": "check_dfmArguments"
+  },
+  "name": "check_dfm"
+ },
+ {
+  "description": "Write the part's CAD files into the part's export folder (the console part page's deliverable .zip carries them in its export/ folder): STEP, IGES, STL, 3MF and BREP (target neutral) and rebuild scripts for fusion, onshape, solidworks and freecad (those need the feature model an optimisation job writes). The native rebuild scripts are experimental: they have never been run in those CAD programs (solidworks also needs the separate SolidPilot connector), so ask for one only when the user wants it and tell them to check the rebuilt volume. `targets` is any of neutral, fusion, onshape, solidworks, freecad; empty means neutral. A native target is written only when its feature model rebuilds the analysed part; the reply names the mismatch (file and % off) or the native targets not written. Free. Returns the files written and the volume check against the analysed part.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "targets": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Targets"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "export_partArguments"
+  },
+  "name": "export_part"
+ },
+ {
+  "description": "The material library: metals, plastics and 3D-printed (FDM) plastics with E, nu, yield, ultimate strength, density, the layer (Z) strength of printed ones, and the source of every number. Use a key as \"material\": {\"name\": \"<key>\"} in a setup; numbers you add yourself win. Entries marked NOT fully verified name the assumed value: tell the user. Printed values depend on printer and settings.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "list_materialsArguments"
+  },
+  "name": "list_materials"
+ },
+ {
+  "description": "Solve a tube frame or truss with beam elements: no STEP file and no mesh. `setup` is {\"analysis\": \"frame\", \"material\": {...} or {\"name\": \"4130\"}, \"frame\": {\"nodes\", \"sections\", \"members\", \"supports\", \"loads\" or \"steps\", \"gravity\"}, \"criteria\": {\"sf_required\", \"buckle_required\"}} (units mm, N, MPa; the Frames reference is at the end of get_workflow). Returns member forces, stresses, yield and buckling safety factors, reactions and a picture through job_status and job_results. `name` labels a new frame; pass `part_id` instead to re-run an existing one after a change. Limits: linear, rigid joints unless pinned, no joint or weld strength, no local tube-wall buckling.",
+  "inputSchema": {
+   "properties": {
+    "name": {
+     "title": "Name",
+     "type": "string"
+    },
+    "setup": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "string"
+      }
+     ],
+     "title": "Setup"
+    },
+    "part_id": {
+     "default": "",
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "setup"
+   ],
+   "type": "object",
+   "title": "solve_frameArguments"
+  },
+  "name": "solve_frame"
+ },
+ {
+  "description": "The app's version, the engine queue (what is running and what waits) and the folder the parts live in.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "statusArguments"
+  },
+  "name": "status"
+ },
+ {
+  "description": "Where a finished part can be made: the process it was checked for, the CAD files to send (absolute paths on this PC), the vendors that make it (name, what they do, link) and the referral disclosure. Call it after job_results shows a PASS. Tell the user the disclosure.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "manufacturing_optionsArguments"
+  },
+  "name": "manufacturing_options"
+ },
+ {
+  "description": "Poll after submit_job. Returns queued, running, done or failed with the exit code meaning (0 passed, 1 finished but a check or safety factor failed, 2 tool failure, 5 invalid setup), elapsed time and the last lines of the engine output. While it runs it shows the progress: a percent and the step in words (mesh, solve, results). A topology job (optimize_topology) also shows its stage (topo, recon, engine, dfm, export). When done or failed call job_results.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "job_statusArguments"
+  },
+  "name": "job_status"
+ },
+ {
+  "description": "After job_status says done. Returns the safety factor against the required one, convergence between the coarse and fine mesh, checks, probe values, equilibrium residual, fatigue if present, the engine report, a link to the 3D viewer and result pictures. If the job failed it returns the error lines instead. Explain the result and its caveats to the user.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "job_resultsArguments"
+  },
+  "name": "job_results"
+ },
+ {
+  "description": "List the parts with their state (awaiting upload, uploaded, inspected, queued, running, done, failed).",
+  "inputSchema": {
+   "properties": {},
+   "type": "object",
+   "title": "list_partsArguments"
+  },
+  "name": "list_parts"
+ },
+ {
+  "description": "The part's saved setup.json: the one the user saved in the console Setup tab (or the last one submitted). Submit it as is with submit_job(part_id, setup), or edit it first; tell the user what you changed.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "get_setupArguments"
+  },
+  "name": "get_setup"
+ },
+ {
+  "description": "Ask the user a decision you must not make alone (material, supports, loads, required safety factor, accepting a result). The Question is shown read-only in the console; the user answers it in your AI chat, and you record that answer with record_answer. `options`: 2 to 8 short choices; add \"change\" when the user may want something else (they must then give a reason). `gate`: brief, concepts, cad, cad_review (the console shows it as \"CAD review\"), setup (\"FEA inputs\"), analysis, optimize, report or done (default: the current gate). `blocking` true (default) means you wait for the answer: the console shows the part as waiting. Returns the Question id and what to ask in the chat; then wait for the reply and call record_answer.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "text": {
+     "title": "Text",
+     "type": "string"
+    },
+    "options": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Options",
+     "type": "array"
+    },
+    "gate": {
+     "default": "",
+     "title": "Gate",
+     "type": "string"
+    },
+    "blocking": {
+     "default": true,
+     "title": "Blocking",
+     "type": "boolean"
+    },
+    "recommended": {
+     "default": "",
+     "title": "Recommended",
+     "type": "string"
+    },
+    "why": {
+     "default": "",
+     "title": "Why",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id",
+    "text",
+    "options"
+   ],
+   "type": "object",
+   "title": "ask_questionArguments"
+  },
+  "name": "ask_question"
+ },
+ {
+  "description": "Record the user's reply, given in your AI chat, to a Question from ask_question. `choice` must be one of the Question's options; \"change\" needs the user's `reason`. The answer is stored where the console shows it, and the part leaves the waiting state when every blocking Question is answered. `replace` true: the user changed their mind, so the newest answer is reopened first (only while the agent has not moved past its gate; otherwise this is refused) and this choice is recorded in its place. Then call get_answers.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "question_id": {
+     "title": "Question Id",
+     "type": "string"
+    },
+    "choice": {
+     "title": "Choice",
+     "type": "string"
+    },
+    "reason": {
+     "default": "",
+     "title": "Reason",
+     "type": "string"
+    },
+    "replace": {
+     "default": false,
+     "title": "Replace",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "part_id",
+    "question_id",
+    "choice"
+   ],
+   "type": "object",
+   "title": "record_answerArguments"
+  },
+  "name": "record_answer"
+ },
+ {
+  "description": "Every Question on the part with its answer (null while unanswered; an answer is {answer, reason, at}; record_answer with replace=true reopens and changes the newest one) the blocking Questions still open, and the number of pending Notes. Once every blocking Question is answered the part leaves the waiting state.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "get_answersArguments"
+  },
+  "name": "get_answers"
+ },
+ {
+  "description": "Show design concepts as pictures, before the user picks one. `concepts`: 1 to 8 items {name, summary, svg}: name is short (it names the files), summary is one line on what the concept is, svg is the sketch as SVG markup (at most 200 KB; no script, foreignObject, image or links to other files). Saves concepts/<name>.svg and concepts/<name>.png in the part folder and returns a picture of each with the absolute paths. Show every picture in your chat (a markdown image with the absolute PNG path), then ask which concept to build: ask_question(part_id, ..., gate=\"concepts\").",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "concepts": {
+     "items": {
+      "additionalProperties": true,
+      "type": "object"
+     },
+     "title": "Concepts",
+     "type": "array"
+    }
+   },
+   "required": [
+    "part_id",
+    "concepts"
+   ],
+   "type": "object",
+   "title": "show_conceptsArguments"
+  },
+  "name": "show_concepts"
+ },
+ {
+  "description": "The user's Notes from the console with their status (pending, applied or rejected) and your earlier reply. A Note may carry `anchor` (a face id or point), `setup` (a setup.json merge patch to apply: null deletes a key, lists are replaced whole) and `stop` (true: stop what you are doing and read it first). Answer each pending Note with reply_to_note. A Note sent in the console reaches get_notes about 8 s after the user clicks Send note (the console holds it for its Undo window): if the user says they sent one and it is not listed, call get_notes again in about 10 s.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id"
+   ],
+   "type": "object",
+   "title": "get_notesArguments"
+  },
+  "name": "get_notes"
+ },
+ {
+  "description": "Record what you did with a Note: status \"applied\" or \"rejected\" and a one-line reply (what changed, or why not). The console shows it next to the Note. A later call for the same Note replaces the reply.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "note_id": {
+     "title": "Note Id",
+     "type": "string"
+    },
+    "status": {
+     "title": "Status",
+     "type": "string"
+    },
+    "reply": {
+     "title": "Reply",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id",
+    "note_id",
+    "status",
+    "reply"
+   ],
+   "type": "object",
+   "title": "reply_to_noteArguments"
+  },
+  "name": "reply_to_note"
+ },
+ {
+  "description": "Show progress in the console: the gate you are at (brief, concepts, cad, cad_review shown as \"CAD review\", setup shown as \"FEA inputs\", analysis, optimize, report, done) and a short line on what you are doing. The part stays waiting while a blocking Question is open.",
+  "inputSchema": {
+   "properties": {
+    "part_id": {
+     "title": "Part Id",
+     "type": "string"
+    },
+    "gate": {
+     "title": "Gate",
+     "type": "string"
+    },
+    "msg": {
+     "title": "Msg",
+     "type": "string"
+    }
+   },
+   "required": [
+    "part_id",
+    "gate",
+    "msg"
+   ],
+   "type": "object",
+   "title": "set_statusArguments"
+  },
+  "name": "set_status"
+ }
+]
