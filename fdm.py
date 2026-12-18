@@ -39,11 +39,12 @@ def criterion(t, n, z, s):
     return ni[w, k], sn[w, k], tau[w, k]
 
 
-def run(pd, tag, setup, size):
+def run(pd, tag, setup, size, preloaded=None, raw_out=None):
     n, z, s, req = params(setup)
-    ids, xyz, t, out = load_stress_steps(pd, tag, step_names(setup))
+    ids, xyz, t, out = load_stress_steps(pd, tag, step_names(setup), preloaded=preloaded)
     ni, sn, tau = criterion(t, n, z, s)
-    json.dump({str(int(i)): float(f"{v:.4g}") for i, v in zip(ids, ni)}, open(f"{pd}/fea/{tag}/fdm.json", "w", encoding="utf-8"), separators=(",", ":"))
+    if raw_out is not None: raw_out["fdm"] = (ids, ni)
+    open(f"{pd}/fea/{tag}/fdm.json", "w", encoding="utf-8").write(json.dumps({str(i): float(f"{v:.4g}") for i, v in zip(ids.tolist(), ni.tolist())}, separators=(",", ":")))
     by = {a: round(float(criterion(t, np.eye(3)[j], z, s)[0][~out].min()), 4) for j, a in enumerate("xyz")}
     sp = spots(ni, xyz, ~out, 5, 2 * size)
     row = lambda i: {"node": int(ids[i]), "xyz": [round(float(x), 3) for x in xyz[i]], "n": round(float(ni[i]), 4), "sn_MPa": round(float(sn[i]), 2), "tau_MPa": round(float(tau[i]), 2)}

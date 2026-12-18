@@ -1,5 +1,6 @@
 # Patches CalculiX (GPL-2.0-or-later, Copyright (C) Guido Dhondt); the patched source stays under the GPL.
-"""Build-time speed patches for the ccx 2.20 source (src/ dir as the argument). Each one leaves the equations and their solution unchanged:
+"""Build-time speed patches for the ccx 2.24 source (src/ dir as the argument; ported from 2.20, which it no longer fits: mastruct and
+linstatic have other signatures there). Each one leaves the equations and their solution unchanged:
 
 1. pardiso.c, ordering: ccx sets iparm[0]=0, which makes MKL PARDISO reset every iparm to its default, so ccx's iparm[1]=3 (parallel
    nested-dissection reordering) is dropped and METIS reorders serially on every factorization. Load MKL's defaults for the matrix type
@@ -8,6 +9,9 @@
    instead of ccx's full sort of every entry, and while the sparsity pattern is unchanged (same contact elements) keep PARDISO's ordering
    and symbolic factorization and redo only the numeric factorization (phase 22). Each increment starts with a fresh factorization
    (remastruct calls pardiso_keep_reset), as in stock ccx. Checked: phase-22 solutions equal fresh phase-12 ones to 1e-13.
+   The same for frictionless contact (symmetric matrix, mtype -2, symmetryflag 0): only the pardiso_main call in nonlingeo's Newton loop
+   (nonlingeo.c sets pd_nlc=1 around it when ncont!=0 and mortar!=1) keeps the factorization; every other symmetric caller (linear static,
+   frequency, buckling, sigma!=0, the call before the loop) releases a kept one and factors as before. CCX_SYMREUSE: unset or 1 = on, 0 = off.
 3. mafillsmmain.c, mafillsmasmain.c: the stiffness is assembled into one full copy of the matrix per thread and the copies are then summed
    in a serial loop (about 1 s per iteration on a 150k-equation contact model with 16 threads). Run those sums with OpenMP; each entry is
    still summed over the threads in the same order.
@@ -21,6 +25,15 @@
    caller releases the kept factor first. Cost: the factor and one matrix copy stay in memory until the next solve.
 6. mastruct.c: in the same decks ccx also rebuilds the matrix structure at every step. Keep the first step's result and return it while
    the element, SPC and MPC definitions are unchanged (linear static, no contact, no cascading MPCs, no network).
+8. mafillsmmain.c, nonlingeo.c: every Newton iteration of a contact run assembles the stiffness of all solids again, though without NLGEOM
+   it does not change (the contact elements do). In a static step without NLGEOM, no mass, buckling, thermal or prestress, keep the
+   assembled ad, au and (rhsi==1) element-loop fext of the frozen set F = plain C3D solids that touch no dependent node of a labelled
+   MPC (RIGID, KNOT, ...; nonlinmpc rewrites their coefficients). Later calls assemble only the other ("live") elements, through a masked
+   copy of ipkon, and add the kept values; the kept values are valid while the hash (patch 7's pd_hash) of every input of F's assembly is
+   unchanged, and are remapped when the matrix structure grew (a new contact element) or dropped as a miss. All of it runs in the main
+   thread; the live pass uses one thread unless it has over 20000 elements. The sum equals the stock assembly up to summation order.
+   CCX_KCACHE: unset or 1 = on, 0 = off (code path as after patches 1-7), verify = also assemble the stock way each call and print
+   hit/miss/remap with the max relative difference of ad, au, fext. Except with 0, one line at program end: hits, misses, remaps, elements.
 
 Motor coupler (4-step contact deck, 32k nodes, 16 threads): 3.2 s -> 2.2 s per Newton iteration, same iterations, stresses on nodes above
 250 MPa unchanged (0.00%).
@@ -38,21 +51,51 @@ def ins_after(s, anchor, text):
 NL = chr(10)
 RS_DECL = r'''
 #include <string.h>
-static ITG rs_have=0,rs_neq=0,rs_nzs=0,*rs_icol=NULL,*rs_irow=NULL,*rs_map=NULL;  /* kept factorization (patch 2) */
+void FORTRAN(pardisoinit,(long long *,ITG *,ITG *));  /* not declared in pardiso.h; gcc 14 rejects the implicit declaration */
+static ITG rs_have=0,rs_neq=0,rs_nzs=0,rs_mt=1,*rs_icol=NULL,*rs_irow=NULL,*rs_map=NULL;  /* kept factorization (patch 2); rs_mt = its PARDISO matrix type (1 friction, -2 symmetric) */
+ITG pd_nlc=0;  /* patch 2: set by nonlingeo around the pardiso_main call of a contact Newton iteration */
+static ITG rs_symon=-1;  /* CCX_SYMREUSE: -1 not read yet, 0 off, 1 on */
 static void rs_release(void){
-  ITG maxfct=1,mnum=1,phase=-1,*perm=NULL,nrhs=1,mtype=1,msglvl=0,error=0,neq=rs_neq;
+  ITG maxfct=1,mnum=1,phase=-1,*perm=NULL,nrhs=1,mtype=rs_mt,msglvl=0,error=0,neq=rs_neq;
   double *b=NULL,*x=NULL;
   FORTRAN(pardiso,(pt,&maxfct,&mnum,&mtype,&phase,&neq,aupardiso,pointers,icolpardiso,perm,&nrhs,iparm,&msglvl,b,x,&error));
-  SFREE(icolpardiso);SFREE(aupardiso);SFREE(pointers);SFREE(rs_map);SFREE(rs_icol);SFREE(rs_irow);
+  SFREE(icolpardiso);SFREE(aupardiso);SFREE(pointers);SFREE(rs_map);SFREE(rs_icol);SFREE(rs_irow);rs_map=NULL;rs_icol=NULL;rs_irow=NULL;
   icolpardiso=NULL;aupardiso=NULL;pointers=NULL;rs_have=0;
 }
 void pardiso_keep_reset(void){if(rs_have) rs_release();}  /* called by remastruct at an increment's start */
 '''
 RS_FACTOR = r'''
+  if(rs_symon<0){env=getenv("CCX_SYMREUSE");rs_symon=(env&&atoi(env)==0)?0:1;}
+  if(*symmetryflag==0&&pd_nlc&&rs_symon&&*sigma==0.){  /* patch 2: frictionless contact, Newton iteration of nonlingeo */
+    ITG nq=*neq,nz=*nzs,r;
+    mtype=-2;
+    if(rs_have&&rs_mt==-2&&rs_neq==nq&&rs_nzs==nz&&memcmp(rs_icol,icol,sizeof(ITG)*nq)==0&&memcmp(rs_irow,irow,sizeof(ITG)*nz)==0){
+      phase=22;iparm[0]=1;iparm[1]=3;  /* same pattern: refill the values (same order as ccx's loop below), numeric factorization only */
+      k=0;l=0;
+      for(r=0;r<nq;r++){aupardiso[k++]=ad[r];for(j=0;j<icol[r];j++,l++) aupardiso[k++]=au[l];}
+    }else{
+      if(rs_have) rs_release();
+      ndim=nq+nz;
+      NNEW(pointers,ITG,nq+1);NNEW(icolpardiso,ITG,ndim);NNEW(aupardiso,double,ndim);
+      k=0;l=0;pointers[nq]=ndim+1;
+      for(r=0;r<nq;r++){pointers[r]=k+1;icolpardiso[k]=r+1;aupardiso[k++]=ad[r];for(j=0;j<icol[r];j++,l++){icolpardiso[k]=irow[l];aupardiso[k++]=au[l];}}
+      NNEW(rs_icol,ITG,nq);NNEW(rs_irow,ITG,nz);
+      memcpy(rs_icol,icol,sizeof(ITG)*nq);memcpy(rs_irow,irow,sizeof(ITG)*nz);
+      rs_neq=nq;rs_nzs=nz;rs_have=1;rs_mt=-2;
+      for(i=0;i<64;i++){pt[i]=0;}
+      FORTRAN(pardisoinit,(pt,&mtype,iparm));
+      iparm[0]=1;iparm[1]=3;
+      phase=12;
+    }
+    mkl_domain_set_num_threads(mthread_mkl,MKL_DOMAIN_PARDISO);
+    FORTRAN(pardiso,(pt,&maxfct,&mnum,&mtype,&phase,neq,aupardiso,pointers,icolpardiso,perm,&nrhs,iparm,&msglvl,b,x,&error));
+    if(error!=0) printf(" *ERROR in pardiso_factor: PARDISO error %d\n",(int)error);
+    return;
+  }
   if(*symmetryflag!=0&&*inputformat==1&&*sigma==0.){  /* patch 2: frictional contact */
     ITG nq=*neq,nz=*nzs,r,c,p,m,*pos=NULL;
     mtype=1;
-    if(rs_have&&rs_neq==nq&&rs_nzs==nz&&memcmp(rs_icol,icol,sizeof(ITG)*nq)==0&&memcmp(rs_irow,irow,sizeof(ITG)*nz)==0){
+    if(rs_have&&rs_mt==1&&rs_neq==nq&&rs_nzs==nz&&memcmp(rs_icol,icol,sizeof(ITG)*nq)==0&&memcmp(rs_irow,irow,sizeof(ITG)*nz)==0){
       phase=22;iparm[0]=1;iparm[1]=3;  /* same pattern: numeric factorization only (ccx set iparm[0]=0 above) */
     }else{
       if(rs_have) rs_release();
@@ -71,7 +114,7 @@ RS_FACTOR = r'''
       SFREE(pos);
       NNEW(rs_icol,ITG,nq);NNEW(rs_irow,ITG,nz);
       memcpy(rs_icol,icol,sizeof(ITG)*nq);memcpy(rs_irow,irow,sizeof(ITG)*nz);
-      rs_neq=nq;rs_nzs=nz;rs_have=1;
+      rs_neq=nq;rs_nzs=nz;rs_have=1;rs_mt=1;
       for(i=0;i<64;i++){pt[i]=0;}
       FORTRAN(pardisoinit,(pt,&mtype,iparm));
       iparm[0]=1;iparm[1]=3;
@@ -190,8 +233,11 @@ void mastruct(ITG *nk, ITG *kon, ITG *ipkon, char *lakon, ITG *ne,
               ITG *nmethod,ITG *ithermal, ITG *ikboun, ITG *ilboun, 
               ITG *iperturb, ITG *mi, ITG *mortar, char *typeboun,
               char *labmpc, ITG *iit, ITG *icascade,ITG *network,
-              ITG *iexpl){
-  ITG nkey=0,*key=NULL,use=(*iit<0)&&(*icascade==0)&&(*nmethod==1)&&(*iperturb==0)&&(*network==0),mt=mi[1]+1;
+              ITG *iexpl,ITG *ielmat,char *matname){
+  ITG nkey=0,*key=NULL,use,mt=mi[1]+1,ms_i,ms_u=0;
+  /* 2.24: a substructure (superelement, label U...) takes its dofs from a matrix file that the key does not cover: no cache then */
+  for(ms_i=0;ms_i<*ne;ms_i++) if(ipkon[ms_i]>=0&&lakon[8*ms_i]=='U') ms_u=1;
+  use=(*iit<0)&&(*icascade==0)&&(*nmethod==1)&&(*iperturb==0)&&(*network==0)&&(ms_u==0);
   if(use){
     key=ms_makekey(nk,ipkon,lakon,ne,nodeboun,ndirboun,nboun,ipompc,nodempc,nmpc,isolver,ikmpc,ilmpc,ithermal,ikboun,ilboun,iperturb,mi,mortar,typeboun,labmpc,nmethod,&nkey);
     if(ms_have&&ms_nkey==nkey&&ms_nt==mt**nk&&memcmp(ms_key,key,sizeof(ITG)*nkey)==0){
@@ -203,7 +249,7 @@ void mastruct(ITG *nk, ITG *kon, ITG *ipkon, char *lakon, ITG *ne,
       return;
     }
   }
-  mastruct_real(nk,kon,ipkon,lakon,ne,nodeboun,ndirboun,nboun,ipompc,nodempc,nmpc,nactdof,icol,jq,mast1p,irowp,isolver,neq,ikmpc,ilmpc,ipointer,nzs,nmethod,ithermal,ikboun,ilboun,iperturb,mi,mortar,typeboun,labmpc,iit,icascade,network,iexpl);
+  mastruct_real(nk,kon,ipkon,lakon,ne,nodeboun,ndirboun,nboun,ipompc,nodempc,nmpc,nactdof,icol,jq,mast1p,irowp,isolver,neq,ikmpc,ilmpc,ipointer,nzs,nmethod,ithermal,ikboun,ilboun,iperturb,mi,mortar,typeboun,labmpc,iit,icascade,network,iexpl,ielmat,matname);
   if(use){
     if(ms_have){free(ms_key);free(ms_nactdof);free(ms_icol);free(ms_jq);free(ms_irow);}
     ms_have=1;ms_key=key;ms_nkey=nkey;ms_nt=mt**nk;
@@ -259,7 +305,7 @@ MA_HEAD = r"""  {extern ITG pd_kcopy(double *,double *,ITG *,ITG *,ITG,ITG,unsig
    if(ma_key&&!ma_chk&&pd_kcopy(ad,au,icol,irow,*neq,*nzs,ma_key)){
      *nzl=0;for(ma_i=neq[1];ma_i>=1;ma_i--){if(icol[ma_i-1]>0){*nzl=ma_i;break;}}
      for(ma_i=0;ma_i<neq[1];ma_i++) fext[ma_i]=0.;
-     FORTRAN(mafillsmforc,(nforc,ndirforc,nodeforc,xforcact,nactdof,fext,ipompc,nodempc,coefmpc,mi,&rhsi,fnext,&nmethodl,ntrans,inotr,trab,co));
+     FORTRAN(mafillsmforc,(nforc,ndirforc,nodeforc,xforcact,nactdof,fext,ipompc,nodempc,coefmpc,mi,&rhsi,fnext,nmethod,ntrans,inotr,trab,co));
      printf(" mafill: reused the stiffness matrix of the previous step\n");
    }else{
 """
@@ -269,14 +315,14 @@ MA_TAIL = r"""
        if(ma_i<0) printf(" mafill verify: no kept matrix for this key\n");
        else{
 	 NNEW(ma_f,double,neq[1]);
-	 FORTRAN(mafillsmforc,(nforc,ndirforc,nodeforc,xforcact,nactdof,ma_f,ipompc,nodempc,coefmpc,mi,&rhsi,fnext,&nmethodl,ntrans,inotr,trab,co));
+	 FORTRAN(mafillsmforc,(nforc,ndirforc,nodeforc,xforcact,nactdof,ma_f,ipompc,nodempc,coefmpc,mi,&rhsi,fnext,nmethod,ntrans,inotr,trab,co));
 	 for(ma_nzl=neq[1];ma_nzl>=1;ma_nzl--){if(icol[ma_nzl-1]>0) break;}
 	 printf(" mafill verify: matrix %s, load vector %s, nzl %s\n",ma_i==0?"identical":"DIFFERENT",
 		memcmp(ma_f,fext,sizeof(double)*neq[1])==0?"identical":"DIFFERENT",ma_nzl==*nzl?"identical":"DIFFERENT");
 	 SFREE(ma_f);
        }
      }
-     if(nmethodl==0) ma_key=0;  /* a non-positive Jacobian was reported: a later step must report it again */
+     if(*nmethod==0) ma_key=0;  /* a non-positive Jacobian was reported: a later step must report it again */
    }
    pd_key=ma_key;}
 """
@@ -364,6 +410,237 @@ def remastruct(s):
     assert s.count(anchor) == 1
     return s.replace(anchor, "  if(ks_kt){SFREE(ks_kt);SFREE(ks_ipt);SFREE(ks_lat);}" + NL + " ks_keep:" + NL + anchor)
 
+K8_C = r"""
+/* patch 8: keep the stiffness of the frozen solids (F) across the Newton iterations of a nonlinear static step; see ccx_speed.py */
+char *k8_lab=NULL;ITG k8_in=0;  /* set by nonlingeo around its Newton-loop call */
+static ITG k8_reg=0,k8_have=0,k8_n0=0,k8_n1=0,k8_nz=0,*k8_jq=NULL,*k8_irow=NULL,k8_nF=0,k8_nL=0;
+static long long k8_hit=0,k8_miss=0,k8_remap=0,k8_inel=0,k8_calls=0;
+static unsigned long long k8_key=0;
+static double *k8_ad=NULL,*k8_au=NULL,*k8_fext=NULL;
+static void k8_drop(void){
+  if(k8_jq){free(k8_jq);k8_jq=NULL;} if(k8_irow){free(k8_irow);k8_irow=NULL;}
+  if(k8_ad){free(k8_ad);k8_ad=NULL;} if(k8_au){free(k8_au);k8_au=NULL;} if(k8_fext){free(k8_fext);k8_fext=NULL;}
+  k8_have=0;
+}
+static void k8_report(void){
+  printf(" CCX_KCACHE: %lld calls, %lld hits, %lld misses, %lld remaps, %lld not eligible; last call: %lld frozen, %lld live elements\n",
+	 k8_calls,k8_hit,k8_miss,k8_remap,k8_inel,(long long)k8_nF,(long long)k8_nL);
+  fflush(stdout);k8_drop();
+}
+static ITG k8_nope(char *lk){
+  if(lk[3]=='8'&&lk[4]=='I') return 11;
+  if(lk[3]=='2'&&lk[4]=='0') return 20;
+  if(lk[3]=='8') return 8;
+  if(lk[3]=='1'&&lk[4]=='0') return 10;
+  if(lk[3]=='4') return 4;
+  if(lk[3]=='1'&&lk[4]=='5') return 15;
+  if(lk[3]=='6') return 6;
+  return 0;
+}
+/* position in the new structure (jq,irow) of every entry of the kept one; NULL if a nonzero kept entry has no place there */
+static ITG *k8_map(ITG *jq,ITG *irow,ITG n){
+  ITG c,k,p,pe,*pos=(ITG *)malloc(sizeof(ITG)*(k8_nz>0?k8_nz:1));
+  for(c=0;c<n;c++){
+    p=jq[c]-1;pe=jq[c+1]-1;
+    for(k=k8_jq[c]-1;k<k8_jq[c+1]-1;k++){
+      while(p<pe&&irow[p]<k8_irow[k]) p++;
+      if(p<pe&&irow[p]==k8_irow[k]){pos[k]=p;p++;}
+      else if(k8_au[k]!=0.){free(pos);return NULL;}
+      else pos[k]=-1;
+    }
+  }
+  return pos;
+}
+static double k8_rel(double *a,double *b,size_t n){
+  double d=0.,m=0.;size_t i;
+  for(i=0;i<n;i++){if(fabs(a[i]-b[i])>d) d=fabs(a[i]-b[i]);if(fabs(b[i])>m) m=fabs(b[i]);}
+  return m>0.?d/m:d;
+}
+void mafillsmmain(@SIG@){
+  extern unsigned long long pd_hash(unsigned long long,const void *,size_t);
+  char *env,*sd,*lk,*isF=NULL,*tn=NULL;
+  ITG *ipk=NULL,*pos=NULL,i,j,k,m,idx,nn,nope,imat,io,nF=0,nL=0,nLa=0,mt=mi[1]+1,nm0=*nmethod,nmv=0,ok,state=0;
+  unsigned long long h;
+  int verify;
+  double *ad_v=NULL,*au_v=NULL,*fext_v=NULL;
+  char *lab=k8_lab;ITG in=k8_in;
+  k8_in=0;k8_lab=NULL;
+  if(!in){@R0@;return;}
+  env=getenv("CCX_KCACHE");
+  if(env&&env[0]=='0'&&env[1]=='\0'){@R0@;return;}
+  verify=(env&&strcmp(env,"verify")==0);
+  if(!k8_reg){k8_reg=1;atexit(k8_report);}
+  k8_calls++;
+  ok=(*nmethod==1&&*stiffness==1&&*buckling==0&&mass[0]==0&&mass[1]==0&&*coriolis==0&&*iexpl<=1&&*mortar==0&&*mortartrafoflag==0&&
+      ithermal[0]==0&&*iprestr==0&&iperturb[0]!=1&&iperturb[1]==0&&*network==0&&neq[0]==neq[1]&&nzs[2]==nzs[1]&&*ne0>0&&*ne0<=*ne);
+  /* loads that only read xload (no user subroutine, no submodel or interface load) and body forces of type centrifugal or gravity */
+  for(k=0;ok&&k<*nload;k++){
+    sd=sideload+20*k;
+    if(!((sd[0]=='P'||(sd[0]=='B'&&(sd[1]=='X'||sd[1]=='Y'||sd[1]=='Z')))&&sd[2]==' '&&sd[3]==' ')) ok=0;
+  }
+  for(k=0;ok&&k<*nbody;k++) if(ibody[3*k]!=1&&ibody[3*k]!=2) ok=0;
+  if(ok){
+    isF=(char *)calloc(*ne,1);tn=(char *)calloc(*nk,1);ipk=(ITG *)malloc(sizeof(ITG)*(*ne));
+    for(m=0;m<*nmpc;m++) if(lab[20*m]!=' '&&lab[20*m]!='\0'){
+      idx=ipompc[m]-1;if(idx<0) continue;
+      nn=nodempc[3*idx];if(nn>=1&&nn<=*nk) tn[nn-1]=1;  /* dependent node of a labelled MPC */
+    }
+    for(i=0;i<*ne0;i++){
+      lk=lakon+8*i;
+      if(ipkon[i]<0) continue;
+      if(lk[0]!='C'||lk[1]!='3'||lk[2]!='D'||lk[6]!=' '||lk[7]!=' ') continue;
+      nope=k8_nope(lk);if(nope==0) continue;
+      imat=ielmat[mi[2]*i];if(imat<1) continue;
+      for(j=0;j<nope;j++){nn=kon[ipkon[i]+j];if(nn<1||nn>*nk||tn[nn-1]) break;}
+      if(j<nope) continue;
+      isF[i]=1;nF++;
+    }
+    for(i=0;i<*ne;i++) if(ipkon[i]>=0&&!isF[i]){nL++;if(*nasym==0||i<*ne0) nLa++;}  /* nLa: what pass 2 assembles (friction: contact elements go to mafillsmasmain) */
+    if(nF==0) ok=0;
+  }
+  if(!ok){
+    k8_inel++;
+    if(verify) printf(" CCX_KCACHE verify: call %lld not eligible (nmethod %lld iperturb %lld %lld ithermal %lld nload %lld nbody %lld mortar %lld neq %lld %lld nzs %lld %lld frozen %lld)\n",
+		      k8_calls,(long long)*nmethod,(long long)iperturb[0],(long long)iperturb[1],(long long)ithermal[0],(long long)*nload,(long long)*nbody,
+		      (long long)*mortar,(long long)neq[0],(long long)neq[1],(long long)nzs[1],(long long)nzs[2],(long long)nF);
+    free(isF);free(tn);free(ipk);
+    @R0@;return;
+  }
+  /* hash of every input of F's assembly */
+  {
+    ITG sc[24]={*nk,*ne0,*nmpc,mi[0],mi[1],mi[2],neq[0],neq[1],*norien,*ntmat_,*ncmat_,*intscheme,*iexpl,*nmethod,iperturb[0],iperturb[1],*nload,*nbody,*rhsi,*stiffness,*kscale,nF,*mortar,0};
+    h=pd_hash(0x9E3779B97F4A7C15ULL,sc,sizeof(sc));
+    h=pd_hash(h,co,sizeof(double)*3*(size_t)*nk);
+    h=pd_hash(h,nactdof,sizeof(ITG)*(size_t)mt*(size_t)*nk);
+    if(*nload>0){
+      h=pd_hash(h,nelemload,sizeof(ITG)*2*(size_t)*nload);h=pd_hash(h,sideload,20*(size_t)*nload);h=pd_hash(h,xload,sizeof(double)*2*(size_t)*nload);
+    }
+    for(m=0;m<*nmpc;m++) if(lab[20*m]==' '||lab[20*m]=='\0'){  /* unlabelled MPCs (*EQUATION): the chain of terms and coefficients */
+      h=pd_hash(h,&m,sizeof(m));idx=ipompc[m]-1;
+      while(idx>=0){
+	h=pd_hash(h,&nodempc[3*idx],sizeof(ITG)*2);h=pd_hash(h,&coefmpc[idx],sizeof(double));
+	idx=nodempc[3*idx+2]-1;
+      }
+    }
+    for(i=0;i<*ne0;i++) if(isF[i]){
+      nope=k8_nope(lakon+8*i);imat=ielmat[mi[2]*i];
+      h=pd_hash(h,&i,sizeof(i));h=pd_hash(h,&ipkon[i],sizeof(ITG));h=pd_hash(h,lakon+8*i,8);
+      h=pd_hash(h,&kon[ipkon[i]],sizeof(ITG)*nope);
+      h=pd_hash(h,&ielmat[mi[2]*i],sizeof(ITG)*mi[2]);
+      h=pd_hash(h,&nelcon[2*(imat-1)],sizeof(ITG)*2);
+      h=pd_hash(h,&rhcon[2*(size_t)*ntmat_*(imat-1)],sizeof(double)*2);
+      if(*norien>0){
+	h=pd_hash(h,&ielorien[mi[2]*i],sizeof(ITG)*mi[2]);io=ielorien[mi[2]*i];
+	if(io>0) h=pd_hash(h,&orab[7*(io-1)],sizeof(double)*7);
+      }
+      for(j=0;j<mi[0];j++) h=pd_hash(h,&xstiff[(size_t)27*((size_t)mi[0]*i+j)],sizeof(double)*21);
+      if(*nbody>0){
+	idx=i+1;
+	while(idx!=0){
+	  k=ipobody[2*(idx-1)];if(k==0) break;
+	  h=pd_hash(h,&k,sizeof(k));h=pd_hash(h,&ibody[3*(k-1)],sizeof(ITG)*3);h=pd_hash(h,&xbody[7*(k-1)],sizeof(double)*7);
+	  idx=ipobody[2*(idx-1)+1];
+	}
+      }
+    }
+    if(h==0) h=1;
+  }
+  k8_nF=nF;k8_nL=nL;
+  if(verify){  /* the stock assembly into separate arrays */
+    NNEW(ad_v,double,neq[1]);NNEW(au_v,double,nzs[2]);NNEW(fext_v,double,neq[1]);
+    @RV@;nmv=*nmethod;*nmethod=nm0;
+  }
+  if(k8_have&&k8_key==h&&k8_n0==neq[0]&&k8_n1==neq[1]){
+    if(k8_nz==nzs[1]&&memcmp(k8_jq,jq,sizeof(ITG)*(neq[1]+1))==0&&memcmp(k8_irow,irow,sizeof(ITG)*nzs[1])==0) state=1;
+    else{pos=k8_map(jq,irow,neq[1]);if(pos) state=2;}
+  }
+  if(state==0){  /* miss: pass 1 over F only, keep it */
+    for(i=0;i<*ne;i++) ipk[i]=(ipkon[i]>=0&&!isF[i])?-2-ipkon[i]:ipkon[i];
+    k8_noforc=1;k8_cap=0;
+    @RI@;
+    k8_noforc=0;
+    if(*nmethod==0){  /* non-positive Jacobian in F: let the stock assembly report it */
+      *nmethod=nm0;free(isF);free(tn);free(ipk);free(ad_v);free(au_v);free(fext_v);k8_drop();
+      @R0@;return;
+    }
+    k8_drop();
+    k8_jq=(ITG *)malloc(sizeof(ITG)*(neq[1]+1));memcpy(k8_jq,jq,sizeof(ITG)*(neq[1]+1));
+    k8_irow=(ITG *)malloc(sizeof(ITG)*(nzs[1]>0?nzs[1]:1));memcpy(k8_irow,irow,sizeof(ITG)*nzs[1]);
+    k8_ad=(double *)malloc(sizeof(double)*neq[1]);memcpy(k8_ad,ad,sizeof(double)*neq[1]);
+    k8_au=(double *)malloc(sizeof(double)*(nzs[2]>0?nzs[2]:1));memcpy(k8_au,au,sizeof(double)*nzs[2]);
+    if(*rhsi==1){k8_fext=(double *)malloc(sizeof(double)*neq[1]);memcpy(k8_fext,fext,sizeof(double)*neq[1]);}
+    k8_key=h;k8_n0=neq[0];k8_n1=neq[1];k8_nz=nzs[1];k8_have=1;
+    k8_miss++;
+  }else if(state==1) k8_hit++;
+  else k8_remap++;
+  /* pass 2 over the live elements (everything but F), then add the kept values */
+  for(i=0;i<*ne;i++) ipk[i]=(ipkon[i]>=0&&isF[i])?-2-ipkon[i]:ipkon[i];
+  if(nLa==0){
+    memset(ad,0,sizeof(double)*neq[1]);memset(au,0,sizeof(double)*nzs[2]);if(*rhsi==1) memset(fext,0,sizeof(double)*neq[1]);
+    *nzl=0;for(i=neq[1];i>=1;i--){if(icol[i-1]>0){*nzl=i;break;}}
+    FORTRAN(mafillsmforc,(nforc,ndirforc,nodeforc,xforc,nactdof,fext,ipompc,nodempc,coefmpc,mi,rhsi,fnext,nmethod,ntrans,inotr,trab,co));
+  }else{
+    k8_cap=1+(ITG)(nLa/20000);k8_noforc=0;
+    @RI@;
+    k8_cap=0;
+  }
+  {
+    ITG nzk=nzs[2];
+#pragma omp parallel for
+    for(i=0;i<neq[1];i++) ad[i]+=k8_ad[i];
+    if(state!=2){
+#pragma omp parallel for
+      for(i=0;i<nzk;i++) au[i]+=k8_au[i];
+    }else for(k=0;k<k8_nz;k++) if(pos[k]>=0) au[pos[k]]+=k8_au[k];
+    if(*rhsi==1){
+#pragma omp parallel for
+      for(i=0;i<neq[1];i++) fext[i]+=k8_fext[i];
+    }
+  }
+  if(state==2){  /* a successful remap replaces the kept structure and values: the next call with this structure is a direct add */
+    ITG *njq=(ITG *)malloc(sizeof(ITG)*(neq[1]+1)),*nir=(ITG *)malloc(sizeof(ITG)*(nzs[1]>0?nzs[1]:1));
+    double *nau=(double *)calloc(nzs[2]>0?nzs[2]:1,sizeof(double));
+    for(k=0;k<k8_nz;k++) if(pos[k]>=0) nau[pos[k]]=k8_au[k];
+    memcpy(njq,jq,sizeof(ITG)*(neq[1]+1));memcpy(nir,irow,sizeof(ITG)*nzs[1]);
+    free(k8_jq);free(k8_irow);free(k8_au);
+    k8_jq=njq;k8_irow=nir;k8_au=nau;k8_nz=nzs[1];
+  }
+  if(verify){
+    printf(" CCX_KCACHE verify: call %lld %s, frozen %lld live %lld, max|diff|/max|stock|: ad %.3e au %.3e fext %.3e\n",k8_calls,
+	   state==0?"miss":(state==1?"hit":"remap"),(long long)nF,(long long)nL,k8_rel(ad,ad_v,neq[1]),k8_rel(au,au_v,nzs[2]),
+	   *rhsi==1?k8_rel(fext,fext_v,neq[1]):0.);
+    if(nmv==0) *nmethod=0;
+  }
+  if(*nmethod==0) k8_drop();
+  free(pos);free(isF);free(tn);free(ipk);free(ad_v);free(au_v);free(fext_v);
+}
+"""
+def mafill8(s):  # patch 8, after patch 3 (its loop matcher must not see the wrapper)
+    i = s.index("void mafillsmmain("); j = s.index("){", i)
+    sig = s[i + len("void mafillsmmain("):j]
+    names = [re.search(r"(\w+)\s*$", p.strip()).group(1) for p in sig.split(",")]
+    def call(over):
+        return "mafillsmmain_real(" + ",".join(over.get(n, n) for n in names) + ")"
+    s = s[:i] + "static ITG k8_cap=0,k8_noforc=0;  /* patch 8: thread cap for a pass, no point forces in pass 1 */" + NL + "static void mafillsmmain_real(" + s[i + len("void mafillsmmain("):]
+    a = "  if(*ne<num_cpus) num_cpus=*ne;"; assert s.count(a) == 1
+    s = s.replace(a, a + NL + "  if(k8_cap>0&&num_cpus>k8_cap) num_cpus=k8_cap;  /* patch 8 */")
+    a = "  FORTRAN(mafillsmforc,(nforc"; assert s.count(a) == 1
+    s = s.replace(a, "  if(!k8_noforc) FORTRAN(mafillsmforc,(nforc")
+    a = '#include "CalculiX.h"' + NL; assert s.count(a) == 1
+    s = s.replace(a, a + "#include <string.h>" + NL, 1)
+    w = K8_C.replace("@SIG@", sig).replace("@R0@", call({})).replace("@RI@", call({"ipkon": "ipk"})).replace("@RV@", call({"ad": "ad_v", "au": "au_v", "fext": "fext_v"}))
+    return s + NL + w
+
+def nonlingeo(s):  # patch 8: the Newton-loop call only
+    w = s.index("while(icntrl==0){"); i = s.index("mafillsmmain(", w); j = s.index(");", i) + 2
+    s = s[:i] + "{extern ITG k8_in;extern char *k8_lab;k8_in=1;k8_lab=labmpc;}  /* patch 8: mafillsmmain resets both */" + NL + chr(9) + s[i:]
+    # patch 2, frictionless contact: the pardiso_main call of the Newton loop (the ithermal<2 branch) is the one that may keep its factorization
+    a = "if(*ithermal<2){" + NL + chr(9) + "    pardiso_main(ad,au,adb,aub,&sigma,b,icol,irow,&neq[0],&nzs[0]," + NL + chr(9)*3 + " &symmetryflag,&inputformat,jq,&nzs[2],&nrhs);"
+    k = s.index(a, s.index("while(icntrl==0){"))
+    s = s[:k] + "pd_nlc=(ncont!=0&&*mortar!=1);  /* patch 2: frictionless contact may keep the factorization */" + NL + chr(9) + "  " + s[k:k + len(a)] + "pd_nlc=0;" + s[k + len(a):]
+    h = '#include "CalculiX.h"' + NL; assert s.count(h) == 1
+    return s.replace(h, h + "extern ITG pd_nlc;  /* patch 2 (pardiso.c) */" + NL)
+
 patch("pardiso.c", pardiso)
 patch("pardiso.c", pd5)
 patch("mastruct.c", mastruct)
@@ -371,3 +648,5 @@ patch("linstatic.c", linstatic)
 patch("mafillsmmain.c", mafill)
 patch("mafillsmasmain.c", mafill)
 patch("remastruct.c", remastruct)
+patch("mafillsmmain.c", mafill8)
+patch("nonlingeo.c", nonlingeo)

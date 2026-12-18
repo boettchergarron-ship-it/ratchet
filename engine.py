@@ -22,17 +22,37 @@ FACES = ((0, 1, 2), (0, 3, 1), (1, 3, 2), (2, 3, 0))  # C3D10 face k = 1..4 by c
 OPP = (3, 2, 0, 1)
 MID = {(0, 1): 4, (1, 2): 5, (0, 2): 6, (0, 3): 7, (2, 3): 8, (1, 3): 9}  # gmsh tet10 midside column per corner edge (before the C3D10 swap)
 
-def inverted(P):  # P: (elements, 10, 3) in gmsh tet10 order -> bool per element: Jacobian sign flips anywhere it is sampled
+def _build_dn_flat():  # precomputed tet10 shape-function derivatives at all 15 Jacobian sample points: (10, 45)
     a, b = 0.5854101966, 0.1381966011  # the 4 integration points CalculiX uses for C3D10, plus corners, edge midpoints and centroid
     pts = [np.eye(4)[i] for i in range(4)] + [(np.eye(4)[i] + np.eye(4)[j]) / 2 for i, j in MID] + [np.full(4, .25)] + [np.roll([a, b, b, b], i) for i in range(4)]
     dL = np.array([[-1, -1, -1], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)  # dL_i / d(xi, eta, zeta)
-    ref = np.sign(np.einsum("ij,ij->i", np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), P[:, 3] - P[:, 0]))  # straight-sided tet orientation
-    bad = np.zeros(len(P), bool)
-    for L in pts:
-        dN = np.zeros((10, 3))
-        for i in range(4): dN[i] = (4 * L[i] - 1) * dL[i]
-        for (i, j), k in MID.items(): dN[k] = 4 * (L[j] * dL[i] + L[i] * dL[j])
-        bad |= np.linalg.det(np.einsum("enx,nd->exd", P, dN)) * ref <= 0
+    out = np.zeros((len(pts), 10, 3))
+    for pi, L in enumerate(pts):
+        for i in range(4): out[pi, i] = (4 * L[i] - 1) * dL[i]
+        for (i, j), k in MID.items(): out[pi, k] = 4 * (L[j] * dL[i] + L[i] * dL[j])
+    return out.transpose(1, 0, 2).reshape(10, -1).copy(), len(pts)
+
+_DN_FLAT, _N_JPTS = _build_dn_flat()
+
+def _det3(J):  # explicit 3x3 determinant (~5x faster than np.linalg.det)
+    return (J[..., 0, 0] * (J[..., 1, 1] * J[..., 2, 2] - J[..., 1, 2] * J[..., 2, 1])
+          - J[..., 0, 1] * (J[..., 1, 0] * J[..., 2, 2] - J[..., 1, 2] * J[..., 2, 0])
+          + J[..., 0, 2] * (J[..., 1, 0] * J[..., 2, 1] - J[..., 1, 1] * J[..., 2, 0]))
+
+def inverted(P):  # P: (elements, 10, 3) in gmsh tet10 order -> bool per element: nonpositive or degenerate Jacobian anywhere it is sampled (CalculiX C3D10 requires strictly positive det(J))
+    vol6 = np.einsum("ij,ij->i", np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), P[:, 3] - P[:, 0])
+    l2 = np.maximum.reduce([((P[:, j] - P[:, i]) ** 2).sum(1) for i in range(4) for j in range(i + 1, 4)])
+    bad = vol6 <= 1e-6 * l2 * np.sqrt(l2)  # catches negative-volume, zero-volume, and coplanar sliver tets (%.9g rounding in .inp flips slivers nonpositive)
+    # A straight-sided tet10 has constant Jacobian (= vol6) everywhere; only curved elements (midside off straight edge) can invert internally
+    curved = np.zeros(len(P), bool)
+    for (i, j), k in MID.items():
+        diff = P[:, k] - 0.5 * (P[:, i] + P[:, j])
+        curved |= (diff * diff).sum(1) > 1e-18 * ((P[:, j] - P[:, i]) ** 2).sum(1)
+    ci = np.nonzero(curved & ~bad)[0]
+    if len(ci):
+        Pc = np.ascontiguousarray(P[ci].transpose(0, 2, 1))
+        J = (Pc @ _DN_FLAT).reshape(len(ci), 3, _N_JPTS, 3).transpose(0, 2, 1, 3)
+        bad[ci] = (_det3(J) <= 0).any(axis=1)
     return bad
 KINDS = {"plane", "cylinder", "ellipse", "point", "box", "faces", "and", "or", "not"}
 COMPS = {"U": ("ux", "uy", "uz", "umag"), "S": ("sxx", "syy", "szz", "sxy", "syz", "szx", "mises", "s1", "s3")}
@@ -64,6 +84,11 @@ def rlabel(r):  # a region for people: its name, or a short text for an inline r
     return str(r)
 GLOCK, MEM = threading.Lock(), threading.Condition()  # gmsh is not thread-safe; MEM guards the RAM budget for concurrent ccx runs
 CPU = os.cpu_count() or 1; THREADS = CPU
+def _cores():  # physical cores: ccx gains nothing from hyper-threads (contact deck on 8 cores / 16 threads: 163 s with 8 threads, 213 s with 16; two runs at once: 236 s with 4 each, 252 s with 8 each), and every assembly thread holds its own copy of the matrix
+    try:
+        import psutil; return max(1, min(CPU, int(psutil.cpu_count(logical=False) or CPU)))
+    except Exception: return CPU
+CORES = _cores()
 def _cgroup_mem():  # (limit, used) from Linux cgroup v2 or v1 when container memory is capped, else (None, None)
     for lim_p, cur_p in (("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.current"),
                          ("/sys/fs/cgroup/memory/memory.limit_in_bytes", "/sys/fs/cgroup/memory/memory.usage_in_bytes")):
@@ -324,6 +349,7 @@ def faces_json(split):
                 if kmax > 1e-12: out[-1]["radius"] = round(1 / kmax, 6); out[-1].update(cyl_axis(g, t, pm, out[-1]))
             except Exception: pass
     try:  # geometry-only viz/cad.json (same format as viz/<tag>.json, fields {}) so the console can show the model before any FEA
+        g.option.setNumber("General.NumThreads", THREADS); g.option.setNumber("Mesh.MaxNumThreads2D", THREADS)
         bb = g.model.getBoundingBox(-1, -1); g.option.setNumber("Mesh.MeshSizeMax", math.dist(bb[:3], bb[3:]) / 60); g.option.setNumber("Mesh.MeshSizeFromCurvature", 12); g.model.mesh.generate(2)
         P, tr, fd = viz.extract_surface(g); tr = viz.orient_surface(P, tr, fd); tri = tr.ravel().tolist()
         used = sorted(set(tri)); vm = {o: i for i, o in enumerate(used)}
@@ -747,9 +773,7 @@ def fieldval(S, U, f, c):
     if f == "U": return np.linalg.norm(U, axis=1) if c == "umag" else U[:, "xyz".index(c[1])]
     if c in COMPS["S"][:6]: return S[:, COMPS["S"].index(c)]
     if c == "mises": return viz.mises(S)
-    a, b, d, e_, g, h = S.T
-    T = np.stack([np.stack([a, e_, h], 1), np.stack([e_, b, g], 1), np.stack([h, g, d], 1)], 1)
-    w = np.linalg.eigvalsh(T)
+    w = viz.principal_stresses(S)
     return w[:, 2] if c == "s1" else w[:, 0]
 
 def reduce(v, how, name):
@@ -785,9 +809,11 @@ def gmsh_worker():  # the `gmshworker` mode: serve mesh jobs for the parent run 
             except SystemExit as ex: r = ("exit", ex.code)  # die() already logged
             c.send(r)
     finally: os._exit(0)
-def meshgmsh(stepf, split, size, curv, tag, local, prog=None):  # the gmsh session itself; prog(dim) is called as each gmsh dimension is meshed
+def meshgmsh(stepf, split, size, curv, tag, local, nthreads=None, algo3d=1, prog=None):  # the gmsh session itself; prog(dim) is called as each gmsh dimension is meshed
+    import os as _os
     g = load(split, stepf)
     try:
+        _nt = max(1, int(nthreads or _os.cpu_count() or 1))
         if curv: g.option.setNumber("Mesh.MeshSizeFromCurvature", int(curv))
         g.option.setNumber("Mesh.MeshSizeMin", min([size / 20 if curv else size] + [s for _, s in local])); g.option.setNumber("Mesh.MeshSizeMax", size)  # a min of `size` would clamp away the curvature refinement
         if local:  # mesh.local: element size s on and near the listed faces (Distance + Threshold fields, smallest wins)
@@ -807,25 +833,52 @@ def meshgmsh(stepf, split, size, curv, tag, local, prog=None):  # the gmsh sessi
                 th.append(t)
             mn = F.add("Min"); F.setNumbers(mn, "FieldsList", th); F.setAsBackgroundMesh(mn)
         try:
-            for dim_ in (1, 2, 3):  # the same mesh as generate(3): gmsh meshes the lower dimensions first; each step is reported
-                g.model.mesh.generate(dim_)
-                if prog: prog(dim_)
+            if algo3d == 10:  # opt-in parallel HXT 3D (RATCHET_GMSH_HXT=1); both coarse and fine use the same algorithm per run
+                for _k in ("General.NumThreads", "Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"): g.option.setNumber(_k, _nt)
+                g.option.setNumber("Mesh.Algorithm3D", 10)
+                _fallback = False
+                try:
+                    for dim_ in (1, 2, 3):
+                        g.model.mesh.generate(dim_)
+                        if prog: prog(dim_)
+                    # HXT can leave coplanar/near-zero sliver tets on thin flat plates; check linear tet4 quality before order-2
+                    _tn, _tx, _ = g.model.mesh.getNodes(); _en4 = g.model.mesh.getElementsByType(4)[1]
+                    if len(_en4):
+                        _c4 = np.array(_en4, dtype=np.int64).reshape(-1, 4); _tn = np.array(_tn, dtype=np.int64); _s4 = np.argsort(_tn)
+                        _P4 = np.array(_tx).reshape(-1, 3)[_s4[np.searchsorted(_tn[_s4], _c4)]]
+                        _v6 = np.einsum("ij,ij->i", np.cross(_P4[:, 1] - _P4[:, 0], _P4[:, 2] - _P4[:, 0]), _P4[:, 3] - _P4[:, 0])
+                        _l2 = np.maximum.reduce([((_P4[:, j] - _P4[:, i]) ** 2).sum(1) for i in range(4) for j in range(i + 1, 4)])
+                        if (_v6 <= 1e-5 * _l2 * np.sqrt(_l2)).any(): _fallback = True
+                except Exception:
+                    _fallback = True
+                if _fallback:
+                    g.model.mesh.clear(); g.option.setNumber("Mesh.Algorithm3D", 1); g.model.mesh.generate(3)  # fallback to Delaunay if HXT fails or leaves sliver/inverted tets
+            else:  # deterministic serial Delaunay (default: repeatable meshes and symmetric BESO layouts)
+                g.option.setNumber("General.NumThreads", 1)
+                for _k in ("Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"): g.option.setNumber(_k, 1)
+                g.option.setNumber("Mesh.Algorithm3D", 1)
+                for dim_ in (1, 2, 3):  # the same mesh as generate(3): gmsh meshes the lower dimensions first; each step is reported
+                    g.model.mesh.generate(dim_)
+                    if prog: prog(dim_)
             g.model.mesh.setOrder(2)
         except Exception as ex: die(2, "mesh", f"[{tag}] gmsh could not mesh the model (bodies incl. mating parts): {str(ex).splitlines()[0][:150]}. The element size is probably too coarse for the thin or curved features (or a mating-part mesh_scale is too large): lower mesh.size_mm or mesh_scale and run again")
         tags, xyz, _ = g.model.mesh.getNodes()
         et, en = g.model.mesh.getElementsByType(11)
         fid, fn = {}, {}
         for _, t in g.model.getEntities(2):
-            for r in np.array(g.model.mesh.getElementsByType(9, t)[1], dtype=np.int64).reshape(-1, 6)[:, :3]: fid[tuple(sorted(map(int, r)))] = -1 if (c := viz.cad_id(g, t)) is None else c  # CAD face ids, so a faces region loads every split piece
-            if c is not None: fn.setdefault(c, set()).update(int(x) for x in g.model.mesh.getNodes(2, t, True, False)[0])  # inspect_part face ids, split pieces merged
+            c = viz.cad_id(g, t); cid_ = -1 if c is None else c
+            tri_e = np.array(g.model.mesh.getElementsByType(9, t)[1], dtype=np.int64).reshape(-1, 6)[:, :3]
+            if len(tri_e):
+                for r in np.sort(tri_e, axis=1).tolist(): fid[tuple(r)] = cid_  # CAD face ids, so a faces region loads every split piece
+            if c is not None: fn.setdefault(c, set()).update(g.model.mesh.getNodes(2, t, True, False)[0].astype(np.int64).tolist())  # inspect_part face ids, split pieces merged
     finally: g.finalize()
     return tags, xyz, et, en, fid, fn
 def mesh_prog(tag, d):  # P1: a gmsh dimension of the level (tag: coarse, fine or a mating part's fine/<name>) is meshed
     key = tag.split("/")[0]
     progress(key, MESH_FRAC[d], f"{key.capitalize()} mesh: building the mesh, step {d} of 3", "mesh")
-def mesh_key(stepf, split, size, curv, local):  # what the gmsh result depends on: the STEP file, the split planes, the size, the curvature points and the local sizing
+def mesh_key(stepf, split, size, curv, local, algo3d=1):  # what the gmsh result depends on: the STEP file, the split planes, the size, the curvature points and the local sizing
     b_ = open(stepf or path("cad", "part.step"), "rb").read(); h = hashlib.sha1(b_[b_.find(b"DATA;") + 1:])  # the STEP header carries the export time, so only its DATA section counts
-    h.update(json.dumps([split, size, curv, list(local)], sort_keys=True, default=str).encode())
+    h.update(json.dumps([split, size, curv, list(local)] + ([algo3d] if algo3d != 1 else []), sort_keys=True, default=str).encode())
     return h.hexdigest()[:20]
 def load_mesh(f):
     try:
@@ -847,12 +900,12 @@ def save_mesh(f, v):  # the newest meshes of this part stay (24 covers multi-bod
         with open(tmp, "wb") as fh: pickle.dump(v, fh, protocol=4)
         os.replace(tmp, f)
     except OSError: pass
-def meshbody(stepf, split, size, curv, tag, local=()):
+def meshbody(stepf, split, size, curv, tag, local=(), algo3d=1):
     check_abort(tag)
-    ck = path("fea", "meshcache", mesh_key(stepf, split, size, curv, local) + ".pkl"); hit = load_mesh(ck)  # the one mesh path: a Build mesh run and a later solve of the same shape and mesh setup share the gmsh result
+    ck = path("fea", "meshcache", mesh_key(stepf, split, size, curv, local, algo3d) + ".pkl"); hit = load_mesh(ck)  # the one mesh path: a Build mesh run and a later solve of the same shape and mesh setup share the gmsh result
     if hit: tags, xyz, et, en, fid, fn = hit; log("mesh", f"[{tag}] reused the mesh built earlier (same shape and mesh setup)")
     elif WORK is None:
-        with GLOCK: tags, xyz, et, en, fid, fn = meshgmsh(stepf, split, size, curv, tag, local, prog=lambda d: mesh_prog(tag, d))  # one gmsh session at a time (the two levels mesh in turn, then solve together)
+        with GLOCK: tags, xyz, et, en, fid, fn = meshgmsh(stepf, split, size, curv, tag, local, THREADS, algo3d, prog=lambda d: mesh_prog(tag, d))  # one gmsh session at a time (the two levels mesh in turn, then solve together)
     else:
         while True:  # a worker connects once its imports are done; none left alive means none will
             try: w = WORK.get(timeout=1); break
@@ -860,7 +913,7 @@ def meshbody(stepf, split, size, curv, tag, local=()):
                 if all(p_.poll() is not None for p_ in GMSH_PROCS): die(2, "mesh", f"[{tag}] the gmsh worker processes did not start")
                 check_abort(tag)
         try:
-            w.send((stepf, split, size, curv, tag, local))
+            w.send((stepf, split, size, curv, tag, local, THREADS, algo3d))
             while True:  # the worker reports each gmsh dimension as ("prog", dim) before its result
                 k, v = w.recv()
                 if k != "prog": break
@@ -875,21 +928,29 @@ def meshbody(stepf, split, size, curv, tag, local=()):
     used = np.unique(conn); tags = np.array(tags, dtype=np.int64); srt = np.argsort(tags)
     X = np.array(xyz).reshape(-1, 3)[srt[np.searchsorted(tags[srt], used)]]
     row = lambda a: np.searchsorted(used, a)
-    nbad = set()
+    rc = row(conn)
+    nbad, cand = set(), None
     for _ in range(6):  # midside nodes bent onto small fillets can invert a tet: put them back on the straight edges, and repeat
-        bad = np.nonzero(inverted(X[row(conn)]))[0]  # because a straightened shared edge can tip a neighbour over
+        if cand is None:
+            bad = np.nonzero(inverted(X[rc]))[0]
+        else:
+            bad = cand[np.nonzero(inverted(X[rc[cand]]))[0]] if len(cand) else np.empty(0, np.int64)
         if not len(bad): break
         nbad |= set(bad.tolist())
-        for (i, j), k in MID.items(): X[row(conn[bad, k])] = (X[row(conn[bad, i])] + X[row(conn[bad, j])]) / 2
+        ch_n = np.zeros(len(X), bool)
+        for (i, j), k in MID.items():
+            mk = rc[bad, k]; X[mk] = (X[rc[bad, i]] + X[rc[bad, j]]) / 2; ch_n[mk] = True
+        cand = np.nonzero(ch_n[rc[:, 4:]].any(1))[0]  # only tets sharing a straightened midside can tip over
     INV.setdefault(tag.split("/")[0], [0, 0]); INV[tag.split("/")[0]][0] += len(nbad); INV[tag.split("/")[0]][1] += len(conn)  # the level's share of inverted curved tets
     QUAL.setdefault(tag.split("/")[0], []).append(tet_quality(X[row(conn[:, :4])]))  # corner nodes of each tet10 (after the midside straightening)
     if nbad: log("mesh", f"[{tag if '/' in tag else tag + '/part'}] {len(nbad)} curved tet10 inverted (mesh too coarse for curved faces or small fillets): their midside nodes set straight; {100 * len(nbad) / len(conn):.2f}% of {len(conn)} elements, " + ("over the 1% at which the report lists a plausibility warning" if len(nbad) > 0.01 * len(conn) else "under the 1% at which the report lists a plausibility warning"))  # every level: the share and the threshold
     if len(bad): die(2, "mesh", f"[{tag}] {len(bad)} tet10 still inverted after straightening")
-    _, first, inv = np.unique(np.round(X / 1e-6).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    q_seam = np.ascontiguousarray(np.round(X / 1e-6).astype(np.int64))
+    _, first, inv = np.unique(q_seam.view(np.dtype((np.void, q_seam.dtype.itemsize * 3))).ravel(), return_index=True, return_inverse=True)
     nd = len(used) - len(first)
     if nd > max(10, 1e-4 * len(used)): die(2, "mesh", f"[{tag}] non-conformal mesh: {nd} distinct node ids share coordinates")
     if nd:  # a few unsewn CAD seam points: merge them (node merge), keeping the first id at each location
-        conn = used[first][inv.ravel()][row(conn)]; old = used; used = np.unique(conn); X = X[np.searchsorted(old, used)]
+        conn = used[first][inv.ravel()][rc]; old = used; used = np.unique(conn); X = X[np.searchsorted(old, used)]
         log("mesh", f"[{tag}] merged {nd} coincident node(s) from an unsewn CAD seam")
     return used, X, conn, fid, fn
 
@@ -907,6 +968,7 @@ def meshshell(split, size, curv, tag, sh):  # ponytail: no mesh.local faces/inve
             bad = sorted(set(fs) - set(ents))
             if bad: die(5, "setup", f"[{tag}] shell: unknown face ids {bad}")
             if curv: g.option.setNumber("Mesh.MeshSizeFromCurvature", int(curv))
+            g.option.setNumber("General.NumThreads", THREADS); g.option.setNumber("Mesh.MaxNumThreads2D", THREADS)
             g.option.setNumber("Mesh.MeshSizeMin", size / 20 if curv else size); g.option.setNumber("Mesh.MeshSizeMax", size)
             try: g.model.mesh.generate(2); g.model.mesh.setOrder(2)
             except Exception as ex: die(2, "mesh", f"[{tag}] gmsh could not mesh the shell faces: {str(ex).splitlines()[0][:150]}")
@@ -935,13 +997,13 @@ def lfaces(m, X, R4, BF):  # outer-surface tet faces with all 3 corner nodes in 
 def level_regions(SU, tag, size, curv, split):  # mesh the part and its Mating Parts, build the region masks and the plain bcs, then the shared state Z
     from types import SimpleNamespace
     loc = [(r.get("box") or r["faces"], r["size_mm"] * size / SU["mesh"]["size_mm"]) for r in SU["mesh"].get("local", [])]  # the fine level scales them like the global size
-    sh = SU.get("shell")
+    sh = SU.get("shell"); algo3d = 10 if os.environ.get("RATCHET_GMSH_HXT") == "1" and not SU.get("topology") else 1
     if sh: used, X, conn, fid, fn, off = meshshell(split, size, curv, tag, sh)
-    else: used, X, conn, fid, fn = meshbody(None, split, size, curv, tag, loc)
+    else: used, X, conn, fid, fn = meshbody(None, split, size, curv, tag, loc, algo3d=algo3d)
     brow, bel, mats = {"PART": (0, len(used))}, {"PART": (0, len(conn))}, [("PART", SU["material"])]
     fnb = {"PART": fn}  # face id -> node ids, per body: a faces region with "body": NAME uses that mating part's own face ids
     for mp in SU.get("mating_parts", []):  # each Mating Part meshed on its own (non-conformal interfaces), node ids stacked above the previous body
-        u2, X2, c2, _, fn2 = meshbody(path(mp["step"]), [], size * mp.get("mesh_scale", 1.0), curv, f"{tag}/{mp['name']}", [l for l in loc if isinstance(l[0], dict)]); off = int(used.max())
+        u2, X2, c2, _, fn2 = meshbody(path(mp["step"]), [], size * mp.get("mesh_scale", 1.0), curv, f"{tag}/{mp['name']}", [l for l in loc if isinstance(l[0], dict)], algo3d=algo3d); off = int(used.max())
         fnb[mp["name"]] = {t: {x + off for x in ns} for t, ns in fn2.items()}  # its inspect_part(body=NAME) face ids (same import, no split), in the stacked node ids
         brow[mp["name"]] = (len(used), len(used) + len(u2)); bel[mp["name"]] = (len(conn), len(conn) + len(c2)); mats.append((mp["name"], mp["material"]))
         used, X, conn = np.concatenate([used, u2 + off]), np.vstack([X, X2]), np.vstack([conn, c2 + off])
@@ -1029,8 +1091,22 @@ BC_KEYS = {"region", "dofs", "coupling", "at", "cyl", "name"}  # every bc reads 
 
 def level_loads(SU, tag, Z):
     used, X, conn, row, brow, bel, mats, nset, sets, bc, extra, rb, linfo, tr = Z.used, Z.X, Z.conn, Z.row, Z.brow, Z.bel, Z.mats, Z.nset, Z.sets, Z.bc, Z.extra, Z.rb, Z.linfo, Z.tr
+    sh = Z.sh
+    if sh:
+        R4 = row(conn[:, :3]); BF = None; Z.bf = None
+    else:
+        R4 = row(conn[:, :4]); n_el = len(conn)
+        fk_ = np.sort(np.concatenate([R4[:, list(f)] for f in FACES]), 1).astype(np.int64)
+        if len(fk_) and len(used) < (1 << 21):
+            _, ix_bf, inv_, cnt_ = np.unique((fk_[:, 0] << 42) | (fk_[:, 1] << 21) | fk_[:, 2], return_index=True, return_inverse=True, return_counts=True)
+        else:
+            _, ix_bf, inv_, cnt_ = np.unique(fk_, axis=0, return_index=True, return_inverse=True, return_counts=True)
+        BF = (cnt_[inv_.ravel()] == 1).reshape(len(FACES), -1).T  # BF[e, k-1]: face k of element e is on the outer surface (interior faces, shared by 2 tets, never take loads)
+        bf_ix = ix_bf[cnt_ == 1]
+        Fo_all = np.concatenate([conn[:, list(f)] for f in FACES])
+        Z.bf = (bf_ix % n_el, bf_ix // n_el, Fo_all[bf_ix], bf_ix)
     cn = SU.get("connections", []); cbc = [(i, b) for i, b in enumerate(SU["bcs"]) if "coupling" in b]
-    cx = connections.Conn(used, X, conn, row) if cn or cbc or any(l["type"] == "remote" for st_ in (SU.get("steps") or [{"loads": SU.get("loads", [])}]) for l in st_["loads"]) else None
+    cx = connections.Conn(used, X, conn, row, bf=Z.bf[:3] if Z.bf is not None else None) if cn or cbc or any(l["type"] == "remote" for st_ in (SU.get("steps") or [{"loads": SU.get("loads", [])}]) for l in st_["loads"]) else None
     rfm, cyl_ = np.zeros((len(used), 3), bool), False  # rfm: dofs held by plain bcs, whose reactions close the equilibrium check (a free dof of a held node carries applied load, not reaction)
     for i, b in enumerate(SU["bcs"]):
         if "coupling" in b: continue
@@ -1040,16 +1116,12 @@ def level_loads(SU, tag, Z):
             c = np.array(b["cyl"]["center"], float); e_ = np.eye(3)[AX[b["cyl"]["axis"]]]
             tr += [f"*TRANSFORM, NSET={nm}, TYPE=C", ", ".join(f"{v:.9g}" for v in [*c, *(c + 100 * e_)])]
     for i_, k_ in enumerate((SU.get("topology") or {}).get("keep", [])): nset(k_, f"KEEP{i_}")  # an *NSET per topology keep region, for topo.py
-    nid = int(used.max()) + 1; sh = Z.sh; MIDx = {(0, 1): 3, (1, 2): 4, (0, 2): 5} if sh else MID  # tri6 midside columns
+    nid = int(used.max()) + 1; MIDx = {(0, 1): 3, (1, 2): 4, (0, 2): 5} if sh else MID  # tri6 midside columns
     if sh:  # an S6 is its own single load face: P1 acts along its +normal, which meshshell points into the material (inward, the pressure convention); lfaces yields the outward vector
-        R4 = row(conn[:, :3]); BF = None
         if Z.off == 0 and any(l["type"] == "pressure" for l in SU.get("loads", [])): die(5, "setup", f"[{tag}] shell pressure needs a solid STEP (a surface body has no inward side): use a distributed load")
         def LF(m):
             sel = np.nonzero(m[R4].all(1))[0]; p0, p1, p2 = X[R4[sel, 0]], X[R4[sel, 1]], X[R4[sel, 2]]; yield 1, (0, 1, 2), sel, p0, p1, p2, -0.5 * np.cross(p1 - p0, p2 - p0)
     else:
-        R4 = row(conn[:, :4])
-        fk_ = np.sort(np.concatenate([R4[:, list(f)] for f in FACES]), 1); _, inv_, cnt_ = np.unique(fk_, axis=0, return_inverse=True, return_counts=True)
-        BF = (cnt_[inv_.ravel()] == 1).reshape(len(FACES), -1).T  # BF[e, k-1]: face k of element e is on the outer surface (interior faces, shared by 2 tets, never take loads)
         LF = lambda m: lfaces(m, X, R4, BF)
     def cadf(spec, body=None, depth=0):  # the Part's CAD face ids a pure faces region names (through named regions), else None
         if isinstance(spec, str): return cadf(SU["regions"][spec], body, depth + 1) if spec in (SU.get("regions") or {}) and depth < 20 else None
@@ -1218,12 +1290,7 @@ def level_connections(SU, tag, Z):
     Z.nl, Z.free = nl, free
 
 def level_deck(SU, tag, Z):
-    level_mesh_files(SU, tag, Z)
-    level_deck_job(SU, tag, Z)
-
-def level_mesh_files(SU, tag, Z):  # part-<tag>.inp and surface-<tag>.json: all a mesh-only run needs for its drawing (viz.py reads them)
-    used, X, conn, row, fid, brow, bel, mats, sets, extra = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra
-    cx = getattr(Z, "cx", None)  # no connections before level_connections: a mesh-only run has none
+    used, X, conn, row, fid, brow, bel, mats, sets, extra, tr, bc, rb, cx, AN, stp, sl, rbs, nl, bolted = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra, Z.tr, Z.bc, Z.rb, Z.cx, Z.AN, Z.stp, Z.sl, Z.rbs, Z.nl, Z.bolted
     os.makedirs(path("mesh"), exist_ok=True)
     cc = conn.copy()
     if not Z.sh: cc[:, [8, 9]] = cc[:, [9, 8]]  # gmsh tet10 vs C3D10 midside order
@@ -1244,20 +1311,22 @@ def level_mesh_files(SU, tag, Z):  # part-<tag>.inp and surface-<tag>.json: all 
     # boundary triangles: tet faces that appear once, outward oriented, with the CAD face they lie on
     if Z.sh: T = conn[:, :3]  # shell: the elements are the surface (winding = the +normal side, into the material)
     else:
-        Fo = np.concatenate([conn[:, list(f)] for f in FACES]); Op = np.concatenate([conn[:, o] for o in OPP])
-        Fs = np.sort(Fo, axis=1).astype(np.int64)
-        if Fs.max() < 1 << 21: _, ix, cnt = np.unique((Fs[:, 0] << 42) | (Fs[:, 1] << 21) | Fs[:, 2], return_index=True, return_counts=True)  # one packed int64 key per face: same order and first indices as unique(axis=0), without the structured sort
-        else: _, ix, cnt = np.unique(Fs, axis=0, return_index=True, return_counts=True)
-        ix = ix[cnt == 1]; T = Fo[ix]
-        p0, p1, p2, pd = X[row(T[:, 0])], X[row(T[:, 1])], X[row(T[:, 2])], X[row(Op[ix])]
+        if getattr(Z, "bf", None) is not None:
+            bf_el, bf_k, T, _ = Z.bf; T = T.copy()
+            Op_ix = conn[bf_el, np.array(OPP)[bf_k]]
+        else:
+            Fo = np.concatenate([conn[:, list(f)] for f in FACES]); Op = np.concatenate([conn[:, o] for o in OPP])
+            Fs = np.sort(Fo, axis=1).astype(np.int64)
+            if Fs.max() < 1 << 21: _, ix, cnt = np.unique((Fs[:, 0] << 42) | (Fs[:, 1] << 21) | Fs[:, 2], return_index=True, return_counts=True)  # one packed int64 key per face: same order and first indices as unique(axis=0), without the structured sort
+            else: _, ix, cnt = np.unique(Fs, axis=0, return_index=True, return_counts=True)
+            ix = ix[cnt == 1]; T = Fo[ix]; Op_ix = Op[ix]
+        p0, p1, p2, pd = X[row(T[:, 0])], X[row(T[:, 1])], X[row(T[:, 2])], X[row(Op_ix)]
         fl = (np.cross(p1 - p0, p2 - p0) * (pd - p0)).sum(1) > 0; T[fl, 1], T[fl, 2] = T[fl, 2].copy(), T[fl, 1].copy()
     tr_ = [[*t, fid.get(tuple(sorted(t)), -1)] for t in T.tolist()]
+    Z.cc, Z.surf_tris = cc, np.array(tr_, dtype=np.int64).reshape(-1, 4) if tr_ else np.empty((0, 4), np.int64)
     with open(path("mesh", f"surface-{tag}.json"), "w", encoding="utf-8") as f: f.write('{\n  "tris": [\n' + ",\n".join(["    [\n      %d,\n      %d,\n      %d,\n      %d\n    ]" % tuple(t) for t in tr_]) + "\n  ]\n}" if tr_ else '{\n  "tris": []\n}')  # json.dump(indent=2) byte for byte, minus its pure-Python encoder
     log("mesh", f"[{tag}] {len(used)} nodes, {len(conn)} {'S6' if Z.sh else 'C3D10'} elements, {len(T)} boundary triangles, " + " ".join(f"{k}={len(v)}" for k, v in sets.items()))
 
-
-def level_deck_job(SU, tag, Z):
-    used, X, conn, row, fid, brow, bel, mats, sets, extra, tr, bc, rb, cx, AN, stp, sl, rbs, nl, bolted = Z.used, Z.X, Z.conn, Z.row, Z.fid, Z.brow, Z.bel, Z.mats, Z.sets, Z.extra, Z.tr, Z.bc, Z.rb, Z.cx, Z.AN, Z.stp, Z.sl, Z.rbs, Z.nl, Z.bolted
     d = path("fea", tag); os.makedirs(d, exist_ok=True)
     for stale_ in ("fatigue.json", "fdm.json"):  # node ids of an earlier mesh; viz.py would map them onto this one (fdm.json)
         if os.path.exists(os.path.join(d, stale_)): os.remove(os.path.join(d, stale_))
@@ -1464,7 +1533,7 @@ def level_solve(tag, size, Z, rf=1.5):
     with MEM:  # a second ccx starts only when the budget and the RAM free right now both cover it
         MEM.wait_for(lambda: ABORT.is_set() or not RUN[0] or (BUDGET[0] >= need and (mem_free() or need) >= need))
         BUDGET[0] -= need; RUN[0] += 1
-    env = dict(os.environ, **{k: os.environ.get(k, str(THREADS)) for k in ("OMP_NUM_THREADS", "CCX_NPROC_EQUATION_SOLVER", "CCX_NPROC_STIFFNESS")})  # every core unless the caller set them
+    env = dict(os.environ, **{k: os.environ.get(k, str(max(1, THREADS * CORES // CPU))) for k in ("OMP_NUM_THREADS", "CCX_NPROC_EQUATION_SOLVER", "CCX_NPROC_STIFFNESS")})  # every physical core (half of them per level when both levels run) unless the caller set them
     try:
         check_abort(tag)
         out_f, err_f = os.path.join(d, "ccx.stdout.tmp"), os.path.join(d, "ccx.stderr.tmp")  # files, not pipes: the phases ccx prints are read while it runs (ccx_wait)
@@ -1521,6 +1590,11 @@ def level_post(SU, tag, Z, r):
                 if n_: tie_warns.append(f"{nm_} ({n_}/{len(sn_)} slave nodes untied, tol_mm={tol_:g})")
         if not tie_warns: tie_warns.append(f"{len(untied)} slave node(s) untied")
         log("fea", f"[{tag}] WARNING: CalculiX gentiedmpc left {len(untied)} bonded tie slave node(s) untied: " + ", ".join(tie_warns) + f". Causes: tol_mm too small on a curved or coarse interface, a master region that does not reach one element past the slave region (perimeter slave nodes have no opposite face), or a region box that cuts away master faces (see fea/{tag}/ccx.log)")
+    all_ids = np.concatenate([used, np.array([n for n, _ in Z.extra], np.int64)]) if Z.extra else used
+    all_X = np.vstack([X, np.array([c for _, c in Z.extra], float)]) if Z.extra else X
+    body_ranges = [(nm, e0 + 1, e1) for nm, (e0, e1) in Z.bel.items()] if len(Z.brow) > 1 else []
+    vpre = {"mesh": (all_ids, all_X, Z.cc, body_ranges), "surf": Z.surf_tris, "setup": SU}
+    if not Z.sh and getattr(Z, "bf", None) is not None: vpre["bf_ix"] = np.array([0, 1, 3, 2], np.int64)[Z.bf[1]] * len(Z.cc) + Z.bf[0]  # map engine FACES order -> viz TET_FACES order
     if AN != "static":
         N_ = SU["modes" if AN == "modal" else "buckle"]
         vals = dat_table(tag, "E I G E N V A L U E" if AN == "modal" else "B U C K L I N G", 3 if AN == "modal" else 1)  # modal: CYCLES/TIME column, Hz
@@ -1528,7 +1602,9 @@ def level_post(SU, tag, Z, r):
         if AN == "buckle": vals = [v * Z.bs for v in vals]
         pre = "f" if AN == "modal" else "bf"; probes = {f"{pre}{k+1}": vals[k] for k in range(N_)}
         probes.update({n: vals[p["mode"] - 1] for n, p in SU.get("probes", {}).items()})
-        jwrite(path("fea", tag, "excluded.json"), [int(n) for n in used[~bmask("PART")]])
+        ex_list = [int(n) for n in used[~bmask("PART")]]
+        jwrite(path("fea", tag, "excluded.json"), ex_list)
+        vpre["excluded"] = ex_list
         out = {"nodes": len(used), "elements": len(conn), "probes": probes, "loads": linfo}
         try:
             mb_ = viz.read_frd(path("fea", tag, "job.frd")).get("DISP", [])[-N_:]; spr_ = mode_spread(mb_)  # the last N_ blocks are the modes (a buckle frd starts with its preload block)
@@ -1542,6 +1618,7 @@ def level_post(SU, tag, Z, r):
         if Z.sh:
             try: Sb, Ub = viz.shell_blocks(path("fea", tag, "job.frd"), Sb, Ub, used, X)
             except ValueError as ex_: die(2, "results", f"[{tag}] {ex_}")
+        vpre["frd"] = {"STRESS": Sb, "DISP": Ub}
         def at(b, k):  # the block's first k values for every node of `used`, in that order
             b = b[np.argsort(b[:, 0])]; r = np.minimum(np.searchsorted(b[:, 0], used), len(b) - 1)
             if (b[r, 0] != used).any(): die(2, "results", f"[{tag}] job.frd has no result for node {int(used[b[r, 0] != used][0])}")
@@ -1550,11 +1627,14 @@ def level_post(SU, tag, Z, r):
         um_ = max(float(np.linalg.norm(u_, axis=1).max()) for _, u_ in SA)
         ex = np.zeros(len(used), bool)
         for s_ in (SU.get("criteria") or {}).get("exclude", []): ex |= rm(s_)
-        jwrite(path("fea", tag, "excluded.json"), [int(n) for n in used[ex | ~bmask("PART")]])  # criteria excludes, plus every Mating Part node
+        ex_mask_all = ex | ~bmask("PART")
+        ex_list = [int(n) for n in used[ex_mask_all]]
+        jwrite(path("fea", tag, "excluded.json"), ex_list)  # criteria excludes, plus every Mating Part node
+        vpre["excluded"] = ex_list
         pv = lambda p, a, msk, n: reduce(fieldval(*a, p["field"], p["comp"])[msk], p["reduce"], n)
         per = {st["name"]: {n: pv(p, a, rm(p["region"]), n) for n, p in SU.get("probes", {}).items()} for st, a in zip(stp, SA)}
         probes = {n: per[p.get("step", stp[-1]["name"])][n] for n, p in SU.get("probes", {}).items()}
-        out = {"nodes": len(used), "elements": len(conn), "probes": probes, "loads": linfo}
+        out = {"nodes": len(used), "elements": len(conn), "probes": probes, "loads": linfo, "_pre": {"ids": used, "xyz": X, "S": [s_ for s_, _ in SA], "excluded": ex_mask_all}, "_viz": vpre}
         if SU.get("steps") or bolted: out["steps"] = per
         if cx:
             dat0 = connections.read_dat(path("fea", tag, "job.dat")); cres = connections.collect(cx, dat0, [st["name"] for st in stp], X, row)
@@ -1619,12 +1699,18 @@ def level_post(SU, tag, Z, r):
     # a probe without "step" names every step that gives the same value (a fully reversed load: "@pos,neg"), as the report does
     stl_ = lambda k, v: SU["probes"][k]["step"] if "step" in SU["probes"][k] else ",".join(n_ for n_, pp_ in out["steps"].items() if k in pp_ and f"{pp_[k]:.5g}" == f"{v:.5g}") or stp[-1]["name"]
     log("results", f"[{tag}] " + " ".join(f"{k}={v:.5g}" + (f"@{stl_(k, v)}" if "steps" in out and k in SU.get("probes", {}) else "") for k, v in probes.items()))
-    if not (tag == "fine" and (SU.get("fatigue") or SU.get("fdm"))): run_viz(tag, True)  # a fatigue or fdm run redoes the fine viz once its json exists (main), so this one would be thrown away
+    if not (tag == "fine" and (SU.get("fatigue") or SU.get("fdm"))): run_viz(tag, True, vpre)  # a fatigue or fdm run redoes the fine viz once its json exists (main), so this one would be thrown away
+    else: _VIZ_PRE[tag] = vpre
     return out
 
-VIZ_THREADS = []
-def run_viz(tag, bg=False):  # viz/<tag>.json in a subprocess; never fatal. bg: in a thread that main joins (join_viz) before it needs the file, so it overlaps the other level, fatigue and the report
+VIZ_THREADS, _VIZ_PRE = [], {}
+def run_viz(tag, bg=False, preloaded=None):  # viz/<tag>.json in-process when preloaded (skips subprocess + re-parsing .inp/.frd), else subprocess; never fatal. bg: in a thread that main joins (join_viz) before it needs the file
+    if preloaded is None: preloaded = _VIZ_PRE.pop(tag, None)
     def go():
+        if preloaded is not None:
+            try: viz.main(P, tag, preloaded=preloaded)
+            except Exception as e_: log("viz", f"[{tag}] viz.py failed: {e_}")
+            return
         vz = os.path.join(os.path.dirname(os.path.abspath(__file__)), "viz.py")
         if os.path.exists(vz):
             try:
@@ -1650,8 +1736,7 @@ def contact_boxes(pt, rf, nmax=5e4):  # mesh.local box entries for the contact p
 def level_build(SU, tag, size, curv, split):  # everything up to the solve: mesh, regions, loads, connections, the deck files (mesh/part-<tag>.inp); a mesh-only run stops after meshing/regions
     Z = level_regions(SU, tag, size, curv, split)
     Z.bs = BS
-    if MESH_ONLY[0]: level_mesh_files(SU, tag, Z)
-    else:
+    if not MESH_ONLY[0]:
         level_loads(SU, tag, Z); level_connections(SU, tag, Z); level_deck(SU, tag, Z)
     return Z
 
@@ -1728,7 +1813,11 @@ def main():
             shutil.rmtree(path(".mcp", "prev-pics"), ignore_errors=True); os.makedirs(path(".mcp"), exist_ok=True); os.replace(path("pics"), path(".mcp", "prev-pics"))
     mesh_workers(lock); fin = cad(SU["material"].get("density_t_mm3") or brief_rho(P))
     if mode == "mesh":  # Build mesh: the coarse-size mesh of the model, drawn (viz/mesh.json, its own view: it never replaces the Quick look drawing) and counted (fea/mesh/mesh.json), nothing solved; a later solve reuses it (meshbody)
-        Z = level_build(SU, "mesh", ms, curv_pts(cp), split); run_viz("mesh"); fin(); mq = mesh_quality("mesh", ms); inv_ = INV.get("mesh") or [0, 0]
+        Z = level_build(SU, "mesh", ms, curv_pts(cp), split)
+        cc_ = Z.conn.copy()
+        if not Z.sh: cc_[:, [8, 9]] = cc_[:, [9, 8]]
+        br_ = [(nm, e0 + 1, e1) for nm, (e0, e1) in Z.bel.items()] if len(Z.brow) > 1 else []
+        run_viz("mesh", preloaded={"mesh": (Z.used, Z.X, cc_, br_), "setup": SU}); fin(); mq = mesh_quality("mesh", ms); inv_ = INV.get("mesh") or [0, 0]
         jwrite(path("fea", "mesh", "mesh.json"), {"elements": int(len(Z.conn)), "nodes": int(len(Z.used)), "size_mm": ms, "mesh_quality": mq, "inverted": int(inv_[0]), "mesh": json.loads(json.dumps(mh, default=str))})
         log("mesh", f"built: {len(Z.conn)} elements, {len(Z.used)} nodes (nothing solved)"); return
     if mode == "coarse":  # screening run for optimizers: coarse level only, no convergence, no results.json or report
@@ -1737,11 +1826,11 @@ def main():
         lv.update(sf=y / st if y and st else None, mass_kg=co.get("mass_kg", json.load(open(path("cad", "props.json"), encoding="utf-8")).get("mass_kg")))
         if SU.get("fatigue"):
             import fatigue
-            try: lv["fatigue"] = fatigue.run(P, "coarse", SU, ms)
+            try: lv["fatigue"] = fatigue.run(P, "coarse", SU, ms, preloaded=co.get("_pre"))
             except Exception as ex_: die(2, "fatigue", f"fatigue failed: {ex_}")
         if SU.get("fdm"):
             import fdm
-            try: lv["fdm"] = fdm.run(P, "coarse", SU, ms)
+            try: lv["fdm"] = fdm.run(P, "coarse", SU, ms, preloaded=co.get("_pre"))
             except Exception as ex_: die(2, "fdm", f"fdm failed: {ex_}")
         jwrite(path("fea", "coarse", "level.json"), lv)
         log("check", "coarse only: " + " ".join(f"{k}={v:.5g}" for k, v in co["probes"].items()) + (f" SF {lv['sf']:.3f}" if lv["sf"] else "")); return
@@ -1817,17 +1906,18 @@ def main():
         conv_p = cr["stress_probe"] in cv.get("probes", [])  # the stress probe is also checked for mesh convergence; if not, the SF is not mesh-verified
         if not conv_p: log("check", f"WARNING: criteria stress_probe {cr['stress_probe']} is not in convergence.probes, so the safety factor is not checked for mesh convergence (add it to convergence.probes)")
         sf = {"value": s, "required": cr["sf_required"], "pass": s is None or s >= cr["sf_required"], "probe": cr["stress_probe"], "stress_MPa": v, "yield_MPa": y, "exclude": cr.get("exclude", []), "exclude_names": [rlabel(x) for x in cr.get("exclude", [])], "at": fi.get("stress_at"), "convergence_probe": conv_p}
-    fat = None
+    fat, fdl, raw_viz = None, None, {}
     if SU.get("fatigue"):
         import fatigue
-        try: fat = fatigue.run(P, "fine", SU, ms / rf)
+        try: fat = fatigue.run(P, "fine", SU, ms / rf, preloaded=fi.get("_pre"), raw_out=raw_viz)
         except Exception as ex_: die(2, "fatigue", f"fatigue failed: {ex_}")
-    fdl = None
     if SU.get("fdm"):
         import fdm
-        try: fdl = fdm.run(P, "fine", SU, ms / rf)
+        try: fdl = fdm.run(P, "fine", SU, ms / rf, preloaded=fi.get("_pre"), raw_out=raw_viz)
         except Exception as ex_: die(2, "fdm", f"fdm failed: {ex_}")
-    if SU.get("fatigue") or SU.get("fdm"): run_viz("fine")  # after both writers, so the fine viz gets fatigue_n and fdm_n (level_post skips it)
+    if SU.get("fatigue") or SU.get("fdm"):
+        if "fine" in _VIZ_PRE: _VIZ_PRE["fine"].update(raw_viz)
+        run_viz("fine")  # after both writers, so the fine viz gets fatigue_n and fdm_n (level_post skips it)
     ok =conv and all(c["pass"] is not False for c in checks) and (sf is None or sf["pass"]) and (bkr is None or bkr["pass"]) and (fat is None or fat["pass"]) and (fdl is None or fdl["pass"]) and not [f_ for f_ in fi.get("plausibility", []) if f_["code"] not in WARN_ONLY]  # a flagged fine level is never a PASS; free_body, contact_open and buckle_reversed only name a risk (a zero-gap keyed shaft converges fine, a stop pair may never close), and a load that really misses the part shows as displacement, no_load_path or bf1
     res = {"analysis": SU.get("analysis", "static"), "pass": ok, "converged": conv, "mesh_checked": bool(ch), "mesh_note": None if ch else "mesh not checked (no convergence probes)", "levels": {t: {k: v[k] for k in ("nodes", "elements", "probes", "stress", "steps", "connections", "contact_patches", "equilibrium", "equilibrium_note", "tie_warnings", "plausibility", "buckle", "mesh_quality") if k in v} for t, v in L.items()},
            "change_pct": ch, "checks": checks, "sf": sf, "loads": fi["loads"],

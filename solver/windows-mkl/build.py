@@ -1,7 +1,7 @@
 """Build CalculiX 2.24 with Intel MKL PARDISO + SPOOLES + ARPACK on this PC (Windows x64, no admin rights).
 
 Run from the repository folder:   pixi run fast-solver   (or: .pixi/envs/default/python.exe solver/windows-mkl/build.py)
-Options: --jobs N (make -j, default cores-2)  --speed (try the solver/ccx_speed.py patches)  --clean (start from fresh sources)
+Options: --jobs N (make -j, default cores-2)  --no-speed (leave out the solver/ccx_speed.py patches)  --clean (start from fresh sources)
          --skip-env (reuse the build environment as it is)
 
 What it does (everything under <RATCHET_HOME or %USERPROFILE%/RatchetDesign>/solver/, or $RATCHET_SOLVER_DIR):
@@ -150,7 +150,7 @@ def patch_source(src):
 
 
 def speed_patches(src):
-    """solver/ccx_speed.py was written for 2.20. Run it on a scratch copy of the source; keep it only if every patch applied."""
+    """solver/ccx_speed.py is ported to 2.24. Run it on a scratch copy of the source first; keep it only if every patch applied."""
     script = HERE.parent / "ccx_speed.py"
     probe = BUILD / "speed-probe"
     if probe.exists():
@@ -247,10 +247,25 @@ U
         sys.exit(1)
 
 
+def prepare_source(clean, speed):
+    """Sources ready to compile. <src>/.ccx_speed holds the sha256 of the ccx_speed.py that patched them."""
+    src = fetch_source(clean)
+    mark = src / ".ccx_speed"
+    want = hashlib.sha256((HERE.parent / "ccx_speed.py").read_bytes()).hexdigest() if speed else None
+    if mark.exists() and mark.read_text(encoding="utf-8") != want:  # patched by another ccx_speed.py, or the patches are not wanted: fresh sources
+        src = fetch_source(True)
+    patch_source(src)
+    if speed and mark.exists():
+        say("ccx_speed.py patches are already in these sources")
+    elif speed and speed_patches(src):
+        mark.write_text(want, encoding="utf-8")
+    return src
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 4) - 2))
-    ap.add_argument("--speed", action="store_true", help="also try solver/ccx_speed.py (written for 2.20)")
+    ap.add_argument("--speed", action=argparse.BooleanOptionalAction, default=True, help="apply solver/ccx_speed.py (default)")
     ap.add_argument("--clean", action="store_true")
     ap.add_argument("--skip-env", action="store_true")
     a = ap.parse_args()
@@ -260,10 +275,7 @@ def main():
     LOG.write_text("", encoding="utf-8")
     if not a.skip_env:
         make_env(find_pixi())
-    src = fetch_source(a.clean)
-    patch_source(src)
-    if a.speed:
-        speed_patches(src)
+    src = prepare_source(a.clean, a.speed)
     exe = compile_ccx(src, a.jobs)
     install(exe)
     smoke(OUT / "ccx.exe")

@@ -45,7 +45,9 @@ def read_else(p, steps, n):  # job.dat: blocks headed "internal energy (element,
 
 def boundary(ids, xyz, tets):  # tet faces used once, outward: (triangles as node ids, normals)
     F = np.concatenate([tets[:, f] for f in ([0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3])]); O = np.concatenate([tets[:, o] for o in (3, 2, 1, 0)])
-    _, ix, cnt = np.unique(np.sort(F, axis=1), axis=0, return_index=True, return_counts=True)
+    Fs = np.sort(F, axis=1).astype(np.int64)
+    if len(Fs) and Fs.max() < (1 << 21): _, ix, cnt = np.unique((Fs[:, 0] << 42) | (Fs[:, 1] << 21) | Fs[:, 2], return_index=True, return_counts=True)
+    else: _, ix, cnt = np.unique(Fs, axis=0, return_index=True, return_counts=True)
     T, O = F[ix[cnt == 1]], O[ix[cnt == 1]]; r = lambda a: xyz[np.searchsorted(ids, a)]
     a, b, c, d = r(T[:, 0]), r(T[:, 1]), r(T[:, 2]), r(O)
     fl = np.einsum("ij,ij->i", np.cross(b - a, c - a), d - a) > 0; T[fl] = T[fl][:, [0, 2, 1]]

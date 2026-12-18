@@ -24,8 +24,17 @@ def step_names(su):  # step names as the job writes them: a bolt adds a first st
     return n
 
 
+def _unique_faces_3(F):  # boundary face indices (faces appearing once): bit-packed int64 when node ids fit in 21 bits, else axis=0
+    Fs = np.sort(F, axis=1).astype(np.int64)
+    if len(Fs) and Fs.max() < (1 << 21):
+        _, ix, c = np.unique((Fs[:, 0] << 42) | (Fs[:, 1] << 21) | Fs[:, 2], return_index=True, return_counts=True)
+    else:
+        _, ix, c = np.unique(Fs, axis=0, return_index=True, return_counts=True)
+    return ix[c == 1]
+
+
 class Conn:
-    def __init__(self, used, X, conn, row):
+    def __init__(self, used, X, conn, row, bf=None):
         self.used, self.X, self.conn, self.row = used, X, conn, row
         self.nid = int(used.max()) + 1; self.extra, self.lines, self.sel, self.sets = [], [], [], {}  # extra nodes, model lines, spring element blocks, new NSETs
         self.notes = []  # messages for the engine log
@@ -34,9 +43,13 @@ class Conn:
         self.near, self.ecnt = set(), None  # nodes of every element that touches the dependent node of a big equation; elements per node (built on first use)
         self.held, self.gnd = set(), set()  # (node, dof) held by a bc; nodes that are both held and an equation term (their MPC force goes to ground, not into RF)
         self.bc, self.fixed, self.pre, self.rem, self.items, self.ties, self.eid = [], [], [], {}, [], [], len(conn)
-        n = len(conn); F = np.concatenate([conn[:, list(f)] for f in FACES])
-        _, ix, c = np.unique(np.sort(F, axis=1), axis=0, return_index=True, return_counts=True); ix = ix[c == 1]  # boundary faces: element, face, corner and midside ids
-        self.bel, self.bk, self.bc3 = ix % n, ix // n, F[ix]; self.bm3 = conn[self.bel[:, None], FMID[self.bk]]
+        if bf is not None:
+            self.bel, self.bk, self.bc3 = bf
+        else:
+            n = len(conn); F = np.concatenate([conn[:, list(f)] for f in FACES])
+            ix = _unique_faces_3(F)  # boundary faces: element, face, corner and midside ids
+            self.bel, self.bk, self.bc3 = ix % n, ix // n, F[ix]
+        self.bm3 = conn[self.bel[:, None], FMID[self.bk]]
 
     def new(self, xyz):
         self.extra.append((self.nid, np.asarray(xyz, float))); self.nid += 1; return self.nid - 1
@@ -167,7 +180,7 @@ class Conn:
             return np.where(ins, np.abs((w * n[near]).sum(2)), np.inf).min(1).clip(max=dv), ins.any(1), dv
         P = r(ids); d, ins, dv = np.zeros(len(P)), np.zeros(len(P), bool), np.zeros(len(P))
         from scipy.spatial import cKDTree  # lazy: 0.4 s of import most parts never need
-        near_all = cKDTree(cen).query(P, k=min(k, len(cen)))[1].reshape(len(P), -1)  # k nearest triangles per node
+        near_all = cKDTree(cen).query(P, k=min(k, len(cen)), workers=-1)[1].reshape(len(P), -1)  # k nearest triangles per node
         for i in range(0, len(P), 64): d[i:i + 64], ins[i:i + 64], dv[i:i + 64] = calc(P[i:i + 64], near_all[i:i + 64])
         for j in np.nonzero(~ins)[0]: d[j], ins[j], dv[j] = (x[0] for x in calc(P[j:j + 1], np.arange(len(T))[None]))  # a node dropped from a tie must be outside EVERY face, not only the k nearest
         return d, ins, dv

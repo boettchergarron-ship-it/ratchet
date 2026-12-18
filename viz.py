@@ -1,9 +1,10 @@
 """python viz.py <part_dir> [tag] [--step name] -> <part_dir>/viz/<tag>.json (see CONTRACT.md, Viz)."""
-import json, math, os, re, sys
+import json, math, os, re, sys, threading
 import oskit  # first: puts the environment's DLL folders on PATH, or numpy's BLAS/LAPACK dies (oskit.fix_dll_path)
 import numpy as np
 
 AX = {"x": 0, "y": 1, "z": 2}
+_GMSH_LOCK = threading.Lock()  # serialize gmsh tessellation if engine.py calls viz.main from worker threads
 
 
 def clusters(P, start, gap, most=3):
@@ -30,18 +31,23 @@ TET_FACES = (
 
 def read_inp(path):
     txt = open(path, encoding="utf-8").read()
-    nodes = re.search(r"\*NODE[^\n]*\n(.*?)(?=^\*)", txt, re.S | re.M).group(1)
-    nd = np.array(re.split(r"[,\s]+", nodes.strip()), float).reshape(-1, 4)
-    els = re.search(r"\*ELEMENT[^\n]*\n(.*?)(?=^\*|\Z)", txt, re.S | re.M).group(1)
-    sh = re.search(r"\*ELEMENT[^\n]*TYPE=S6", txt) is not None
-    el = np.array(re.split(r"[,\s]+", els.strip()), np.int64).reshape(-1, 7 if sh else 11)
+    m_nd = re.search(r"^\*NODE[^\n]*\n", txt, re.M)
+    i0 = m_nd.end(); i1 = txt.find("\n*", i0)
+    nd = np.fromstring(txt[i0:len(txt) if i1 < 0 else i1].replace(",", " "), dtype=np.float64, sep=" ").reshape(-1, 4)
+    m_el = re.search(r"^\*ELEMENT[^\n]*\n", txt, re.M)
+    sh = "TYPE=S6" in m_el.group(0)
+    j0 = m_el.end(); j1 = txt.find("\n*", j0)
+    el = np.fromstring(txt[j0:len(txt) if j1 < 0 else j1].replace(",", " "), dtype=np.int64, sep=" ").reshape(-1, 7 if sh else 11)
     bodies = []
     for m in re.finditer(r"^\*ELSET,\s*ELSET=([A-Za-z0-9_.-]+),\s*GENERATE\s*\n\s*(\d+)\s*,\s*(\d+)", txt, re.M):
         bodies.append((m.group(1), int(m.group(2)), int(m.group(3))))
     return nd[:, 0].astype(np.int64), nd[:, 1:], el[:, 1:7 if sh else 11], bodies  # ids, xyz, tet10 (or S6 tri6) nodes, [(name, e0, e1)]
 
 
-def read_frd(path):  # {"DISP": [array per block], "STRESS": [...]}: rows [node id, values...], blocks in file order (k-th STRESS block = step k)
+_W10 = np.array([10 ** j for j in range(9, -1, -1)], dtype=np.int64)
+
+
+def read_frd(path, with_100cl=False):  # {"DISP": [array per block], "STRESS": [...]}: rows [node id, values...], blocks in file order (k-th STRESS block = step k)
     data, out, i = open(path, "rb").read(), {}, 0
     while (i := data.find(b"\n -4  ", i)) >= 0:
         i += 1; name = data[i + 5:data.index(b"\n", i)].split()[0].decode()
@@ -49,9 +55,20 @@ def read_frd(path):  # {"DISP": [array per block], "STRESS": [...]}: rows [node 
         if name not in ("DISP", "STRESS") or a < 0 or a > e: continue
         L = data.index(b"\n", a + 1) - a  # data lines are fixed width: L bytes with the newline, 13 + 12 per value
         if (e - a) % L: raise ValueError(f"{path}: uneven {name} data lines")
-        blk = np.frombuffer(data[a + 1:e + 1], "S1").reshape(-1, L); k = (L - 14) // 12
-        ids = blk[:, 3:13].copy().view("S10").ravel().astype(np.int64)
-        out.setdefault(name, []).append(np.column_stack([ids, blk[:, 13:13 + 12 * k].copy().view("S12").reshape(-1, k).astype(float)]))
+        blk = np.frombuffer(data, dtype=np.uint8, count=e - a, offset=a + 1).reshape(-1, L); k = (L - 14) // 12
+        id_b = blk[:, 3:13]
+        is_sp = id_b == 32; is_dig = (id_b >= 48) & (id_b <= 57)
+        if (is_sp | is_dig).all():
+            ids = np.where(is_dig, id_b - 48, 0).astype(np.int64) @ _W10
+        else:
+            ids = np.ascontiguousarray(id_b).view("S10").ravel().astype(np.int64)
+        vals = np.ascontiguousarray(blk[:, 13:13 + 12 * k]).view("S12").reshape(-1, k).astype(float)
+        arr = np.empty((len(ids), 1 + k), dtype=np.float64)
+        arr[:, 0] = ids; arr[:, 1:] = vals
+        out.setdefault(name, []).append(arr)
+    if with_100cl:
+        fac = [float(x) for x in re.findall(rb"^\s*100CL\s+\d+\s*(\S+)", data, re.M)]
+        return out, fac
     return out
 
 
@@ -80,6 +97,26 @@ def shell_blocks(frd, Sb, Ub, used, X):  # S6 results sit on the expanded wedge 
 def mises(s):
     sxx, syy, szz, sxy, syz, szx = np.moveaxis(s[..., :6], -1, 0)
     return np.sqrt(0.5 * ((sxx - syy) ** 2 + (syy - szz) ** 2 + (szz - sxx) ** 2) + 3 * (sxy ** 2 + syz ** 2 + szx ** 2))
+
+
+def principal_stresses(s):
+    """Closed-form principal stresses [s3, s2, s1] (ascending) for symmetric 3x3 stress tensors (..., 6) = [sxx, syy, szz, sxy, syz, szx]."""
+    s = np.asarray(s, float)
+    sxx, syy, szz, sxy, syz, szx = s[..., 0], s[..., 1], s[..., 2], s[..., 3], s[..., 4], s[..., 5]
+    q = (sxx + syy + szz) / 3.0
+    a, b, c = sxx - q, syy - q, szz - q
+    p = np.sqrt(np.maximum((a * a + b * b + c * c + 2.0 * (sxy * sxy + syz * syz + szx * szx)) / 6.0, 0.0))
+    nz = p > 0.0
+    inv_p = np.where(nz, 1.0 / np.where(nz, p, 1.0), 0.0)
+    b00, b11, b22 = a * inv_p, b * inv_p, c * inv_p
+    b01, b02, b12 = sxy * inv_p, szx * inv_p, syz * inv_p
+    det_b = (b00 * (b11 * b22 - b12 * b12)
+             - b01 * (b01 * b22 - b12 * b02)
+             + b02 * (b01 * b12 - b11 * b02))
+    phi = np.arccos(np.clip(0.5 * det_b, -1.0, 1.0)) / 3.0
+    s1 = q + 2.0 * p * np.cos(phi)
+    s3 = q + 2.0 * p * np.cos(phi + 2.0 * np.pi / 3.0)
+    return np.stack([s3, 3.0 * q - s1 - s3, s1], axis=-1)
 
 
 def load_step(step_path, split_planes=()):
@@ -197,7 +234,8 @@ def tessellate_step(step_path, split_planes=(), keep_face_ids=True, cache=None):
             with np.load(cache) as z:
                 if str(z["key"]) == ck: return z["V"], z["tr"], z["fd"]
         except Exception: pass
-    r_ = _tessellate_step(step_path, split_planes, keep_face_ids)
+    with _GMSH_LOCK:
+        r_ = _tessellate_step(step_path, split_planes, keep_face_ids)
     if cache and ck and r_ is not None:
         try: tmp = f"{cache}.{os.getpid()}.tmp.npz"; np.savez(tmp, key=ck, V=r_[0], tr=r_[1], fd=r_[2]); os.replace(tmp, cache)
         except Exception: pass
@@ -207,6 +245,9 @@ def tessellate_step(step_path, split_planes=(), keep_face_ids=True, cache=None):
 def _tessellate_step(step_path, split_planes=(), keep_face_ids=True):
     gmsh = load_step(step_path, split_planes)
     try:
+        nt_ = os.cpu_count() or 1
+        gmsh.option.setNumber("General.NumThreads", nt_)
+        gmsh.option.setNumber("Mesh.MaxNumThreads2D", nt_)
         bb = gmsh.model.getBoundingBox(-1, -1)
         diag = max(math.dist(bb[:3], bb[3:]), 1e-6)
         gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 36)
@@ -285,7 +326,7 @@ def build_transfer(V_dst, xyz, idx, tri6):
     P_sub = xyz[idx[sub]]  # (S, 3, 3)
     cent = P_sub.mean(axis=1)
     k = min(16, len(sub))
-    _, cand = cKDTree(cent).query(V_dst, k=k)
+    _, cand = cKDTree(cent).query(V_dst, k=k, workers=-1)
     if k == 1:
         cand = cand[:, None]
     A, B, C = P_sub[cand, 0], P_sub[cand, 1], P_sub[cand, 2]
@@ -307,9 +348,12 @@ def build_wireframe(tri6, tri_body, xyz, idx):
     eb = np.concatenate([tri_body, tri_body, tri_body])
     lo = np.minimum(edges_a, edges_b)
     hi = np.maximum(edges_a, edges_b)
-    # Deduplicate per body
-    key = np.stack([eb, lo, hi], axis=1)
-    _, first = np.unique(key, axis=0, return_index=True)
+    # Deduplicate per body (bit-packed int64 when ids fit in 21 bits, ~4x faster than axis=0)
+    if len(lo) and hi.max() < (1 << 21) and eb.max() < (1 << 20):
+        _, first = np.unique((eb.astype(np.int64) << 42) | (lo.astype(np.int64) << 21) | hi.astype(np.int64), return_index=True)
+    else:
+        key = np.stack([eb, lo, hi], axis=1)
+        _, first = np.unique(key, axis=0, return_index=True)
     ea, eb_, em, ebody = edges_a[first], edges_b[first], edges_m[first], eb[first]
     mesh_used = np.unique(np.concatenate([ea, eb_, em]))
     mvmap = np.full(len(idx), -1, np.int64)
@@ -322,10 +366,19 @@ def build_wireframe(tri6, tri_body, xyz, idx):
     return mesh_used, xyz[idx[mesh_used]], segs, seg_body
 
 
-def main(pd, tag="fine", step=None):
-    ids, xyz, tets10, body_ranges = read_inp(f"{pd}/mesh/part-{tag}.inp")
+def main(pd, tag="fine", step=None, preloaded=None):
+    pre = preloaded or {}
+    if "mesh" in pre:
+        ids, xyz, tets10, body_ranges = pre["mesh"]
+    else:
+        ids, xyz, tets10, body_ranges = read_inp(f"{pd}/mesh/part-{tag}.inp")
     N = int(ids.max()) + 1
-    key = lambda t: np.sort(t, axis=1) @ np.array([N * N, N, 1], np.int64)
+    if N < (1 << 21):
+        def key(t):
+            s = np.sort(t, axis=1).astype(np.int64)
+            return (s[:, 0] << 42) | (s[:, 1] << 21) | s[:, 2]
+    else:
+        key = lambda t: np.sort(t, axis=1) @ np.array([N * N, N, 1], np.int64)
     # all tet faces with corners, edge midsides, opposite corner and owning element index
     shl = tets10.shape[1] == 6  # S6 shell: each element is one surface triangle (corners, then midsides), already wound as the engine wants; no CAD-surface transfer (display = the FEA surface)
     if shl: F, M, opp, el_idx = tets10[:, :3], tets10[:, 3:], tets10[:, 0], np.arange(1, len(tets10) + 1, dtype=np.int64)
@@ -334,16 +387,27 @@ def main(pd, tag="fine", step=None):
         M = np.concatenate([tets10[:, list(m)] for _, m, _ in TET_FACES])
         opp = np.concatenate([tets10[:, o] for _, _, o in TET_FACES])
         el_idx = np.tile(np.arange(1, len(tets10) + 1, dtype=np.int64), 4)
-    k = key(F)
     sj = f"{pd}/mesh/surface-{tag}.json"
-    if os.path.exists(sj):
-        T = np.array(json.load(open(sj, encoding="utf-8"))["tris"], np.int64).reshape(-1, 4)
+    if "surf" in pre or os.path.exists(sj):
+        if "surf" in pre:
+            T = np.asarray(pre["surf"], np.int64).reshape(-1, 4)
+        else:
+            T = np.array(json.load(open(sj, encoding="utf-8"))["tris"], np.int64).reshape(-1, 4)
         tri_c, fid_fea = T[:, :3], T[:, 3]
-        order = np.argsort(k)
-        pos = order[np.searchsorted(k[order], key(tri_c))]
-        # align midsides to tri_c vertex order (F[pos] has same 3 corners in some permutation)
-        Fc, Fm = F[pos], M[pos]
-        o, tri_el = opp[pos], el_idx[pos]
+        if "bf_ix" in pre and not shl:
+            # match only against the boundary faces (~4-8% of all tet faces) instead of sorting all 4*E faces
+            bix = pre["bf_ix"]
+            Fb, Mb, ob, eb_ = F[bix], M[bix], opp[bix], el_idx[bix]
+            kb = key(Fb)
+            order = np.argsort(kb)
+            pos = order[np.searchsorted(kb[order], key(tri_c))]
+            Fc, Fm, o, tri_el = Fb[pos], Mb[pos], ob[pos], eb_[pos]
+        else:
+            k = key(F)
+            order = np.argsort(k)
+            pos = order[np.searchsorted(k[order], key(tri_c))]
+            Fc, Fm = F[pos], M[pos]
+            o, tri_el = opp[pos], el_idx[pos]
         # Map each directed edge (tri_c[:,i], tri_c[:,j]) to the matching midside from Fm
         tri_m = np.empty_like(tri_c)
         for ei, (ci, cj) in enumerate(((0, 1), (1, 2), (2, 0))):
@@ -352,6 +416,7 @@ def main(pd, tag="fine", step=None):
             m1 = ((Fc[:, 1] == p0) & (Fc[:, 2] == p1)) | ((Fc[:, 2] == p0) & (Fc[:, 1] == p1))
             tri_m[:, ei] = np.where(m0, Fm[:, 0], np.where(m1, Fm[:, 1], Fm[:, 2]))
     else:
+        k = key(F)
         _, first, cnt = np.unique(k, return_index=True, return_counts=True)
         sel = first[cnt == 1]
         tri_c, tri_m, o, fid_fea, tri_el = F[sel], M[sel], opp[sel], np.full(len(sel), -1, np.int64), el_idx[sel]
@@ -370,7 +435,7 @@ def main(pd, tag="fine", step=None):
     # Build FEA mesh wireframe (always from the actual FEA elements, curved through midsides)
     mesh_used, mesh_V, mesh_edges, mesh_edge_body = build_wireframe(tri6_fea, tb_fea, xyz, idx)
 
-    su = json.load(open(f"{pd}/setup.json", encoding="utf-8")) if os.path.exists(f"{pd}/setup.json") else {}
+    su = pre["setup"] if "setup" in pre else (json.load(open(f"{pd}/setup.json", encoding="utf-8")) if os.path.exists(f"{pd}/setup.json") else {})
     body_names = [nm for nm, _, _ in body_ranges] if len(body_ranges) > 1 else ["PART"]
     step_map = {"PART": os.path.join(pd, "cad", "part.step")}
     for mp in su.get("mating_parts", []):
@@ -446,14 +511,21 @@ def main(pd, tag="fine", step=None):
     names = step_names(su)
     frd = f"{pd}/fea/{tag}/job.frd"
     ex = f"{pd}/fea/{tag}/excluded.json"
-    ex_ids = json.load(open(ex, encoding="utf-8")) if os.path.exists(ex) else []
-    ex_arr = np.array(ex_ids, np.int64) if ex_ids else np.empty(0, np.int64)
+    ex_ids = pre["excluded"] if "excluded" in pre else (json.load(open(ex, encoding="utf-8")) if os.path.exists(ex) else [])
+    ex_arr = np.asarray(ex_ids, np.int64) if len(ex_ids) else np.empty(0, np.int64)
     gl = lambda a: list(map(float, map("%.4g".__mod__, np.asarray(a).ravel().tolist())))
     # extremes count only solid-element nodes: bolt, pin and remote-load reference nodes sit in *NODE too ("max at node 15136" of a 15131-node mesh)
     solid = np.zeros(N, bool); solid[np.unique(tets10)] = True
     # a mode may live in a mating body, so only Support Zones / singularities stay excluded for modes
     mate_n = np.unique(np.concatenate([tets10[e0 - 1:e1].ravel() for nm_, e0, e1 in body_ranges if nm_ != "PART"] or [np.empty(0, np.int64)])) if len(body_ranges) > 1 else np.empty(0, np.int64)
     mate_ex = ex_arr[np.isin(ex_arr, mate_n)]  # the excluded set's mating-body nodes: deflection leaves these out, criteria.exclude nodes stay in
+    def _mask_of(arr):
+        m = np.zeros(N, bool)
+        if len(arr):
+            v = arr[(arr >= 0) & (arr < N)]
+            m[v] = True
+        return m
+    ex_mask, mate_ex_mask, empty_mask = _mask_of(ex_arr), _mask_of(mate_ex), np.zeros(N, bool)
     def blend(arr):
         w = map_weights[..., None] if arr.ndim > 1 else map_weights
         return arr[map_nodes[:, 0]] * w[:, 0] + arr[map_nodes[:, 1]] * w[:, 1] + arr[map_nodes[:, 2]] * w[:, 2]
@@ -462,10 +534,11 @@ def main(pd, tag="fine", step=None):
         """Single source of result extremes: {"max": {...}, "min": {...}} over every node (corner and midside) not in `skip`
         (default: the excluded set) and present in the mesh; pics.py prints exactly these numbers."""
         nids = np.asarray(nids, np.int64); vals = np.asarray(vals, float)
-        sk = ex_arr if skip is None else skip
+        sk_m = ex_mask if skip is None else (skip if isinstance(skip, np.ndarray) and skip.dtype == bool and len(skip) == N else _mask_of(np.asarray(skip, np.int64)))
         ok = (nids >= 0) & (nids < N)
         ok[ok] = (idx[nids[ok]] >= 0) & solid[nids[ok]]
-        live = ok & ~np.isin(nids, sk)
+        live = ok.copy()
+        live[ok] &= ~sk_m[nids[ok]]
         if not live.any(): live = ok  # everything excluded: fall back to all nodes
         if not live.any(): return None
         ii = np.nonzero(live)[0]
@@ -476,9 +549,21 @@ def main(pd, tag="fine", step=None):
             rw = np.asarray(raw, float); j = ii[np.argmin(rw[ii])]
             o["min_uncapped"] = {"value": float(f"{rw[j]:.9g}"), "node": int(nids[j]), "xyz": [float(f"{c:.6g}") for c in xyz[idx[nids[j]]]], "step": step_label}
         return o
-    if os.path.exists(frd):
-        B = read_frd(frd)
-        if shl: B["STRESS"], B["DISP"] = shell_blocks(frd, B["STRESS"], B["DISP"], np.unique(tets10), xyz[idx[np.unique(tets10)]])
+    if "frd" in pre or os.path.exists(frd):
+        if "frd" in pre:
+            B, fac_100cl = pre["frd"], pre.get("frd_100cl")
+        elif an != "static":
+            B, fac_100cl = read_frd(frd, with_100cl=True)
+        else:
+            B, fac_100cl = read_frd(frd), None
+        if shl and "frd" not in pre: B["STRESS"], B["DISP"] = shell_blocks(frd, B["STRESS"], B["DISP"], np.unique(tets10), xyz[idx[np.unique(tets10)]])
+        _scache = {}  # id(S_blk) -> (vm_all, s1_all): computed once per step, shared by step_vm_max, field_extremes and pack_fields
+        def _stress_inv(S_blk):
+            key_ = id(S_blk)
+            if key_ not in _scache:
+                sa_ = S_blk[:, 1:7]
+                _scache[key_] = (mises(sa_), principal_stresses(sa_)[:, 2])
+            return _scache[key_]
         def interp_at(arr, cols):
             r = np.full(N, -1, np.int64)
             r[arr[:, 0].astype(np.int64)] = np.arange(len(arr))
@@ -489,18 +574,19 @@ def main(pd, tag="fine", step=None):
             r[arr[:, 0].astype(np.int64)] = np.arange(len(arr))
             return arr[r[nids], 1:1 + cols]
         def step_vm_max(S_blk):  # governing-step choice: max von Mises over non-excluded nodes
-            e_ = ext(S_blk[:, 0], mises(S_blk[:, 1:]), None) if S_blk is not None and len(S_blk) else None
+            if S_blk is None or not len(S_blk): return 0.0
+            vm_, _ = _stress_inv(S_blk)
+            e_ = ext(S_blk[:, 0], vm_, None)
             return e_["max"]["value"] if e_ else 0.0
-        def field_extremes(D_blk, S_blk, step_label, skip=None, skip_u=mate_ex):  # criteria.exclude is a stress/SF rule: deflection skips only skip_u
+        def field_extremes(D_blk, S_blk, step_label, skip=None, skip_u=mate_ex_mask):  # criteria.exclude is a stress/SF rule: deflection skips only skip_u
             out_ = {}
             if D_blk is not None:
                 e_ = ext(D_blk[:, 0], np.linalg.norm(D_blk[:, 1:4], axis=1), step_label, skip_u)
                 if e_: out_["umag"] = e_
             if S_blk is not None:
-                vm_ = mises(S_blk[:, 1:])
+                vm_, s1_ = _stress_inv(S_blk)
                 e_ = ext(S_blk[:, 0], vm_, step_label, skip)
                 if e_: out_["mises"] = e_
-                sa_ = S_blk[:, 1:7]; s1_ = np.linalg.eigvalsh(np.stack([sa_[:, 0], sa_[:, 3], sa_[:, 5], sa_[:, 3], sa_[:, 1], sa_[:, 4], sa_[:, 5], sa_[:, 4], sa_[:, 2]], 1).reshape(-1, 3, 3))[:, -1]
                 e_ = ext(S_blk[:, 0], s1_, step_label, skip)  # max principal leaves the excluded regions out too, as von Mises and SF do
                 if e_: out_["s1"] = e_
                 y = su.get("material", {}).get("yield_MPa")
@@ -520,11 +606,7 @@ def main(pd, tag="fine", step=None):
                 fl.update(ux=u3[:, 0], uy=u3[:, 1], uz=u3[:, 2], umag=np.linalg.norm(u3, axis=1))
                 w_extra["mesh_disp"] = gl(mu3)
             if S_blk is not None:
-                s_all = S_blk[:, 1:7]
-                vm_all = mises(s_all)
-                sxx, syy, szz, sxy, syz, szx = s_all.T
-                M_all = np.stack([sxx, sxy, szx, sxy, syy, syz, szx, syz, szz], 1).reshape(-1, 3, 3)
-                s1_all = np.linalg.eigvalsh(M_all)[:, -1]
+                vm_all, s1_all = _stress_inv(S_blk)
                 vs = interp_at(np.column_stack([S_blk[:, 0], vm_all, s1_all]), 2)
                 fl["mises"], fl["s1"] = vs[:, 0], vs[:, 1]
                 y = su.get("material", {}).get("yield_MPa")
@@ -532,7 +614,7 @@ def main(pd, tag="fine", step=None):
             return {k_: gl(v_) for k_, v_ in fl.items()}, w_extra
         D, S = B.get("DISP", []), B.get("STRESS", [])
         if an != "static":  # mode shapes normalised to max |u| = 1; buckle's first block is the static preload (factor 0), never a mode
-            fac = [float(x) for x in re.findall(rb"^\s*100CL\s+\d+\s*(\S+)", open(frd, "rb").read(), re.M)]  # one header per DISP block: frequency (Hz) or buckling factor
+            fac = fac_100cl if fac_100cl is not None else [float(x) for x in re.findall(rb"^\s*100CL\s+\d+\s*(\S+)", open(frd, "rb").read(), re.M)]  # one header per DISP block: frequency (Hz) or buckling factor
             fac = fac if len(fac) == len(D) else [None] * len(D)
             pairs = list(zip(D, fac))
             if an == "buckle":  # drop only the preload block (factor exactly 0); a negative factor is a real mode (the reversed load), so Mode k stays bfk of the probe table
@@ -549,7 +631,7 @@ def main(pd, tag="fine", step=None):
                 return max(np.linalg.norm(d_[:, 1:4], axis=1).max(), 1e-30)
             def mode_ext(d_, mi):
                 sc_ = mode_sc(d_)
-                return field_extremes(d_[:, :4] / np.array([1.0, sc_, sc_, sc_]), None, lab(mi), skip_u=np.empty(0, np.int64))  # a mode may live in a mating body: nothing is left out
+                return field_extremes(d_[:, :4] / np.array([1.0, sc_, sc_, sc_]), None, lab(mi), skip_u=empty_mask)  # a mode may live in a mating body: nothing is left out
             def mode_spr(d_):  # the engine's mode_local count (engine.mode_spread: every node over 10% of the peak), so the picture title and the engine log name one number
                 u_ = np.linalg.norm(d_[:, 1:4], axis=1)
                 return {"n": int((u_ > 0.1 * u_.max()).sum()) if u_.size and u_.max() > 0 else 0, "of": int(u_.size)}
@@ -582,35 +664,32 @@ def main(pd, tag="fine", step=None):
             S_0 = S[0] if S else None
             fields, wex = pack_fields(D[0] if D else None, S_0)
             extra.update(extremes=field_extremes(D[0] if D else None, S_0, None), **wex)
-    fj = f"{pd}/fea/{tag}/fatigue.json"
-    if os.path.exists(fj):
-        fn = json.load(open(fj, encoding="utf-8"))
-        fn_arr = np.full(N, 10.0, float)
-        for k_, v_ in fn.items():
-            ni = int(k_)
-            if 0 <= ni < N:
-                fn_arr[ni] = min(float(v_), 10.0)
-        fat_n = gl(blend(fn_arr))  # capped at 10; a whole-history result, so every step's file carries it
+    def _load_node_sf(pre_key, jpath):
+        if pre_key in pre:
+            fk, raw_v = np.asarray(pre[pre_key][0], np.int64), np.asarray(pre[pre_key][1], float)
+            cap_v = np.minimum(raw_v, 10.0)
+        elif os.path.exists(jpath):
+            d_ = json.load(open(jpath, encoding="utf-8"))
+            fk = np.fromiter(map(int, d_.keys()), np.int64, len(d_))
+            raw_v = np.fromiter(map(float, d_.values()), float, len(d_))
+            cap_v = np.minimum(raw_v, 10.0)
+        else:
+            return None, None
+        arr_ = np.full(N, 10.0, float)
+        ok_ = (fk >= 0) & (fk < N)
+        arr_[fk[ok_]] = cap_v[ok_]
+        return gl(blend(arr_)), (ext(fk, cap_v, None, raw=raw_v) if len(fk) else None)
+    fat_n, fe = _load_node_sf("fatigue", f"{pd}/fea/{tag}/fatigue.json")
+    if fat_n is not None:  # capped at 10; a whole-history result, so every step's file carries it
         fields["fatigue_n"] = fat_n
-        fk = np.array([int(k_) for k_ in fn], np.int64)
-        fe = ext(fk, [min(float(v_), 10.0) for v_ in fn.values()], None, raw=[float(v_) for v_ in fn.values()]) if len(fk) else None  # whole history, no step; midside nodes count as in results.json n_min
         if fe:
             extra.setdefault("extremes", {})["fatigue_n"] = fe
             for _, ef, eex in extra_files:
                 ef["fatigue_n"] = fat_n
                 eex.setdefault("extremes", {})["fatigue_n"] = fe
-    dj = f"{pd}/fea/{tag}/fdm.json"  # layer (build-direction) SF from fdm.run, same shape as fatigue.json, capped at 10 the same way
-    if os.path.exists(dj):
-        dn = json.load(open(dj, encoding="utf-8"))
-        dn_arr = np.full(N, 10.0, float)
-        for k_, v_ in dn.items():
-            ni = int(k_)
-            if 0 <= ni < N:
-                dn_arr[ni] = min(float(v_), 10.0)
-        fdm_n = gl(blend(dn_arr))
+    fdm_n, de = _load_node_sf("fdm", f"{pd}/fea/{tag}/fdm.json")  # layer (build-direction) SF from fdm.run, same shape as fatigue.json
+    if fdm_n is not None:
         fields["fdm_n"] = fdm_n
-        dk = np.array([int(k_) for k_ in dn], np.int64)
-        de = ext(dk, [min(float(v_), 10.0) for v_ in dn.values()], None, raw=[float(v_) for v_ in dn.values()]) if len(dk) else None
         if de:
             extra.setdefault("extremes", {})["fdm_n"] = de
             for _, ef, eex in extra_files:

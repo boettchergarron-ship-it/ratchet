@@ -39,14 +39,18 @@ No admin rights are needed. The data folder below is `RATCHET_HOME`, else
 2. Downloads `ccx_2.24.src.tar.bz2` from dhondt.de and checks its sha256.
 3. Applies the same Windows fixes as the conda-forge recipe (no ifport in
    move.f, no clock_gettime in ccx_2.24.c) and writes `Makefile_mkl`
-   (SPOOLES MT + ARPACK + PARDISO, links `mkl_rt.lib`).
+   (SPOOLES MT + ARPACK + PARDISO, links `mkl_rt.lib`). Then applies the
+   `solver/ccx_speed.py` speed patches, kept only if every patch applies.
+   The source folder records which `ccx_speed.py` patched it (`.ccx_speed`);
+   a later build with another `ccx_speed.py`, or with `--no-speed`, starts
+   from fresh sources.
 4. Compiles with make, then copies `ccx.exe` plus the DLLs it needs into
    `<data folder>/solver/ccx-mkl/`.
 5. Runs a one-element smoke deck with `*STATIC, SOLVER=PARDISO` and requires
    "pardiso" in the output.
 
-Flags: `--jobs N`, `--speed` (try `solver/ccx_speed.py`; kept only if it
-applies cleanly to 2.24), `--clean`, `--skip-env`. Log: `mkl-build/build.log`.
+Flags: `--jobs N`, `--no-speed` (build without the `solver/ccx_speed.py`
+patches), `--clean`, `--skip-env`. Log: `mkl-build/build.log`.
 
 ## How the app finds it
 
@@ -64,7 +68,11 @@ or set `RATCHET_CCX=ccx`.
 
 ## Not checked
 
-- This build was made without `--speed`. Whether `ccx_speed.py` (written for
-  2.20) applies to 2.24 is unknown.
-- Only the one deck above was timed. The 94-check benchmark (`BENCH.md`) ran
-  on the stock solver.
+- The timing above is from a build without the speed patches (`--no-speed`).
+  The patched build, now the default, was checked on 2026-12-18 against the
+  unpatched build on three larger decks and 12 small feature decks (same
+  iterations and cutbacks, assembly equal to 1e-16). It also ran the whole
+  94-check benchmark: all 94 checks within tolerance (one case needed a
+  second run after gmsh produced a degenerate element).
+- Only the one deck above was timed. The published table (`BENCH.md`) is
+  from the stock solver.

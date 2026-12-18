@@ -3764,9 +3764,11 @@ function splitByFace(data) {
       const ux = nx / nl, uy = ny / nl, uz = nz / nl;
       fid = Math.abs(uz) > 0.85 ? (uz > 0 ? -2 : -3) : Math.abs(ux) > 0.85 ? (ux > 0 ? -4 : -5) : Math.abs(uy) > 0.85 ? (uy > 0 ? -6 : -7) : -1;
     }
+    const foff = fid + 16, numOk = b >= 0 && b < 256 && foff >= 0 && foff < 65536 && nOrig < 1e7;
+    const bf = numOk ? (foff * 256 + b) : 0;
     for (let k = 0; k < 3; k++) {
       const ov = T0[t * 3 + k];
-      const key = `${ov}_${b}_${fid}`;
+      const key = numOk ? (ov * 16777216 + bf) : `${ov}_${b}_${fid}`;
       let rv = map.get(key);
       if (rv === undefined) {
         rv = vertSrc.length;
@@ -3907,7 +3909,7 @@ function buildMesh(T, data) {
   s.edges.visible = !meshOn;
   s.scene.add(s.edges);
 
-  s.ghost = new T.LineSegments(new T.EdgesGeometry(g, 35), new T.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.38, clippingPlanes: [s.plane] }));
+  s.ghost = new T.LineSegments(eg.clone(), new T.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.38, clippingPlanes: [s.plane] }));
   s.ghost.visible = false;
   s.scene.add(s.ghost);
 

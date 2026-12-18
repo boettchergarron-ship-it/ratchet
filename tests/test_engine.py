@@ -285,6 +285,17 @@ def test_report_mesh_line_names_local_sizing():  # mesh.local sizes are in the r
     assert ns4["local_line"]({"mesh": {"size_mm": 2.5}}, 1.5) == ""
 def test_faces_region_on_mating_body():  # a faces region with body NAME uses that mating part's own face ids
     assert 'fnb[mp["name"]] = {t: {x + off for x in ns} for t, ns in fn2.items()}' in src_e and 'fb = fnb.get(body or "PART", fn)' in src_e
+def test_inverted_catches_negative_zero_and_sliver_tets():  # negative, zero, and coplanar sliver straight tets must be flagged (CalculiX rejects nonpositive Jacobians)
+    nsi = {"np": np}; exec(re.search(r"MID = .*?\n(?=KINDS =)", src_e, re.S).group(0), nsi)
+    def mk(c):
+        m = np.array([(c[i] + c[j]) / 2 for i, j in ((0, 1), (1, 2), (0, 2), (0, 3), (2, 3), (1, 3))])
+        return np.vstack([c, m])
+    good = mk(np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 2]], float))
+    neg = mk(np.array([[0, 0, 0], [0, 2, 0], [2, 0, 0], [0, 0, 2]], float))       # swapped corners -> 6V = -8
+    zero = mk(np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [1, 1, 0]], float))      # coplanar -> 6V = 0
+    sliv = mk(np.array([[0, 0, 0], [2, 0, 0], [0, 2, 0], [0, 0, 1.5e-6]], float)) # sliver -> 6V = 6e-6 mm3
+    got = nsi["inverted"](np.stack([good, neg, zero, sliv])).tolist()
+    assert got == [False, True, True, True], got
 def test_pics_cleared_on_full_run():  # a full run starts with no pictures from the last run; they are set aside (.mcp/prev-pics) for jobs.keep_prev, not deleted
     assert 'os.replace(path("pics"), path(".mcp", "prev-pics"))' in src_e and 'mode == "full"' in src_e
 def test_auto_passes_stop_reasons():  # Q2: after an unconverged pass the run refines again, or ends with one plain stop reason
@@ -310,7 +321,7 @@ def test_auto_passes_refine_a_real_solve():  # Q2 on cantilever-01: coarse 6 mm 
         assert [p["pass"] for p in mp["passes"]] == [1, 2] and mp["passes"][1]["coarse_mm"] < mp["passes"][0]["coarse_mm"], mp["passes"]
         assert "pass 2 of 2" in open(os.path.join(tmp, "cantilever-01", "log.jsonl")).read() and "Not proven yet" in r.stdout
     finally: shutil.rmtree(tmp, ignore_errors=True)
-for _t in (test_region_errors_name_the_region_and_check_ids_and_bbox, test_fit_size_keeps_fine_level_under_the_limit, test_fit_size_uses_both_level_counts, test_fit_size_always_above_current_size, test_fit_size_scales_from_a_run_that_fitted, test_report_names_material_supports_loads, test_report_mesh_line_names_local_sizing, test_faces_region_on_mating_body, test_over_cap_ends_the_whole_run_at_once, test_memory_warning_says_at_risk_and_the_fix, test_memory_warning_not_raised_for_a_run_that_fits_a_finished_one, test_mesh_sensitive_names_both_runs, test_prev_result_reads_set_aside_then_results, test_mesh_inverted_warns_only_above_one_percent, test_pics_cleared_on_full_run, test_auto_passes_stop_reasons, test_auto_passes_refine_a_real_solve):  # script run of these checks (pytest collects them too)
+for _t in (test_region_errors_name_the_region_and_check_ids_and_bbox, test_fit_size_keeps_fine_level_under_the_limit, test_fit_size_uses_both_level_counts, test_fit_size_always_above_current_size, test_fit_size_scales_from_a_run_that_fitted, test_report_names_material_supports_loads, test_report_mesh_line_names_local_sizing, test_faces_region_on_mating_body, test_over_cap_ends_the_whole_run_at_once, test_memory_warning_says_at_risk_and_the_fix, test_memory_warning_not_raised_for_a_run_that_fits_a_finished_one, test_mesh_sensitive_names_both_runs, test_prev_result_reads_set_aside_then_results, test_mesh_inverted_warns_only_above_one_percent, test_inverted_catches_negative_zero_and_sliver_tets, test_pics_cleared_on_full_run, test_auto_passes_stop_reasons, test_auto_passes_refine_a_real_solve):  # script run of these checks (pytest collects them too)
     try: _t(); print(f"{_t.__name__}: PASS")
     except AssertionError as e: fails += 1; print(f"{_t.__name__}: FAIL {e}")
 if "pytest" not in sys.modules: sys.exit(1 if fails else 0)  # script run; pytest collects the test_ functions above

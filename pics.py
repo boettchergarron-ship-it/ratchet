@@ -15,6 +15,7 @@ from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.figure import Figure
 from matplotlib import font_manager
+from matplotlib.path import Path
 
 # the picture's words in the report page's own font: Barlow, shipped as app/fonts/*.ttf (the page's woff2 files cannot be read by matplotlib);
 # a machine where they are missing falls back to a system sans
@@ -80,8 +81,9 @@ def smooth_normals(V, T, fid, tb):
             ft = T[bt]
             v_flat = ft.ravel()
             t_flat = np.repeat(np.arange(len(bt)), 3)
+            c_flat = np.tile(np.arange(3), len(bt))
             ord_ = np.argsort(v_flat)
-            vs, ts = v_flat[ord_], t_flat[ord_]
+            vs, ts, cs = v_flat[ord_], t_flat[ord_], c_flat[ord_]
             starts = np.r_[0, np.nonzero(np.diff(vs))[0] + 1, len(vs)]
             u_b = un[bt]; fn_b = fn[bt]
             acc = np.zeros((len(bt), 3, 3), float)
@@ -90,11 +92,7 @@ def smooth_normals(V, T, fid, tb):
                 dots = u_b[inc] @ u_b[inc].T  # (k, k)
                 sm = (dots >= cos_lim) @ fn_b[inc]  # (k, 3)
                 sm /= np.maximum(np.linalg.norm(sm, axis=1, keepdims=True), 1e-30)
-                v_id = vs[s0]
-                for idx_local, t_loc in enumerate(inc):
-                    for c_i in range(3):
-                        if ft[t_loc, c_i] == v_id:
-                            acc[t_loc, c_i] = sm[idx_local]
+                acc[inc, cs[s0:s1]] = sm
             tn = acc.mean(axis=1)
             out[bt] = tn / np.maximum(np.linalg.norm(tn, axis=1, keepdims=True), 1e-30)
     return out
@@ -262,6 +260,43 @@ def face_outlines(V, T, fid):
     return first[u[(lo != hi) | (n == 1)]]
 
 
+def _view_cache_entry(xy, po, segs, edge=0.0, out_=None):
+    """Build reusable PolyCollection paths, padded view bounds, and pre-rasterized wireframe/outline RGBA layer once per view."""
+    pts = xy[po]
+    ppaths = [Path._create_closed(p) for p in pts]
+    q = pts.reshape(-1, 2)
+    if len(q):
+        x0, y0 = float(q[:, 0].min()), float(q[:, 1].min())
+        x1, y1 = float(q[:, 0].max()), float(q[:, 1].max())
+        mx, my = float(q[:, 0].mean()), float(q[:, 1].mean())
+    else:
+        x0, x1, y0, y1, mx, my = 0.0, 1.0, 0.0, 1.0, 0.5, 0.5
+    dx, dy = max(x1 - x0, 1e-9), max(y1 - y0, 1e-9)
+    pad_x, pad_y = 0.05 * dx, 0.05 * dy
+    ext_ = (x0 - pad_x, x1 + pad_x, y0 - pad_y, y1 + pad_y)
+    wire_img = None
+    has_s = segs is not None and len(segs)
+    has_o = out_ is not None and len(out_)
+    if has_s or has_o:
+        ex0, ex1, ey0, ey1 = ext_
+        edx, edy = max(ex1 - ex0, 1e-9), max(ey1 - ey0, 1e-9)
+        W, H = (600, max(64, int(round(600 * edy / edx)))) if edx >= edy else (max(64, int(round(600 * edx / edy))), 600)
+        fw = Figure(figsize=(W / float(DPI), H / float(DPI)), dpi=DPI)
+        cw = FigureCanvasAgg(fw)
+        aw = fw.add_axes([0.0, 0.0, 1.0, 1.0])
+        aw.set_xlim(ex0, ex1); aw.set_ylim(ey0, ey1); aw.axis("off")
+        fw.patch.set_alpha(0.0); aw.patch.set_alpha(0.0)
+        if has_s:
+            px_edge = edge * 550 / max(dx, dy, 1e-9)
+            aw.add_collection(LineCollection(segs, colors=[(0.02, 0.03, 0.05, float(np.clip(px_edge / 50, 0.1, 0.7)))],
+                                             linewidths=float(np.clip(px_edge / 40, 0.2, 0.6)), antialiaseds=True))
+        if has_o:
+            aw.add_collection(LineCollection(out_, colors=[(1.0, 1.0, 1.0, 0.55)], linewidths=0.7, antialiaseds=True))
+        cw.draw()
+        wire_img = np.asarray(cw.buffer_rgba()).copy()
+    return {"ppaths": ppaths, "lims": (x0, x1, y0, y1), "mean": (mx, my), "ext": ext_, "wire_img": wire_img}
+
+
 def shared(vz):
     """Everything the pictures of every field have in common (geometry, normals, both views, the visible wireframe): worked out once, not per field."""
     V = np.asarray(vz["vertices"], float).reshape(-1, 3); T = np.asarray(vz["triangles"], int).reshape(-1, 3)
@@ -281,6 +316,7 @@ def shared(vz):
         ME = ME[np.asarray(vz["mesh_edge_body"], np.int64) == pb]
     outline = face_outlines(V, T, fid) if vz.get("face_ids") is not None else None
     lines = {}  # per view direction: the visible face outlines
+    vcache = {}
     def mk(az, el=35.264):
         xy, order, facing, z_tri, basis = view(V, T, az, normals, el)
         po = order[~mate[order]]
@@ -294,7 +330,13 @@ def shared(vz):
         return below[(az, el)]
     def under(): return alt(130, -35.264)
     edge = float(np.median(np.linalg.norm(MV[ME[:, 0]] - MV[ME[:, 1]], axis=1))) if has_wire and len(ME) else 0.0
-    return dict(edge=edge, lines=lines, T=T, ex=ex, ex_u=ex_u, mate=mate, views=views, under=under, alt=alt, fid=fid if vz.get("face_ids") is not None else None)
+    def vdata(v):
+        k_ = id(v)
+        if k_ not in vcache:
+            out_ = lines.get((v[5][0].tobytes(), v[5][1].tobytes()))
+            vcache[k_] = _view_cache_entry(v[0], v[3], v[4], edge, out_)
+        return vcache[k_]
+    return dict(edge=edge, lines=lines, V=V, T=T, ex=ex, ex_u=ex_u, mate=mate, views=views, under=under, alt=alt, vdata=vdata, fid=fid if vz.get("face_ids") is not None else None)
 
 
 # eye directions tried in turn when the governing point is hidden from both top views: from below first, then
@@ -315,7 +357,7 @@ def mode_peak(vz, field, f):
     return {"xyz": np.asarray(xyz, float), "n": n, "of": int(a.size), "unit": "surface points", "local": 0 < n <= max(20, 0.002 * a.size)}
 
 
-def governing_mark(vz, field, f):
+def governing_mark(vz, field, f, V=None, T=None):
     """The picture's governing point: a mode shape's peak (mode_peak), else the min of an SF / fatigue field (also when the display
     is capped at 10: the label names the real minimum), else the max of a stress or deflection field. {xyz, word, n, of, local} or None."""
     pk = mode_peak(vz, field, f)
@@ -326,16 +368,17 @@ def governing_mark(vz, field, f):
     v = m.get("value"); vs = f" {float(v):.4g}" if isinstance(v, (int, float)) else ""
     if not low_bad and isinstance(v, (int, float)) and v == 0 and (e.get("min") or {}).get("value") == 0: return None  # a field that is 0 everywhere (an unloaded step) has no peak to circle
     p = np.asarray(m["xyz"], float); word = f"{'min' if low_bad else 'max'}{vs} (node {m.get('node')})"
-    sub = surface_point(vz, p)  # an interior node is circled where it lies under the surface, and said to be below it, not "far side"
+    sub = surface_point(vz, p, V, T)  # an interior node is circled where it lies under the surface, and said to be below it, not "far side"
     where = f"{sub[1]:.2g} mm below {f'Face {sub[2]}' if sub[2] >= 0 else 'the surface'}" if sub else ""
     if sub: p = sub[0]; word += f" ({where})"
     return {"xyz": p, "word": word, "where": where, "local": False}
 
 
-def surface_point(vz, p):
+def surface_point(vz, p, V=None, T=None):
     """(point on the surface right above p, depth mm, CAD face id or -1) when p is an interior node, else None.
     The pictures draw only the surface: an interior peak is marked at the closest surface point, so the view that shows that face shows it."""
-    V = np.asarray(vz.get("vertices") or [], float).reshape(-1, 3); T = np.asarray(vz.get("triangles") or [], int).reshape(-1, 3)
+    if V is None: V = np.asarray(vz.get("vertices") or [], float).reshape(-1, 3)
+    if T is None: T = np.asarray(vz.get("triangles") or [], int).reshape(-1, 3)
     if not len(T): return None
     tol = 1e-4 * max(float(np.ptp(V, axis=0).max()), 1e-9)
     if float(np.linalg.norm(V - p, axis=1).min()) <= tol: return None  # a surface node
@@ -407,8 +450,8 @@ def render(vz, field, out, sh):
     tri_f = f[T].mean(1)
     tri_ex = ex[T].any(1) | ~np.isfinite(tri_f)  # any triangle touching an excluded node is grey: no coloured sliver inside an excluded zone
     fig, axes = plt.subplots(1, 2, figsize=FIG_IN, dpi=DPI)  # shown at 1/DENSITY in the report: FIG_PT text reads at the page's 14 px there, never above it
-    pk = governing_mark(vz, field, f)  # / the governing point (mode peak, SF minimum, stress maximum) is circled in both views
-    V = np.asarray(vz["vertices"], float).reshape(-1, 3)
+    V = sh["V"] if "V" in sh else np.asarray(vz["vertices"], float).reshape(-1, 3)
+    pk = governing_mark(vz, field, f, V, T)  # / the governing point (mode peak, SF minimum, stress maximum) is circled in both views
     hid = [_hidden(V, T, v[3], v[5], pk["xyz"], sh.get("fid")) for v in views] if pk else []
     swap = None
     # a local mode's right view is the zoom on its peak: when the peak is on the far side there, that view turns too (the zoom would show only the 0 colour)
@@ -420,24 +463,39 @@ def render(vz, field, out, sh):
         if swap: views = [views[0], swap[0]]; hid = [hid[0], False]
     side = "" if not swap else "seen from below" if swap[1] < 0 else "seen from another side"
     said = False
-    for vi, (ax, (xy, order, facing, po, segs, basis)) in enumerate(zip(axes, views)):
+    vdata = sh.get("vdata")
+    cmap_obj = plt.get_cmap(cmap)
+    c_base = cmap_obj(norm(np.where(tri_ex, lab["lo"], tri_f))); c_base[tri_ex] = GREY
+    for vi, (ax, v_) in enumerate(zip(axes, views)):
+        xy, order, facing, po, segs, basis = v_
         if swap and vi == 1: ax.set_title(side, fontsize=FIG_PT)
-        c = plt.get_cmap(cmap)(norm(np.where(tri_ex, lab["lo"], tri_f))); c[tri_ex] = GREY
+        c = c_base.copy()
         c[:, :3] *= (0.65 + 0.35 * facing)[:, None]  # Lambert shading, two-sided
         c[:, :3] += (1.0 - c[:, :3]) * (0.16 * facing ** 4)[:, None]  # a soft highlight: a dark, one-colour face still shows which way it turns
-        ax.add_collection(PolyCollection(xy[po], facecolors=c[po], edgecolors="none", antialiaseds=False))
+        vd = vdata(v_) if vdata else None
+        if vd is not None:
+            pc = PolyCollection([], facecolors=c[po], edgecolors="none", antialiaseds=False)
+            pc._paths = vd["ppaths"]
+            ax.add_collection(pc, autolim=False)
+            qx0, qx1, qy0, qy1 = vd["lims"]
+            ax.update_datalim([(qx0, qy0), (qx1, qy1)])
+        else:
+            ax.add_collection(PolyCollection(xy[po], facecolors=c[po], edgecolors="none", antialiaseds=False))
         if mate.any():
             mo = order[mate[order]]
             cm = np.tile(np.array([0.72, 0.72, 0.72, 0.15]), (len(mo), 1))
             ax.add_collection(PolyCollection(xy[mo], facecolors=cm, edgecolors="none", antialiaseds=False))
-        if segs is not None and len(segs):
-            # a fine mesh at picture size would be solid black: the lines thin and fade as the edges get short (~550 px across a view)
-            px_edge = sh["edge"] * 550 / max(float(np.ptp(xy[po].reshape(-1, 2), axis=0).max()), 1e-9)
-            ax.add_collection(LineCollection(segs, colors=[(0.02, 0.03, 0.05, float(np.clip(px_edge / 50, 0.1, 0.7)))],
-                                             linewidths=float(np.clip(px_edge / 40, 0.2, 0.6)), antialiaseds=True))
-        out_ = sh["lines"].get((basis[0].tobytes(), basis[1].tobytes()))
-        if out_ is not None and len(out_):
-            ax.add_collection(LineCollection(out_, colors=[(1.0, 1.0, 1.0, 0.55)], linewidths=0.7, antialiaseds=True))
+        out_ = sh.get("lines", {}).get((basis[0].tobytes(), basis[1].tobytes()))
+        if vd is not None and vd["wire_img"] is not None and not (zoom and vi == 1):
+            ax.imshow(vd["wire_img"], extent=vd["ext"], interpolation="bilinear", zorder=3)
+        else:
+            if segs is not None and len(segs):
+                # a fine mesh at picture size would be solid black: the lines thin and fade as the edges get short (~550 px across a view)
+                px_edge = sh.get("edge", 0.0) * 550 / max(float(np.ptp(xy[po].reshape(-1, 2), axis=0).max()), 1e-9)
+                ax.add_collection(LineCollection(segs, colors=[(0.02, 0.03, 0.05, float(np.clip(px_edge / 50, 0.1, 0.7)))],
+                                                 linewidths=float(np.clip(px_edge / 40, 0.2, 0.6)), antialiaseds=True))
+            if out_ is not None and len(out_):
+                ax.add_collection(LineCollection(out_, colors=[(1.0, 1.0, 1.0, 0.55)], linewidths=0.7, antialiaseds=True))
         if pk:
             px, py = float(np.dot(pk["xyz"], basis[0])), float(np.dot(pk["xyz"], basis[1]))
             h = hid[vi]  # behind the part in this view: dashed circle, and the label says so
@@ -445,7 +503,11 @@ def render(vz, field, out, sh):
             ax.plot([px], [py], marker="+", ms=12, color="#e8175d", mew=2, zorder=5, alpha=0.6 if h else 1.0)
             # the value label sits OUTSIDE the part (above or below it, on the side nearer the marker) on a leader line, so it never covers the model.
             # A marker behind the part in this view gets no label (it is dashed); the value is written once, beside the first view that shows the spot
-            q = xy[po].reshape(-1, 2); (qx0, qy0), (qx1, qy1) = q.min(0), q.max(0); span = max(qx1 - qx0, qy1 - qy0, 1e-9)
+            if vd is not None:
+                qx0, qx1, qy0, qy1 = vd["lims"]
+            else:
+                q = xy[po].reshape(-1, 2); (qx0, qy0), (qx1, qy1) = q.min(0), q.max(0)
+            span = max(qx1 - qx0, qy1 - qy0, 1e-9)
             if not h and not said:
                 said = True  # the value is written once per picture, beside the first view that shows the spot (two labels would run into each other)
                 up = py > (qy0 + qy1) / 2; ly = qy1 + 0.22 * span if up else qy0 - 0.22 * span
@@ -453,10 +515,13 @@ def render(vz, field, out, sh):
                             color="#e8175d", fontsize=FIG_PT, zorder=6, arrowprops=dict(arrowstyle="-", color="#e8175d", lw=1.0, shrinkA=2, shrinkB=9),
                             bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="#e8175d", lw=0.8))
                 ax.update_datalim([(qx0, min(qy0, ly - 0.15 * span)), (qx1, max(qy1, ly + 0.15 * span))])
-        ax.autoscale_view(); ax.set_aspect("equal"); ax.axis("off")
         if mate.any():  # frame on PART: long mating parts would shrink it to a blob; the faint mates are clipped to the frame
-            q = xy[po].reshape(-1, 2); (x0, y0), (x1, y1) = q.min(0), q.max(0); g = 0.08 * max(x1 - x0, y1 - y0)
+            x0, x1, y0, y1 = vd["lims"] if vd is not None else (lambda q: (float(q[:, 0].min()), float(q[:, 0].max()), float(q[:, 1].min()), float(q[:, 1].max())))(xy[po].reshape(-1, 2))
+            g = 0.08 * max(x1 - x0, y1 - y0)
             ax.set_xlim(x0 - g, x1 + g); ax.set_ylim(y0 - g, y1 + g)
+        else:
+            ax.autoscale_view()
+        ax.set_aspect("equal"); ax.axis("off")
     if pk and vz.get("mode") and pk.get("local"):  # a local mode moves a few nodes, a dot at part scale: the right view zooms in on the moving points so the shape shows in colour
         a_ = np.abs(f); mv_ = V[a_ > 0.1 * a_.max()] if a_.size and a_.max() > 0 else pk["xyz"][None, :]
         mv_ = mv_[viz.clusters(mv_, int(np.argmin(np.linalg.norm(mv_ - pk["xyz"], axis=1))), 0.03 * float(np.ptp(V, axis=0).max()), 1)[0]]  # zoom on the peak's spot, not on every spot the mode moves
@@ -481,14 +546,17 @@ def render(vz, field, out, sh):
     note = lab["caption"] + (f"\nPeak circled{'; LOCAL MODE: only ' + str(pk['n']) + ' of ' + str(pk['of']) + ' ' + pk.get('unit', 'surface points') + ' move over 10% of the peak (often a mesh artefact)' if pk['local'] else ''}" if pk and vz.get("mode") else "")
     fig.suptitle(lab["head"], fontsize=FIG_PT, y=0.98, va="bottom")  # one short line, clear of the view titles
     fig.text(0.5, 0.0, "\n".join(textwrap.fill(x, 80) for x in note.split("\n")), ha="center", va="top", fontsize=CAP_PT, color="#3a3f47")  # the caption sits under the picture
-    fig.savefig(out, bbox_inches="tight", pad_inches=0.15); plt.close(fig)  # cropped to the drawing: no large empty margins
+    fig.savefig(out, bbox_inches="tight", pad_inches=0.15, pil_kwargs={"compress_level": 1}); plt.close(fig)  # cropped to the drawing: no large empty margins
 
 
-def _init(vz, d, tag):  # a spawned worker (no fork on Windows) gets the context by argument; shared() holds closures, so each worker recomputes it
-    global _CTX; _CTX = (vz, d, tag, shared(vz))
-def _job(fd):  # module level so a worker process can be handed it; _CTX is inherited through fork, or set by _init
+def _job(fd):  # module level so a forked worker process can be handed it; _CTX is inherited through fork
     vz, d, tag, sh = _CTX
     render(vz, fd, os.path.join(d, f"{tag}-{fd}.png"), sh)
+
+
+def _geom_key(vz):  # geometry signature shared across steps/modes of the same mesh level
+    v_, t_, me_ = vz.get("vertices") or (), vz.get("triangles") or (), vz.get("mesh_edges") or ()
+    return (len(v_), len(t_), len(me_), bool(vz.get("mode")), tuple(v_[:6]), tuple(vz.get("excluded") or ()), tuple(_grey_ids(vz, "umag") or ()))
 
 
 def run(pd, tag="fine"):
@@ -496,11 +564,12 @@ def run(pd, tag="fine"):
     then a deflection picture for each other load step (viz/<tag>--<step>.json, written for a multi-step run). Each step picture is labelled with its step."""
     modes = sorted(glob.glob(os.path.join(pd, "viz", f"{tag}--mode-*.json")), key=lambda p: int(p.rsplit("--mode-", 1)[1][:-5]))
     steps = sorted(p for p in glob.glob(os.path.join(pd, "viz", f"{tag}--*.json")) if "--mode-" not in os.path.basename(p))
-    return ([n for t_ in [tag] + [os.path.basename(p)[:-5] for p in modes] for n in _run_tag(pd, t_)]
-            + [n for t_ in [os.path.basename(p)[:-5] for p in steps] for n in _run_tag(pd, t_, ("umag",))])
+    sh_cache = {}
+    return ([n for t_ in [tag] + [os.path.basename(p)[:-5] for p in modes] for n in _run_tag(pd, t_, sh_cache=sh_cache)]
+            + [n for t_ in [os.path.basename(p)[:-5] for p in steps] for n in _run_tag(pd, t_, ("umag",), sh_cache=sh_cache)])
 
 
-def _run_tag(pd, tag, fields=tuple(FIELDS)):
+def _run_tag(pd, tag, fields=tuple(FIELDS), sh_cache=None):
     vz = json.load(open(os.path.join(pd, "viz", f"{tag}.json"), encoding="utf-8"))
     os.makedirs(os.path.join(pd, "pics"), exist_ok=True)
     todo = [fd for fd in fields if fd in vz.get("fields", {}) and len(vz["fields"][fd]) and fd in (vz.get("extremes") or {})]  # no extremes = every node excluded: nothing to label
@@ -509,8 +578,16 @@ def _run_tag(pd, tag, fields=tuple(FIELDS)):
     except (OSError, ValueError, AttributeError): pass
     base = tag.replace("--", "-")  # picture names: fine-mode-1-umag.png, fine-mode-2-umag.png, fine-rev-umag.png (no double dash)
     if vz.get("mode") and "--" not in tag: base = f"{tag}-mode-{vz['mode']}"  # mode 1 is named like the other modes, not fine-umag.png
-    global _CTX; _CTX = (vz, os.path.join(pd, "pics"), base, shared(vz))
-    if hasattr(os, "fork") and len(todo) > 1:  # one process per field: the picture of a field takes seconds and the cores are idle after ccx; forked, so each inherits the shared arrays
+    gk = _geom_key(vz) if sh_cache is not None else None
+    if sh_cache is not None and gk in sh_cache:
+        sh = sh_cache[gk]
+    else:
+        sh = shared(vz)
+        if sh_cache is not None: sh_cache[gk] = sh
+    # Pre-warm primary view caches once before forking (or in-process rendering) so wireframe rasterization happens once
+    for v_ in sh["views"]: sh["vdata"](v_)
+    global _CTX; _CTX = (vz, os.path.join(pd, "pics"), base, sh)
+    if hasattr(os, "fork") and len(todo) > 1:  # POSIX: forked workers inherit precomputed shared arrays, paths and wireframe images via COW
         pids = []
         for fd in todo:
             if (pid := os.fork()) == 0:
@@ -518,13 +595,7 @@ def _run_tag(pd, tag, fields=tuple(FIELDS)):
                 except BaseException: traceback.print_exc(); os._exit(1)
             pids.append(pid)
         if any(os.waitpid(pid, 0)[1] for pid in pids): raise RuntimeError("a picture process failed")
-    elif len(todo) > 1:  # no fork (Windows): the same one process per field, started fresh with the context handed over
-        import concurrent.futures as cf, multiprocessing as mp
-        try:
-            with cf.ProcessPoolExecutor(min(len(todo), os.cpu_count() or 1), mp_context=mp.get_context("spawn"), initializer=_init, initargs=_CTX[:3]) as ex: list(ex.map(_job, todo))
-        except (OSError, cf.process.BrokenProcessPool):  # the OS refused the worker processes: draw the pictures here, one after the other
-            for fd in todo: _job(fd)
-    else:
+    else:  # Windows (spawn would re-import matplotlib, re-pickle vz and recompute shared() per worker, ~3-5x slower than in-process with cached paths/wireframe)
         for fd in todo: _job(fd)
     return [f"{base}-{fd}.png" for fd in todo]
 
