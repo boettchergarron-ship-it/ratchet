@@ -120,6 +120,21 @@ def cmdline_has(pid, *needles):
     return all(str(n) in line for n in needles)
 
 
+def same_path(a, b):
+    """True when a and b name the same folder or file as text: slash direction, case (Windows) and 8.3 short names (realpath expands them) do not matter."""
+    n = lambda x: os.path.normcase(os.path.realpath(str(x)))
+    return n(a) == n(b)
+
+
+def cmdline_runs(pid, script, folder):
+    """True when the live process pid runs `<script> <folder> ...`: one argument is the script's file name and another names this exact folder
+    (compared as a path, so an 8.3 short or long form, either slash or any case on Windows all match, and part-1 never matches part-10)."""
+    import psutil
+    try: args = psutil.Process(pid).cmdline()
+    except (psutil.NoSuchProcess, psutil.AccessDenied): return False
+    return any(os.path.basename(x) == script for x in args) and any(same_path(x, folder) for x in args if x)
+
+
 def local_request_ok(host, origin, port):
     """The local servers have no sign-in, so they answer only requests that come from this computer.
     host: the Host header (a page that rebinds its own name to 127.0.0.1 still sends its own name, so it is refused);

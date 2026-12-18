@@ -103,3 +103,7 @@ Say: **analyse my bracket**.
 13. Thin sheet metal: add `"shell": {"faces": [...], "thickness_mm": t}` to a static setup. It solves with shell elements. Static only.
 
 Results are a screening estimate, not a certification. Setup strings that start with `=` are refused over MCP.
+
+## MCP Registry and the .mcpb bundle
+
+Ratchet is listed in the official MCP Registry as `io.github.ratchet-design/ratchet` (see `server.json`). The listed package is `ratchet.mcpb`, attached to the GitHub Release. It is only a connector (source in `mcpb/`): a dependency-free Node bridge from stdio to the local server at `http://127.0.0.1:8081/mcp`. The free Ratchet app must still be installed and running (`pixi run start`); when it is not, the bridge lists the tools and each call returns the install and start steps. Rebuild with `npx @anthropic-ai/mcpb pack mcpb ratchet.mcpb`, then put the file's sha256 in `server.json` (`fileSha256`). Test the bridge with `node mcpb/test/test_bridge.mjs`.
