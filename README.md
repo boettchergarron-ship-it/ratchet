@@ -81,7 +81,7 @@ The longer walkthrough is in [MCP.md](MCP.md).
 
 No STEP file of your own? The repository ships a sample part: `console/static/sample-block.step`. It is a plain bar, 200 x 20 x 10 mm, one solid with 6 flat faces. The faces are numbered 1 to 6 (`inspect_part` lists them): 1 is the end at x = 0, 2 the end at x = 200, 3 and 4 the two long sides, 5 the bottom and 6 the top (200 x 20 mm). The file has no material, supports or loads; you give them. Paste this to the AI, with the path of your clone:
 
-> Analyse the sample part at `<path to your clone>/console/static/sample-block.step`. Material 6061-T6. Hold the end face at x = 0 (face 1) fixed. Put a 100 N load pointing down on the top face (face 6). I need a safety factor of 2.0 or better.
+> Analyse the sample part at `<path to your clone>/console/static/sample-block.step`. Material 6061-T6. Hold the end face at x = 0 (face 1) fixed. Put a 100 N load pointing down (-z) on the other end face, at x = 200 (face 2). I need a safety factor of 2.0 or better.
 
 In the console, the part page has a **Try a sample bar (not yours)** button. Results for the sample bar are labelled as not your part. To check your own design, replace the bar with your STEP file.
 
