@@ -1,4 +1,5 @@
 # Ratchet Design
+[![tests](https://github.com/ratchet-design/ratchet/actions/workflows/test.yml/badge.svg)](https://github.com/ratchet-design/ratchet/actions/workflows/test.yml)
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-boettchergarron-ship-it-ratchet-1dc30b9d)
 
 
@@ -7,6 +8,8 @@ Ratchet Design is a free open-source FEA part checker that your own AI drives on
 It is for makers, hobbyists and student teams (FSAE, for example) who 3D-print or CNC single parts such as brackets, mounts, arms and jigs, and already use an AI assistant.
 
 It is a screening estimate, not a certified analysis or an engineer's sign-off: one solid part at a time, linear analysis only, and not for safety-critical parts (brakes, steering, climbing, lifting, pressure vessels, medical, aircraft). See [Limits and disclaimer](#limits-and-disclaimer).
+
+Checked against 50 benchmark cases (94 checks) from NAFEMS targets and closed-form textbook solutions: all within tolerance, worst error 2.32 %. See [the validation page](https://ratchetdesign.com/validation.html).
 
 ![About 10 seconds of the Ratchet demo: a bell-crank redesigned from 297 g to 211 g, 0 CNC rule violations, safety factor 2.01 against 2.0 required](docs/ratchet-demo.gif)
 
@@ -30,7 +33,7 @@ Then clone the repository and install the environment:
     cd ratchet
     pixi install
 
-The first install downloads the packages (CalculiX, Gmsh, build123d and the rest) and can take several minutes and a few GB of disk. pixi builds the environment from `pixi.toml` (Python 3.12, CalculiX from conda-forge, build123d, Gmsh, numpy, scipy, matplotlib, shapely, psutil and the `mcp` package). Platforms: win-64, linux-64, osx-64, osx-arm64.
+The first install downloads the packages (CalculiX, Gmsh, build123d and the rest) and can take several minutes and a few GB of disk. pixi builds the environment from `pixi.toml` (Python 3.12, CalculiX from conda-forge, build123d, Gmsh, numpy, scipy, matplotlib, shapely, psutil and the `mcp` package). Platforms: win-64, linux-64, osx-64, osx-arm64. The test suite runs in CI on Ubuntu and Windows only; macOS is not tested in CI.
 
 Check that the imports work:
 
@@ -75,6 +78,12 @@ Run the engine on one part folder by hand, on a copy so the repo stays clean:
 4. Open http://localhost:8080 to watch the run and look at the 3D results.
 
 The longer walkthrough is in [MCP.md](MCP.md).
+
+No STEP file of your own? The repository ships a sample part: `console/static/sample-block.step`. It is a plain bar, 200 x 20 x 10 mm, one solid with 6 flat faces. The faces are numbered 1 to 6 (`inspect_part` lists them): 1 is the end at x = 0, 2 the end at x = 200, 3 and 4 the two long sides, 5 the bottom and 6 the top (200 x 20 mm). The file has no material, supports or loads; you give them. Paste this to the AI, with the path of your clone:
+
+> Analyse the sample part at `<path to your clone>/console/static/sample-block.step`. Material 6061-T6. Hold the end face at x = 0 (face 1) fixed. Put a 100 N load pointing down on the top face (face 6). I need a safety factor of 2.0 or better.
+
+In the console, the part page has a **Try a sample bar (not yours)** button. Results for the sample bar are labelled as not your part. To check your own design, replace the bar with your STEP file.
 
 ## Connect your AI over MCP
 
@@ -123,6 +132,7 @@ This is one demo run on the author's PC, not a guarantee for your part.
 - FAQ: [ratchetdesign.com/faq](https://ratchetdesign.com/faq.html)
 - Validation: [ratchetdesign.com/validation](https://ratchetdesign.com/validation.html)
 - Issues: [github.com/ratchet-design/ratchet/issues](https://github.com/ratchet-design/ratchet/issues)
+- [CHANGELOG.md](CHANGELOG.md)
 
 ## Update check
 
@@ -195,6 +205,25 @@ The vendors are not endorsements. Your order, price and contract are with the ve
 ## Limits and disclaimer
 
 Ratchet gives unverified screening estimates for engineering use, with no warranty (GPL-3.0 sections 15 and 16). It is not a substitute for a qualified engineer or for any analysis your code, standard or customer requires. You are responsible for the loads, supports and material data, and for reviewing every setup an AI assistant writes. It handles one part at a time, in linear analysis (frames use beam theory), and does not predict weld or joint strength. The benchmarks below show it matches textbook cases; that is not a certification.
+
+## Troubleshooting
+
+- `pixi run check` reports a missing `.so` file (for example `libGL.so.1`): Linux is missing the OpenGL or X11 libraries that Gmsh and build123d load. Install them with the `apt` or `dnf` line under Install.
+- Start stops with `Port 8080 is already in use (PORT (console))` or the same for 8081 (`MCP_PORT (MCP server)`): another program uses that port. Stop it, or set `PORT` or `MCP_PORT` to a free port (see [Where data lives](#where-data-lives)).
+- Your AI client cannot connect to `http://127.0.0.1:8081/mcp`: the HTTP server is not running. Run `pixi run start` (or `pixi run python mcp_server.py`) first and keep it running, then start the client. Claude Desktop starts its own stdio server instead; if it cannot start it, put the full path to `pixi` in `"command"` (see [MCP.md](MCP.md)).
+- Claude.ai custom connectors or ChatGPT cannot connect: they cannot reach a server on 127.0.0.1. Use a local client (Claude Code, Claude Desktop, Codex or Antigravity).
+- A request to the servers is refused with "Refused: this server only answers requests from this computer.": the `Host` or `Origin` header was not `localhost`, `127.0.0.1` or `[::1]` on the server's port (a page on another site, or another host name). Use `http://127.0.0.1:8081/mcp` as given.
+- `submit_job` fails with "a job is already ... for this part (one at a time)": the part has a job queued or running. Poll `job_status`, or call `cancel_job` to stop it.
+- **Update now** answers 409: a solve or AI run is going, the folder is not a git checkout, tracked files are modified, or no newer version exists. Wait for the run, restore or stash your edits to tracked files, then try again. A 502 means `git fetch` or the checkout failed; the message holds git's last error line.
+- The engine exits with 5: `setup.json` is invalid or `cad/part.py` is missing (see [Exit codes](#exit-codes)). Fix the setup, then run again.
+
+## Uninstall
+
+1. Close Ratchet (Ctrl+C in the terminal that runs `pixi run start`, or close its window).
+2. Remove the MCP entry from your AI client. Claude Code: `claude mcp remove ratchet`. Claude Desktop and Antigravity: delete the `ratchet` entry under `mcpServers` in the config file shown in [MCP.md](MCP.md). Codex: delete the `[mcp_servers.ratchet]` block in `~/.codex/config.toml`. If you installed the `ratchet.mcpb` extension, remove it in Claude Desktop.
+3. Delete the clone folder (`ratchet/`). The pixi environment is the `.pixi/` folder inside it, so this removes the environment, the packages and your `.env` too.
+4. Delete the data folder: `~/RatchetDesign`, or the folder `RATCHET_HOME` points to (see [Where data lives](#where-data-lives)). It holds your parts, results and reports. Copy out anything you want to keep first. If you set `PARTS_DIR`, delete that folder as well.
+5. Optional: remove pixi itself if you use it for nothing else. Follow [pixi.sh](https://pixi.sh).
 
 ## Issues
 
